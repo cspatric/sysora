@@ -5,6 +5,7 @@ mod episodes;
 mod finding;
 mod forecast;
 mod format;
+mod incident;
 mod model;
 mod observer;
 mod pipeline;
@@ -20,6 +21,9 @@ pub use baseline::Direction;
 pub use episodes::{Episodes, Hysteresis, Transition, Vanished};
 pub use finding::{Domain, Finding, Phase, Severity, Subject};
 pub use forecast::{ForecastObserver, ForecastRule};
+pub use incident::{
+    Incident, IncidentChange, IncidentConfig, IncidentEvent, IncidentTracker, Member,
+};
 pub use model::{ModelObserver, ModelObserverError, SCORE_METRIC};
 pub use observer::{Observer, Output, Update};
 pub use pipeline::{Fault, ObserverStats, Pipeline, PipelineOutput};
