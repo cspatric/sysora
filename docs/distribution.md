@@ -55,6 +55,25 @@ sysora stop
 - The user authorizes a systemd installation, which uses a dedicated user.
 - Offline installation with a cache is supported; uninstall is clear.
 
+## What ships where
+
+```mermaid
+flowchart TD
+  NPM["npm install -g sysora"] --> WRAP["Minimal JS wrapper<br/>(spawn, no shell)"]
+  NPM --> BIN["Per-platform Rust binary<br/>agent, CLI, Hub"]
+  BIN --> T0["Tier 0 statistical detectors<br/>(inside the binary)"]
+  BIN -. "proposal, to be settled in an ADR" .-> T1["Tier 1 Nano models<br/>(small ONNX, bundled)"]
+
+  PULL["sysora models pull ..."] --> REV["Pinned revision"]
+  REV --> HASH["Hash / signature check"]
+  HASH --> CACHE[("Local model cache")]
+  CACHE --> T2["Tier 2 Predictor"]
+  CACHE --> T3["Tier 3 Embed, Verifier (Hub)"]
+  CACHE --> T4["Tier 4 Reasoner (Hub)"]
+```
+
+Installing the package never downloads heavy models and never installs a privileged service. Model tiers are explained in [models.md](models.md#model-tiers-what-runs-where).
+
 ## Model weight sizes (estimates)
 
 Weights only. Real RAM depends on context length and runtime.
