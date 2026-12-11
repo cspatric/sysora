@@ -1,6 +1,19 @@
 # Security and remediation
 
-> Proposal. The controls below are requirements for the design; none is implemented yet.
+> Proposal. The controls below are requirements for the design. None of the remediation, policy, executor, Hub transport or privacy controls is implemented yet. [What v0.1 does today](#what-v01-does-today) says what the agent does, and [SECURITY.md](../SECURITY.md) is the policy for reporting a vulnerability.
+
+## What v0.1 does today
+
+The v0.1 agent is read only, and there is nothing in it to authorize.
+
+- It has the behavior of L0 Observe and, with the forecast detector, L1 Predict. It cannot recommend or execute anything, so it has no autonomy setting.
+- It opens no port, makes no network call and needs no capability. The systemd unit and the container image run it as an unprivileged user. It writes its status file, its records and its logs, and nothing else.
+- The systemd unit and the Kubernetes DaemonSet harden it further. [Deployment](deployment.md) lists the settings, and [Security trade-offs of host mounts](deployment.md#security-trade-offs-of-host-mounts) states the exposure that observing a node from a pod needs.
+- A model pack is checked before use. The agent verifies the SHA-256 digest of every weight file before it reads a weight, applies a memory budget, and rejects a model that fails either check while it keeps running. See [The model pack](observers.md#the-model-pack).
+- The configuration refuses keys it does not know, so a mistyped security-relevant key fails at start instead of being ignored ([ADR 0009](adr/0009-toml-configuration.md)).
+- It collects numbers from procfs, sysfs and cgroup v2. It reads no request body, log or process command line. Series labels carry names taken from the host, such as mount points, device and interface names, cgroup paths and the host name, and records carry them. There is no redaction. If those names are sensitive on your hosts, treat the records as sensitive.
+
+The rest of this page is the design for the parts that do not exist.
 
 ## Autonomy levels
 
@@ -116,8 +129,10 @@ Human review and existing CI/CD govern merge and deploy. Restrict sandbox networ
 
 ## Privacy
 
-- **No external upload by default** (`privacy.external_upload: false`).
-- Secret redaction on by default (`privacy.redact_secrets: true`).
+Conceptual. The agent has no `[privacy]` table and rejects one. It uploads nothing because it makes no network call, and it redacts nothing because it collects no free text.
+
+- **No external upload by default** (`privacy.external_upload = false`).
+- Secret redaction on by default (`privacy.redact_secrets = true`).
 - No request bodies or sensitive payloads are captured by default.
 - The Reasoner is configured on the Hub. An endpoint outside the user's own network is an explicit opt-in, and incident evidence is redacted before it is sent. An external LLM API is used only when explicitly configured.
 
@@ -131,27 +146,48 @@ Human review and existing CI/CD govern merge and deploy. Restrict sandbox networ
 - The npm `bin` entry is a minimal JS wrapper that forwards arguments via `spawn` **without a shell**.
 - Support offline installation with a cache, and a clear uninstall.
 
+Implemented in v0.1: the manifest of hashes and its check, and an agent that needs no network. The unit uses `DynamicUser=yes`, a transient unprivileged user, in place of a dedicated user account. Conceptual: pinned pulls, signature verification, signed artifacts, trusted publishing and the npm wrapper. The release workflow publishes SHA-256 files and signs nothing.
+
 ## Illustrative default configuration
 
-```yaml
-agent:
-  mode: observe
-  sample_interval: 10s
-  telemetry_budget_mb: 32
-  hub_endpoint: null
-privacy:
-  external_upload: false
-  redact_secrets: true
-remediation:
-  enabled: false
-  require_approval: true
-models:
-  host_budget_mb: 100
-  predictor: bundled
-  reasoner: disabled
+Conceptual. This is an illustration of the intended safe defaults, not a finalized schema. The earlier sketch used YAML. The agent reads TOML, so it is shown in TOML:
+
+```toml conceptual
+[agent]
+mode = "observe"
+interval = "10s"
+telemetry_budget_mb = 32
+
+[privacy]
+external_upload = false
+redact_secrets = true
+
+[remediation]
+enabled = false
+require_approval = true
+
+[models]
+memory_budget_mb = 100
+
+[reasoner]
+enabled = false
 ```
 
-This is an illustration of intended safe defaults, not a finalized schema. `predictor: bundled` means the weights ship with the install. `reasoner: disabled` is the default and is the one model you connect yourself, on the Hub (see [distribution.md](distribution.md#connecting-the-reasoner)).
+`reasoner` is the one model you connect yourself, on the Hub, and it is disabled by default (see [distribution.md](distribution.md#connecting-the-reasoner)). The Predictor ships with the install and needs no key. A Hub address would be a key that is unset by default, because TOML has no null.
+
+What the agent accepts today is a subset, and every other key above is refused with an `unknown field` error. `agent.mode`, `agent.telemetry_budget_mb`, `[privacy]`, `[remediation]` and `[reasoner]` do not exist. The sketch's `sample_interval` is `agent.interval`, and its `host_budget_mb` is `models.memory_budget_mb`. This is the part that is real:
+
+```toml
+[agent]
+interval = "10s"
+
+[models]
+enabled = true
+dir = "/usr/share/sysora/models"
+memory_budget_mb = 100
+```
+
+The full reference is [Configuration](configuration.md).
 
 ## Threat model topics to develop
 
