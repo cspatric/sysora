@@ -1,0 +1,5 @@
+* text=auto eol=lf
+*.sh text eol=lf
+Cargo.lock linguist-generated=true
+*.md linguist-documentation=true
+Sysora.md linguist-documentation=true
