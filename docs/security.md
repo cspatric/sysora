@@ -119,12 +119,13 @@ Human review and existing CI/CD govern merge and deploy. Restrict sandbox networ
 - **No external upload by default** (`privacy.external_upload: false`).
 - Secret redaction on by default (`privacy.redact_secrets: true`).
 - No request bodies or sensitive payloads are captured by default.
-- An external LLM API is used only when explicitly configured.
+- The Reasoner is configured on the Hub. An endpoint outside the user's own network is an explicit opt-in, and incident evidence is redacted before it is sent. An external LLM API is used only when explicitly configured.
 
 ## Distribution security
 
-- No heavy model download and no privileged service installation during `npm install`.
-- Models are pulled **explicitly**, from a **pinned revision**, with hash/signature verification.
+- No heavy model download and no privileged service installation during `npm install`. The small models are files inside the packages, not the result of an install script.
+- Bundled weights come with a manifest of hashes. The agent verifies them when it loads a model and does not load one that fails the check.
+- Models that are not bundled (the Reasoner, optional larger or third-party models) are pulled **explicitly**, from a **pinned revision**, with hash/signature verification.
 - Systemd installation requires user authorization and uses a **dedicated user**.
 - Prefer signed artifacts and CI with OIDC / trusted publishing.
 - The npm `bin` entry is a minimal JS wrapper that forwards arguments via `spawn` **without a shell**.
@@ -146,11 +147,11 @@ remediation:
   require_approval: true
 models:
   host_budget_mb: 100
-  predictor: local-onnx
+  predictor: bundled
   reasoner: disabled
 ```
 
-This is an illustration of intended safe defaults, not a finalized schema.
+This is an illustration of intended safe defaults, not a finalized schema. `predictor: bundled` means the weights ship with the install. `reasoner: disabled` is the default and is the one model you connect yourself, on the Hub (see [distribution.md](distribution.md#connecting-the-reasoner)).
 
 ## Threat model topics to develop
 
