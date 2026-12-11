@@ -6,12 +6,14 @@
 
 Yes: Sysora uses **small models on every host** and an **optional, larger model shared centrally**. Detection and prediction never need the large model; only natural-language diagnosis and tool calling do.
 
+Host-side models share a **100 MB budget** ([ADR 0004](adr/0004-host-model-memory-budget.md)).
+
 ```mermaid
 flowchart LR
-  subgraph HOST["Every host: CPU only, KB to MB"]
+  subgraph HOST["Every host: CPU only, models within a 100 MB budget"]
     T0["Tier 0<br/>Statistical detectors<br/>no weights"]
     T1["Tier 1<br/>Nano micro-agents<br/>10k-100k parameters"]
-    T2["Tier 2<br/>Predictor<br/>up to ~1M parameters"]
+    T2["Tier 2<br/>Predictor, optional<br/>local embeddings<br/>start at ~1M parameters"]
   end
   subgraph HUBM["Hub: shared, optional, on demand"]
     T3["Tier 3<br/>Embed and Verifier<br/>MB range"]
@@ -26,11 +28,35 @@ flowchart LR
 |---|---|---|---|---|---|
 | 0 | Each host | EWMA, MAD, change-point detection, linear extrapolation | None (code in the binary) | Always on | n/a |
 | 1 | Each host | Nano micro-agents: MLP, GRU, TCN, autoencoder | 10k–100k params ≈ 40–400 KB FP32, 10–100 KB INT8 | Default ML | Sysora, from Lab data |
-| 2 | Each host, opt-in | Predictor | Up to ~1M params ≈ 4 MB FP32, 1 MB INT8 | Optional | Sysora |
+| 2 | Each host, opt-in | Predictor; optional local text embedder | Start at ≤ ~1M params (≈ 4 MB FP32); may grow within the host budget if benchmarks justify it | Optional | Sysora; embedder: third-party base or Sysora fine-tune |
 | 3 | Hub | Embed (similar-incident search), Verifier | Tens of MB at most (estimate) | Optional | Embed: third-party base or Sysora fine-tune; Verifier: Sysora |
 | 4 | Hub (one shared instance) | Reasoner / Cortex, 1.5B–4B | ~1–3 GB at Q4 | Optional | Derivative of a licensed base model |
 
 Weight size is parameters × bytes per parameter (4 for FP32, 1 for INT8). Runtime, activations and buffers are extra.
+
+### Host model budget: 100 MB
+
+All models loaded on one host together may use up to **100 MB of resident memory**: weights, activations and inference buffers. The inference runtime's own code counts toward the agent's baseline footprint instead. The agent enforces the budget: a model that does not fit is not loaded. The exact accounting is to be refined once the inference runtime is chosen (see [ADR 0004](adr/0004-host-model-memory-budget.md)).
+
+This is a **ceiling, not a target.** A smaller model that matches a bigger one is better: it costs less CPU, overfits less, and is easier to audit. Spec guidance stands: start at 10k–100k parameters, go to ~1M only if needed, and beat statistical baselines before adding complexity.
+
+What fits (weights only; real capacity is lower once activations and buffers are counted):
+
+| Parameters | FP32 | INT8 |
+|---|---|---|
+| 100k | 0.4 MB | 0.1 MB |
+| 1M | 4 MB | 1 MB |
+| 10M | 40 MB | 10 MB |
+| 25M | 100 MB | 25 MB |
+| 100M | 400 MB (does not fit) | 100 MB (no room left) |
+
+The budget limits **memory**, not **CPU**. Larger models cost more CPU per inference, and the overall target of ≤ 1% of one core on average still applies, so bigger host-side models run infrequently and off the request path.
+
+What the budget changes:
+
+- The Predictor is no longer capped at ~1M parameters if benchmarks justify more.
+- Third-party time-series and embedding models become possible on hosts (see the table below). A host-side embedder could help cluster log lines semantically, which is a **hypothesis** to test against plain fingerprinting, not an assumption.
+- **LLMs still do not fit.** The smallest practical instruct models are already at or over the budget (see below), and models of that size are unlikely to do reliable diagnosis or tool calling without evaluation. The Reasoner stays central.
 
 ### Do I need the large model?
 
@@ -49,29 +75,32 @@ The Reasoner serves incidents, not the raw stream, so requests are infrequent an
 
 ### Which models ship with the library
 
-Recommendation: ship only models Sysora trains itself, and pull anything third-party only on the Hub.
+Recommendation: bundle only models Sysora trains itself. Third-party models are never bundled; they are pulled explicitly.
 
 - **Tier 0** is code inside the agent binary.
-- **Tier 1 Nano models** are the natural candidates to bundle: a few hundred KB each at most, so the agent can work offline on first start. Whether to bundle or pull them is a proposal to settle in the distribution ADR.
+- **Tier 1 Nano models** are the natural candidates to bundle: a few hundred KB each at most, so the agent can work offline on first start. Whether to bundle or pull them is a proposal to settle in the distribution ADR. Even with a 100 MB host budget, the package itself should stay small.
 - **Tier 2 Predictor** is pulled explicitly: `sysora models pull predictor`.
+- **Third-party models that fit the budget** may be pulled to hosts the same way, but only once they beat the Sysora baseline in benchmarks.
 - **Tiers 3 and 4** are pulled explicitly on the Hub only: `sysora models pull reasoner-4b`.
 - Everything pulled uses a **pinned revision and hash/signature verification**. `npm install` itself never downloads heavy models. See [distribution.md](distribution.md).
 
-Why Sysora's own models for the host tiers: no pretrained model exists for "predict memory exhaustion on this class of host", the models are tiny, they carry no third-party license obligations, and their ONNX parity with PyTorch can be tested.
+Why Sysora's own models for the host by default: no pretrained model exists for "predict memory exhaustion on this class of host", the models are tiny, they carry no third-party license obligations, and their ONNX parity with PyTorch can be tested.
 
 ### Third-party candidates
 
 License and size facts below were checked against Hugging Face model cards and pages on 2026-12-11. **Re-verify the license and pin an exact revision before use.**
 
-| Candidate | Possible role | Size | License (per model card) | Notes |
-|---|---|---|---|---|
-| [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2) | Embed baseline at the Hub | ~22.7M params; ONNX ≈ 90 MB FP32, ≈ 23 MB INT8 | Apache-2.0 | General text model. Compare against lexical search and a contrastively fine-tuned variant. |
-| [Chronos-Bolt-Tiny](https://huggingface.co/amazon/chronos-bolt-tiny) | Zero-shot time-series baseline in the Lab | ~9M params (8.65M F32 ≈ 35 MB) | Apache-2.0 | Not for hosts unless it beats Nano in benchmarks and runs in a light runtime. ONNX export not verified. |
-| [IBM Granite TTM r2](https://huggingface.co/ibm-granite/granite-timeseries-ttm-r2) | Same as above | ~805k params reported by secondary sources, **not confirmed** on the model card | Apache-2.0 (Granite line; IBM's separate research releases differ) | Loads through the `granite-tsfm` package. Confirm which release you use. |
-| [Qwen3-4B](https://huggingface.co/Qwen/Qwen3-4B), Qwen3-1.7B | Reasoner base | ~1–3 GB at Q4 | Apache-2.0 (4B confirmed on the card; 1.7B only via secondary sources) | Candidates named in the specification. |
-| SmolLM3-3B, Qwen2.5-Coder-1.5B-Instruct, OLMo 2 1B | Reasoner alternatives | ~1–2 GB at Q4 | **Not verified** | Check before shortlisting. |
+| Candidate | Possible role | Size | Fits 100 MB host budget? | License (per model card) | Notes |
+|---|---|---|---|---|---|
+| [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2) | Embed baseline at the Hub; optional host-side log embedder | ~22.7M params; ONNX ≈ 90 MB FP32, ≈ 23 MB INT8 | **INT8 yes** (≈ 23 MB). FP32 leaves almost no room. | Apache-2.0 | General text model. Compare against lexical search and a contrastively fine-tuned variant. |
+| [Chronos-Bolt-Tiny](https://huggingface.co/amazon/chronos-bolt-tiny) | Zero-shot forecaster on hosts and Lab baseline | ~9M params (8.65M F32 ≈ 35 MB) | **Yes** (≈ 35 MB FP32) | Apache-2.0 | Only on hosts if it beats Nano in benchmarks at acceptable CPU cost and runs in a light runtime. ONNX export not verified. |
+| [IBM Granite TTM r2](https://huggingface.co/ibm-granite/granite-timeseries-ttm-r2) | Same as above | ~805k params reported by secondary sources (≈ 3 MB FP32 if correct), **not confirmed** on the model card | **Yes** | Apache-2.0 (Granite line; IBM's separate research releases differ) | Loads through the `granite-tsfm` package. Confirm which release you use. |
+| [SmolLM2-135M-Instruct](https://huggingface.co/unsloth/SmolLM2-135M-Instruct-GGUF/tree/main) (GGUF repackaging) | Smallest practical LLM, for reference | Q4_K_M ≈ 105 MB | **No**: over budget before the KV cache | **Not verified** | Shown only to mark the LLM boundary. Quality for tool calling is untested. |
+| [Qwen3-0.6B](https://huggingface.co/bartowski/Qwen_Qwen3-0.6B-GGUF) (GGUF repackaging) | Small LLM, for reference | Q4_K_M ≈ 460–485 MB | **No** | Apache-2.0 reported (repackagers; confirm on the original card) | Not a host component. |
+| [Qwen3-4B](https://huggingface.co/Qwen/Qwen3-4B), Qwen3-1.7B | Reasoner base | ~1–3 GB at Q4 | No (Hub) | Apache-2.0 (4B confirmed on the card; 1.7B only via secondary sources) | Candidates named in the specification. |
+| SmolLM3-3B, Qwen2.5-Coder-1.5B-Instruct, OLMo 2 1B | Reasoner alternatives | ~1–2 GB at Q4 | No (Hub) | **Not verified** | Check before shortlisting. |
 
-Time-series foundation models are included as **comparators**, not as planned host components. They are the kind of strong baseline the research question requires Sysora's compact models to beat or match at lower cost.
+Time-series foundation models are **comparators first**. They are the kind of strong baseline the research question requires Sysora's compact models to beat or match at lower cost, and they move onto hosts only if the numbers justify it.
 
 ## Micro-agents (Sysora Nano)
 
