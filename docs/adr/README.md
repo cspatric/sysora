@@ -19,6 +19,7 @@ An ADR captures one significant decision: the context, the choice, and its conse
 | [0003](0003-self-contained-observability-stack.md) | Self-contained observability stack (no Grafana, no mandatory OpenTelemetry) | Accepted |
 | [0004](0004-host-model-memory-budget.md) | Host model memory budget of 100 MB | Accepted |
 | [0005](0005-single-monorepo-under-apache-2-0.md) | One monorepo, licensed under Apache-2.0 | Accepted |
+| [0006](0006-ship-small-models-with-the-install.md) | Ship the small models with the install; connect only the Reasoner | Accepted |
 
 ## Planned
 
@@ -27,4 +28,4 @@ These decisions are expected before or alongside v0.1 (see [roadmap](../roadmap.
 - Collection strategy: eBPF with procfs/journald fallback.
 - Wire protocol: gRPC/Protobuf with mTLS.
 - Security model: autonomy levels, policy engine and executor.
-- Distribution model: binaries, npm wrapper and model downloads.
+- Distribution model: binaries, the npm wrapper and release signing. Model delivery is decided in [ADR 0006](0006-ship-small-models-with-the-install.md).
