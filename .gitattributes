@@ -1,5 +1,7 @@
 * text=auto eol=lf
 *.sh text eol=lf
+*.safetensors binary
 Cargo.lock linguist-generated=true
+uv.lock linguist-generated=true
 *.md linguist-documentation=true
 Sysora.md linguist-documentation=true
