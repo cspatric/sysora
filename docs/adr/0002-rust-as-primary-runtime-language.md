@@ -6,7 +6,7 @@
 
 ## Context
 
-The Sysora agent runs on production Linux hosts, including machines with 4 GB of RAM, alongside applications that must never depend on it. It must have a small, predictable footprint, no garbage-collection pauses on the hot path, strong memory safety (it parses untrusted logs and handles network input), and good support for eBPF, async I/O and gRPC. Targets to validate: full daemon ≤ 100 MB RSS and ≤ 1% of one core on average.
+The Sysora agent runs on production Linux hosts, including machines with 4 GB of RAM, alongside applications that must never depend on it. It must have a small, predictable footprint, no garbage-collection pauses on the hot path, strong memory safety (it parses untrusted logs and handles network input), and good support for eBPF, async I/O and gRPC. Targets to validate: the agent without optional host-side models ≤ 100 MB RSS (host-side models have their own 100 MB budget, see [ADR 0004](0004-host-model-memory-budget.md)) and ≤ 1% of one core on average.
 
 Model training, by contrast, depends on the Python ML ecosystem (PyTorch, Transformers, PEFT).
 
