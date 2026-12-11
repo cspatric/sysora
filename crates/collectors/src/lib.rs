@@ -1,10 +1,12 @@
 
 mod buffer;
+mod cgroup;
 mod context;
 mod cpu;
 mod disk;
 mod error;
 mod filesystem;
+mod limits;
 mod load;
 mod math;
 mod memory;
@@ -12,6 +14,7 @@ pub mod metric;
 mod network;
 mod parse;
 mod pressure;
+mod process;
 mod rate;
 mod set;
 mod tcp;
@@ -21,16 +24,19 @@ mod vmstat;
 #[cfg(test)]
 mod testing;
 
+pub use cgroup::{CgroupCollector, CgroupSettings};
 pub use context::{CollectContext, Collector};
 pub use cpu::CpuCollector;
 pub use disk::{DiskCollector, DiskSettings};
 pub use error::CollectError;
 pub use filesystem::{FilesystemCollector, FilesystemSettings};
+pub use limits::LimitsCollector;
 pub use load::LoadCollector;
 pub use memory::MemoryCollector;
 pub use metric::catalog;
 pub use network::{NetworkCollector, NetworkSettings};
 pub use pressure::PressureCollector;
+pub use process::ProcessCollector;
 pub use rate::RateTracker;
 pub use set::{CollectionReport, CollectorFailure, CollectorHealth, CollectorSet, CollectorStatus};
 pub use tcp::TcpCollector;

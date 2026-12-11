@@ -1,0 +1,507 @@
+use std::collections::HashSet;
+use std::path::{Component, Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use sysora_host::HostPaths;
+use sysora_telemetry::{Labels, Sample, Timestamp, lossy_f64};
+
+use crate::buffer::SampleBuffer;
+use crate::math::percent_of;
+use crate::metric::{
+    CGROUP_CPU_LIMIT_CORES, CGROUP_CPU_THROTTLED_PERCENT, CGROUP_CPU_USAGE_CORES,
+    CGROUP_MEMORY_CURRENT_BYTES, CGROUP_MEMORY_LIMIT_BYTES, CGROUP_MEMORY_LIMIT_HITS_TOTAL,
+    CGROUP_MEMORY_OOM_KILLS_TOTAL, CGROUP_MEMORY_USED_PERCENT, CGROUP_MEMORY_WORKING_SET_BYTES,
+    CGROUP_PIDS_CURRENT, CGROUP_PIDS_LIMIT, CGROUP_PIDS_USED_PERCENT, CGROUP_PRESSURE_FULL_AVG10,
+    CGROUP_PRESSURE_SOME_AVG10,
+};
+use crate::parse::{read_limit, read_number, read_optional, space_pairs};
+use crate::pressure::parse_pressure;
+use crate::{CollectContext, CollectError, Collector, RateTracker};
+
+const SELF_LABEL: &str = "self";
+const PRESSURE_RESOURCES: [&str; 3] = ["cpu", "memory", "io"];
+const MICROSECONDS_PER_SECOND: f64 = 1_000_000.0;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct CgroupSettings {
+    pub include_self: bool,
+    pub paths: Vec<String>,
+    pub max_cgroups: usize,
+}
+
+impl Default for CgroupSettings {
+    fn default() -> Self {
+        Self { include_self: true, paths: Vec::new(), max_cgroups: 16 }
+    }
+}
+
+#[derive(Clone, Debug)]
+struct Scope {
+    label: String,
+    directory: PathBuf,
+}
+
+fn self_cgroup_path(text: &str) -> Option<&str> {
+    text.lines()
+        .find_map(|line| line.strip_prefix("0::"))
+        .map(|path| path.trim().trim_start_matches('/'))
+}
+
+fn is_contained(path: &str) -> bool {
+    Path::new(path).components().all(|component| {
+        matches!(component, Component::Normal(_) | Component::RootDir | Component::CurDir)
+    })
+}
+
+fn cpu_limit_cores(text: &str) -> Option<f64> {
+    let mut fields = text.split_whitespace();
+    let quota: u64 = fields.next()?.parse().ok()?;
+    let period: u64 = fields.next()?.parse().ok()?;
+    (period > 0).then(|| lossy_f64(quota) / lossy_f64(period))
+}
+
+fn stat_value(path: &Path, key: &str) -> Result<Option<u64>, CollectError> {
+    let Some(text) = read_optional(path)? else { return Ok(None) };
+    Ok(space_pairs(&text).find(|(name, _)| *name == key).and_then(|(_, value)| value.parse().ok()))
+}
+
+fn memory(scope: &Scope, labels: &Labels, buffer: &mut SampleBuffer) -> Result<(), CollectError> {
+    let directory = &scope.directory;
+    if let Some(current) = read_number(&directory.join("memory.current"))? {
+        buffer.labeled_count(&CGROUP_MEMORY_CURRENT_BYTES, labels, current);
+        let inactive = stat_value(&directory.join("memory.stat"), "inactive_file")?.unwrap_or(0);
+        let working_set = current.saturating_sub(inactive);
+        buffer.labeled_count(&CGROUP_MEMORY_WORKING_SET_BYTES, labels, working_set);
+        if let Some(limit) = read_limit(&directory.join("memory.max"))? {
+            buffer.labeled_count(&CGROUP_MEMORY_LIMIT_BYTES, labels, limit);
+            if let Some(percent) = percent_of(working_set, limit) {
+                buffer.labeled(&CGROUP_MEMORY_USED_PERCENT, labels, percent);
+            }
+        }
+    }
+    if let Some(text) = read_optional(&directory.join("memory.events"))? {
+        for (key, value) in space_pairs(&text) {
+            let Ok(total) = value.parse::<u64>() else { continue };
+            match key {
+                "oom_kill" => buffer.labeled_count(&CGROUP_MEMORY_OOM_KILLS_TOTAL, labels, total),
+                "max" => buffer.labeled_count(&CGROUP_MEMORY_LIMIT_HITS_TOTAL, labels, total),
+                _ => {}
+            }
+        }
+    }
+    Ok(())
+}
+
+fn pids(scope: &Scope, labels: &Labels, buffer: &mut SampleBuffer) -> Result<(), CollectError> {
+    let directory = &scope.directory;
+    let Some(current) = read_number(&directory.join("pids.current"))? else { return Ok(()) };
+    buffer.labeled_count(&CGROUP_PIDS_CURRENT, labels, current);
+    if let Some(limit) = read_limit(&directory.join("pids.max"))? {
+        buffer.labeled_count(&CGROUP_PIDS_LIMIT, labels, limit);
+        if let Some(percent) = percent_of(current, limit) {
+            buffer.labeled(&CGROUP_PIDS_USED_PERCENT, labels, percent);
+        }
+    }
+    Ok(())
+}
+
+fn pressure(scope: &Scope, labels: &Labels, buffer: &mut SampleBuffer) {
+    for resource in PRESSURE_RESOURCES {
+        let path = scope.directory.join(format!("{resource}.pressure"));
+        let Some(text) = read_optional(&path).ok().flatten() else { continue };
+        let Ok(parsed) = parse_pressure(&path, &text) else { continue };
+        let labels = labels.with("resource", resource);
+        if let Some(some) = parsed.some {
+            buffer.labeled(&CGROUP_PRESSURE_SOME_AVG10, &labels, some.avg10);
+        }
+        if let Some(full) = parsed.full {
+            buffer.labeled(&CGROUP_PRESSURE_FULL_AVG10, &labels, full.avg10);
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct CgroupCollector {
+    settings: CgroupSettings,
+    rates: RateTracker,
+}
+
+impl CgroupCollector {
+    pub fn new(settings: CgroupSettings) -> Self {
+        Self { settings, rates: RateTracker::new() }
+    }
+
+    fn scopes(&self, paths: &HostPaths) -> Result<Vec<Scope>, CollectError> {
+        let root = paths.cgroup_root();
+        if !root.join("cgroup.controllers").exists() {
+            return Err(CollectError::Unsupported(format!(
+                "cgroup v2 is not mounted at {}",
+                root.display()
+            )));
+        }
+        let mut scopes = Vec::new();
+        if self.settings.include_self {
+            let own = read_optional(&paths.proc_path("self/cgroup"))?;
+            if let Some(relative) = own.as_deref().and_then(self_cgroup_path) {
+                scopes.push(Scope { label: SELF_LABEL.to_owned(), directory: root.join(relative) });
+            }
+        }
+        for configured in self.settings.paths.iter().filter(|path| is_contained(path)) {
+            let directory = root.join(configured.trim_start_matches('/'));
+            scopes.push(Scope { label: configured.clone(), directory });
+        }
+        let mut labels = HashSet::new();
+        scopes.retain(|scope| scope.directory.is_dir() && labels.insert(scope.label.clone()));
+        scopes.truncate(self.settings.max_cgroups);
+        Ok(scopes)
+    }
+
+    fn key(scope: &Scope, field: &str) -> String {
+        format!("{}\0{field}", scope.label)
+    }
+
+    fn cpu(
+        &mut self,
+        scope: &Scope,
+        labels: &Labels,
+        at: Timestamp,
+        buffer: &mut SampleBuffer,
+    ) -> Result<(), CollectError> {
+        if let Some(text) = read_optional(&scope.directory.join("cpu.stat"))? {
+            let mut usage = None;
+            let mut periods = None;
+            let mut throttled = None;
+            for (key, value) in space_pairs(&text) {
+                let Ok(number) = value.parse::<u64>() else { continue };
+                match key {
+                    "usage_usec" => usage = Some(number),
+                    "nr_periods" => periods = Some(number),
+                    "nr_throttled" => throttled = Some(number),
+                    _ => {}
+                }
+            }
+            let usage_key = Self::key(scope, "usage_usec");
+            if let Some(rate) = usage.and_then(|total| self.rates.rate(&usage_key, total, at)) {
+                buffer.labeled(&CGROUP_CPU_USAGE_CORES, labels, rate / MICROSECONDS_PER_SECOND);
+            }
+            let periods_key = Self::key(scope, "nr_periods");
+            let throttled_key = Self::key(scope, "nr_throttled");
+            let period_delta = periods.and_then(|total| self.rates.delta(&periods_key, total));
+            let throttled_delta =
+                throttled.and_then(|total| self.rates.delta(&throttled_key, total));
+            let percent = period_delta
+                .zip(throttled_delta)
+                .and_then(|(periods, throttled)| percent_of(throttled, periods));
+            if let Some(percent) = percent {
+                buffer.labeled(&CGROUP_CPU_THROTTLED_PERCENT, labels, percent);
+            }
+        }
+        if let Some(text) = read_optional(&scope.directory.join("cpu.max"))?
+            && let Some(limit) = cpu_limit_cores(&text)
+        {
+            buffer.labeled(&CGROUP_CPU_LIMIT_CORES, labels, limit);
+        }
+        Ok(())
+    }
+
+    fn read_scope(&mut self, scope: &Scope, at: Timestamp) -> Result<Vec<Sample>, CollectError> {
+        let labels = Labels::single("cgroup", scope.label.clone());
+        let mut buffer = SampleBuffer::new(at);
+        memory(scope, &labels, &mut buffer)?;
+        self.cpu(scope, &labels, at, &mut buffer)?;
+        pids(scope, &labels, &mut buffer)?;
+        pressure(scope, &labels, &mut buffer);
+        Ok(buffer.finish())
+    }
+}
+
+impl Collector for CgroupCollector {
+    fn name(&self) -> &'static str {
+        "cgroup"
+    }
+
+    fn collect(&mut self, context: &CollectContext<'_>) -> Result<Vec<Sample>, CollectError> {
+        let scopes = self.scopes(context.paths)?;
+        let mut samples = Vec::new();
+        let mut first_error = None;
+        let mut read_any = false;
+        for scope in &scopes {
+            match self.read_scope(scope, context.at) {
+                Ok(scope_samples) => {
+                    read_any = true;
+                    samples.extend(scope_samples);
+                }
+                Err(error) => {
+                    first_error.get_or_insert(error);
+                }
+            }
+        }
+        let present: HashSet<&str> = scopes.iter().map(|scope| scope.label.as_str()).collect();
+        self.rates
+            .retain(|key| key.split_once('\0').is_some_and(|(label, _)| present.contains(label)));
+        match first_error {
+            Some(error) if !read_any => Err(error),
+            _ => Ok(samples),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CgroupCollector, CgroupSettings, cpu_limit_cores, is_contained, self_cgroup_path};
+    use crate::Collector;
+    use crate::testing::{FakeHost, assert_close, count, has, value_where};
+
+    const SELF_DIR: &str = "fs/cgroup/system.slice/app.service";
+
+    fn scope_files(host: &FakeHost, dir: &str, usage_usec: u64, periods: u64, throttled: u64) {
+        let file = |name: &str| format!("{dir}/{name}");
+        host.sys(&file("memory.current"), "1073741824\n")
+            .sys(&file("memory.max"), "2147483648\n")
+            .sys(
+                &file("memory.stat"),
+                "anon 500000000\nfile 573741824\ninactive_file 273741824\nactive_file 300000000\n",
+            )
+            .sys(&file("memory.events"), "low 0\nhigh 0\nmax 7\noom 2\noom_kill 1\noom_group_kill 0\n")
+            .sys(
+                &file("cpu.stat"),
+                &format!(
+                    "usage_usec {usage_usec}\nuser_usec 1\nsystem_usec 1\nnr_periods {periods}\n\
+                     nr_throttled {throttled}\nthrottled_usec 500000\n"
+                ),
+            )
+            .sys(&file("cpu.max"), "50000 100000\n")
+            .sys(&file("pids.current"), "25\n")
+            .sys(&file("pids.max"), "100\n")
+            .sys(
+                &file("memory.pressure"),
+                "some avg10=1.00 avg60=0.50 avg300=0.10 total=100\nfull avg10=0.25 avg60=0.10 avg300=0.05 total=50\n",
+            )
+            .sys(&file("cpu.pressure"), "some avg10=3.00 avg60=2.00 avg300=1.00 total=100\n");
+    }
+
+    fn host() -> FakeHost {
+        let host = FakeHost::new();
+        host.sys("fs/cgroup/cgroup.controllers", "cpuset cpu io memory pids\n")
+            .proc("self/cgroup", "0::/system.slice/app.service\n");
+        scope_files(&host, SELF_DIR, 10_000_000, 100, 10);
+        host
+    }
+
+    fn own(samples: &[sysora_telemetry::Sample], name: &str) -> f64 {
+        value_where(samples, name, "cgroup", "self")
+    }
+
+    #[test]
+    fn the_own_cgroup_path_comes_from_the_unified_line() {
+        assert_eq!(self_cgroup_path("0::/a/b.service\n"), Some("a/b.service"));
+        assert_eq!(self_cgroup_path("0::/\n"), Some(""));
+        assert_eq!(self_cgroup_path("1:name=systemd:/x\n0::/y\n"), Some("y"));
+        assert_eq!(self_cgroup_path("1:name=systemd:/x\n"), None);
+        assert_eq!(self_cgroup_path(""), None);
+    }
+
+    #[test]
+    fn only_contained_paths_are_accepted() {
+        assert!(is_contained("system.slice/docker.service"));
+        assert!(is_contained("/kubepods.slice"));
+        assert!(!is_contained("../escape"));
+        assert!(!is_contained("a/../../b"));
+    }
+
+    #[test]
+    fn cpu_limits_are_quota_over_period() {
+        assert_eq!(cpu_limit_cores("max 100000"), None);
+        assert_eq!(cpu_limit_cores("garbage"), None);
+        assert_eq!(cpu_limit_cores("100000 0"), None);
+        assert_close(cpu_limit_cores("250000 100000").unwrap(), 2.5);
+    }
+
+    #[test]
+    fn the_first_round_reports_levels_limits_and_events() {
+        let samples = CgroupCollector::default().collect(&host().context(0)).unwrap();
+        assert_close(own(&samples, "cgroup.memory_current_bytes"), 1_073_741_824.0);
+        assert_close(own(&samples, "cgroup.memory_working_set_bytes"), 800_000_000.0);
+        assert_close(own(&samples, "cgroup.memory_limit_bytes"), 2_147_483_648.0);
+        assert_close(
+            own(&samples, "cgroup.memory_used_percent"),
+            800_000_000.0 / 2_147_483_648.0 * 100.0,
+        );
+        assert_close(own(&samples, "cgroup.memory_oom_kills_total"), 1.0);
+        assert_close(own(&samples, "cgroup.memory_limit_hits_total"), 7.0);
+        assert_close(own(&samples, "cgroup.cpu_limit_cores"), 0.5);
+        assert_close(own(&samples, "cgroup.pids_current"), 25.0);
+        assert_close(own(&samples, "cgroup.pids_limit"), 100.0);
+        assert_close(own(&samples, "cgroup.pids_used_percent"), 25.0);
+        assert!(!has(&samples, "cgroup.cpu_usage_cores"));
+        assert!(!has(&samples, "cgroup.cpu_throttled_percent"));
+    }
+
+    #[test]
+    fn the_second_round_reports_cpu_usage_and_throttling() {
+        let host = host();
+        let mut collector = CgroupCollector::default();
+        collector.collect(&host.context(0)).unwrap();
+        scope_files(&host, SELF_DIR, 20_000_000, 200, 15);
+        let samples = collector.collect(&host.context(10)).unwrap();
+        assert_close(own(&samples, "cgroup.cpu_usage_cores"), 1.0);
+        assert_close(own(&samples, "cgroup.cpu_throttled_percent"), 5.0);
+    }
+
+    #[test]
+    fn pressure_is_labelled_by_cgroup_and_resource() {
+        let samples = CgroupCollector::default().collect(&host().context(0)).unwrap();
+        let memory = samples
+            .iter()
+            .find(|sample| {
+                sample.metric.name() == "cgroup.pressure_some_avg10"
+                    && sample.labels.get("resource") == Some("memory")
+            })
+            .unwrap();
+        assert_close(memory.value, 1.0);
+        assert_eq!(memory.labels.get("cgroup"), Some("self"));
+        assert_eq!(count(&samples, "cgroup.pressure_some_avg10"), 2);
+        assert_eq!(count(&samples, "cgroup.pressure_full_avg10"), 1);
+    }
+
+    #[test]
+    fn unbounded_limits_have_no_limit_series() {
+        let host = host();
+        host.sys(&format!("{SELF_DIR}/memory.max"), "max\n")
+            .sys(&format!("{SELF_DIR}/pids.max"), "max\n")
+            .sys(&format!("{SELF_DIR}/cpu.max"), "max 100000\n");
+        let samples = CgroupCollector::default().collect(&host.context(0)).unwrap();
+        assert!(has(&samples, "cgroup.memory_working_set_bytes"));
+        assert!(!has(&samples, "cgroup.memory_limit_bytes"));
+        assert!(!has(&samples, "cgroup.memory_used_percent"));
+        assert!(!has(&samples, "cgroup.pids_limit"));
+        assert!(!has(&samples, "cgroup.pids_used_percent"));
+        assert!(!has(&samples, "cgroup.cpu_limit_cores"));
+    }
+
+    #[test]
+    fn controllers_that_are_not_enabled_are_skipped() {
+        let host = FakeHost::new();
+        host.sys("fs/cgroup/cgroup.controllers", "cpu\n")
+            .proc("self/cgroup", "0::/slice\n")
+            .sys("fs/cgroup/slice/cpu.max", "100000 100000\n");
+        let samples = CgroupCollector::default().collect(&host.context(0)).unwrap();
+        assert_eq!(samples.len(), 1);
+        assert_close(own(&samples, "cgroup.cpu_limit_cores"), 1.0);
+    }
+
+    #[test]
+    fn a_missing_memory_stat_means_the_working_set_equals_usage() {
+        let host = FakeHost::new();
+        host.sys("fs/cgroup/cgroup.controllers", "memory\n")
+            .proc("self/cgroup", "0::/slice\n")
+            .sys("fs/cgroup/slice/memory.current", "1000\n");
+        let samples = CgroupCollector::default().collect(&host.context(0)).unwrap();
+        assert_close(own(&samples, "cgroup.memory_working_set_bytes"), 1000.0);
+    }
+
+    #[test]
+    fn cgroup_v1_hosts_are_unsupported() {
+        let host = FakeHost::new();
+        host.proc("self/cgroup", "12:memory:/x\n");
+        let error = CgroupCollector::default().collect(&host.context(0)).unwrap_err();
+        assert!(error.is_unavailable());
+    }
+
+    #[test]
+    fn namespaced_containers_see_their_own_cgroup_at_the_root() {
+        let host = FakeHost::new();
+        host.sys("fs/cgroup/cgroup.controllers", "memory pids\n")
+            .proc("self/cgroup", "0::/\n")
+            .sys("fs/cgroup/pids.current", "4\n");
+        let samples = CgroupCollector::default().collect(&host.context(0)).unwrap();
+        assert_close(own(&samples, "cgroup.pids_current"), 4.0);
+    }
+
+    #[test]
+    fn extra_paths_are_labelled_by_their_path() {
+        let host = host();
+        scope_files(&host, "fs/cgroup/kubepods.slice/pod1", 1, 1, 0);
+        let settings = CgroupSettings {
+            include_self: false,
+            paths: vec!["kubepods.slice/pod1".to_owned(), "kubepods.slice/pod1".to_owned()],
+            max_cgroups: 16,
+        };
+        let samples = CgroupCollector::new(settings).collect(&host.context(0)).unwrap();
+        assert_close(
+            value_where(&samples, "cgroup.pids_current", "cgroup", "kubepods.slice/pod1"),
+            25.0,
+        );
+        assert_eq!(count(&samples, "cgroup.pids_current"), 1);
+    }
+
+    #[test]
+    fn escaping_and_missing_paths_are_ignored() {
+        let host = host();
+        let settings = CgroupSettings {
+            include_self: false,
+            paths: vec!["../../etc".to_owned(), "does/not/exist".to_owned()],
+            max_cgroups: 16,
+        };
+        let samples = CgroupCollector::new(settings).collect(&host.context(0)).unwrap();
+        assert_eq!(samples, Vec::new());
+    }
+
+    #[test]
+    fn the_cgroup_cap_keeps_the_first_scopes() {
+        let host = host();
+        scope_files(&host, "fs/cgroup/other", 1, 1, 0);
+        let settings =
+            CgroupSettings { include_self: true, paths: vec!["other".to_owned()], max_cgroups: 1 };
+        let samples = CgroupCollector::new(settings).collect(&host.context(0)).unwrap();
+        assert_eq!(count(&samples, "cgroup.pids_current"), 1);
+        assert_close(own(&samples, "cgroup.pids_current"), 25.0);
+    }
+
+    #[test]
+    fn a_broken_scope_does_not_hide_the_healthy_ones() {
+        let host = host();
+        host.sys("fs/cgroup/broken/memory.current", "lots\n");
+        let settings = CgroupSettings {
+            include_self: true,
+            paths: vec!["broken".to_owned()],
+            max_cgroups: 16,
+        };
+        let samples = CgroupCollector::new(settings).collect(&host.context(0)).unwrap();
+        assert!(has(&samples, "cgroup.pids_current"));
+        assert_eq!(count(&samples, "cgroup.pids_current"), 1);
+    }
+
+    #[test]
+    fn when_every_scope_is_broken_the_error_surfaces() {
+        let host = FakeHost::new();
+        host.sys("fs/cgroup/cgroup.controllers", "memory\n")
+            .proc("self/cgroup", "0::/slice\n")
+            .sys("fs/cgroup/slice/memory.current", "lots\n");
+        let error = CgroupCollector::default().collect(&host.context(0)).unwrap_err();
+        assert!(!error.is_unavailable());
+    }
+
+    #[test]
+    fn rates_of_vanished_cgroups_are_forgotten() {
+        let host = host();
+        let mut collector = CgroupCollector::default();
+        collector.collect(&host.context(0)).unwrap();
+        assert!(!collector.rates.is_empty());
+        std::fs::remove_dir_all(host.paths().cgroup_root().join("system.slice")).unwrap();
+        let samples = collector.collect(&host.context(10)).unwrap();
+        assert_eq!(samples, Vec::new());
+        assert!(collector.rates.is_empty());
+    }
+
+    #[test]
+    fn settings_default_to_observing_the_own_cgroup() {
+        let settings = CgroupSettings::default();
+        assert!(settings.include_self);
+        assert_eq!(settings.paths, Vec::<String>::new());
+        let parsed: CgroupSettings = toml::from_str("paths = [\"system.slice\"]").unwrap();
+        assert_eq!(parsed.paths, ["system.slice"]);
+        assert!(toml::from_str::<CgroupSettings>("include-self = false").is_err());
+    }
+}
