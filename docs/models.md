@@ -6,31 +6,31 @@
 
 Yes: Sysora uses **small models on every host** and an **optional, larger model shared centrally**. Detection and prediction never need the large model; only natural-language diagnosis and tool calling do.
 
-Host-side models share a **100 MB budget** ([ADR 0004](adr/0004-host-model-memory-budget.md)).
+Host-side models share a **100 MB budget** ([ADR 0004](adr/0004-host-model-memory-budget.md)). Every small model ships with the install, and the large one is the only model you connect yourself ([ADR 0006](adr/0006-ship-small-models-with-the-install.md)).
 
 ```mermaid
 flowchart LR
   subgraph HOST["Every host: CPU only, models within a 100 MB budget"]
-    T0["Tier 0<br/>Statistical detectors<br/>no weights"]
-    T1["Tier 1<br/>Nano micro-agents<br/>10k-100k parameters"]
-    T2["Tier 2<br/>Predictor, optional<br/>local embeddings<br/>start at ~1M parameters"]
+    T0["Tier 0<br/>Statistical detectors<br/>no weights, in the binary"]
+    T1["Tier 1<br/>Nano micro-agents<br/>10k-100k parameters<br/>in the install"]
+    T2["Tier 2<br/>Predictor<br/>start at ~1M parameters<br/>in the install"]
   end
   subgraph HUBM["Hub: shared, optional, on demand"]
-    T3["Tier 3<br/>Embed and Verifier<br/>MB range"]
-    T4["Tier 4<br/>Reasoner / Cortex<br/>1.5B-4B, Q4, 1-3 GB"]
+    T3["Tier 3<br/>Embed and Verifier<br/>MB range<br/>in the install"]
+    T4["Tier 4<br/>Reasoner / Cortex<br/>1.5B-4B, Q4, 1-3 GB<br/>you connect it"]
   end
   T0 --> T1 --> T2
   T2 -- "incident summary only,<br/>never the raw stream" --> T3
   T3 --> T4
 ```
 
-| Tier | Runs on | Model | Approx. weights | Required? | Who trains it |
-|---|---|---|---|---|---|
-| 0 | Each host | EWMA, MAD, change-point detection, linear extrapolation | None (code in the binary) | Always on | n/a |
-| 1 | Each host | Nano micro-agents: MLP, GRU, TCN, autoencoder | 10k–100k params ≈ 40–400 KB FP32, 10–100 KB INT8 | Default ML | Sysora, from Lab data |
-| 2 | Each host, opt-in | Predictor; optional local text embedder | Start at ≤ ~1M params (≈ 4 MB FP32); may grow within the host budget if benchmarks justify it | Optional | Sysora; embedder: third-party base or Sysora fine-tune |
-| 3 | Hub | Embed (similar-incident search), Verifier | Tens of MB at most (estimate) | Optional | Embed: third-party base or Sysora fine-tune; Verifier: Sysora |
-| 4 | Hub (one shared instance) | Reasoner / Cortex, 1.5B–4B | ~1–3 GB at Q4 | Optional | Derivative of a licensed base model |
+| Tier | Runs on | Model | Approx. weights | In the install? | Required? | Who trains it |
+|---|---|---|---|---|---|---|
+| 0 | Each host | EWMA, MAD, change-point detection, linear extrapolation | None (code in the binary) | Yes, as code | Always on | n/a |
+| 1 | Each host | Nano micro-agents: MLP, GRU, TCN, autoencoder | 10k–100k params ≈ 40–400 KB FP32, 10–100 KB INT8 | Yes | Default ML | Sysora, from Lab data |
+| 2 | Each host | Predictor; optional local text embedder | Start at ≤ ~1M params (≈ 4 MB FP32); may grow within the host budget if benchmarks justify it | Yes (the Predictor); an embedder only if it earns its place | Optional | Sysora; embedder: third-party base or Sysora fine-tune |
+| 3 | Hub | Embed (similar-incident search), Verifier | Tens of MB at most (estimate) | Yes, with the Hub | Optional | Embed: third-party base or Sysora fine-tune; Verifier: Sysora |
+| 4 | Hub (one shared instance) | Reasoner / Cortex, 1.5B–4B | ~1–3 GB at Q4 | **No. You connect it** | Optional | Derivative of a licensed base model |
 
 Weight size is parameters × bytes per parameter (4 for FP32, 1 for INT8). Runtime, activations and buffers are extra.
 
@@ -75,14 +75,15 @@ The Reasoner serves incidents, not the raw stream, so requests are infrequent an
 
 ### Which models ship with the library
 
-Recommendation: bundle only models Sysora trains itself. Third-party models are never bundled; they are pulled explicitly.
+Everything except the Reasoner. You install once and get every small model. The only model-related setup is connecting the Reasoner ([ADR 0006](adr/0006-ship-small-models-with-the-install.md)).
 
 - **Tier 0** is code inside the agent binary.
-- **Tier 1 Nano models** are the natural candidates to bundle: a few hundred KB each at most, so the agent can work offline on first start. Whether to bundle or pull them is a proposal to settle in the distribution ADR. Even with a 100 MB host budget, the package itself should stay small.
-- **Tier 2 Predictor** is pulled explicitly: `sysora models pull predictor`.
-- **Third-party models that fit the budget** may be pulled to hosts the same way, but only once they beat the Sysora baseline in benchmarks.
-- **Tiers 3 and 4** are pulled explicitly on the Hub only: `sysora models pull reasoner-4b`.
-- Everything pulled uses a **pinned revision and hash/signature verification**. `npm install` itself never downloads heavy models. See [distribution.md](distribution.md).
+- **Tiers 1 and 2**, the Nano models and the Predictor, are Sysora's own weights: a few MB in total at the starting sizes (estimate). They are files in the host package, so the agent works offline on first start.
+- **Tier 3**, Embed and Verifier, ships with the Hub, so that monitored hosts do not carry it.
+- **Tier 4**, the Reasoner, is never bundled. You connect it, or pull it explicitly with `sysora models pull reasoner-4b` (see [distribution.md](distribution.md#connecting-the-reasoner)).
+- **Third-party models** are bundled only when their license allows redistribution, the Apache-2.0 §4 obligations are met in the package, and they have beaten a Sysora or statistical baseline in benchmarks. Otherwise they are pulled on demand.
+- Bundled weights are files inside the packages with a manifest of hashes, and `npm install` never runs a download. Anything that is pulled uses a **pinned revision and hash/signature verification**. See [distribution.md](distribution.md).
+- There are **no trained weights yet**. Until the first models exist (v0.2), an install contains tier 0 only.
 
 Why Sysora's own models for the host by default: no pretrained model exists for "predict memory exhaustion on this class of host", the models are tiny, they carry no third-party license obligations, and their ONNX parity with PyTorch can be tested.
 
@@ -104,7 +105,7 @@ Licenses were checked against the **official** Hugging Face repositories on 2026
 
 Time-series foundation models are **comparators first**. They are the kind of strong baseline the research question requires Sysora's compact models to beat or match at lower cost, and they move onto hosts only if the numbers justify it.
 
-Third-party weights are **pulled from the original repository at a pinned revision, not redistributed**, unless a later decision says otherwise (see [usage patterns](third-party-models.md#usage-patterns)).
+By default, third-party weights are **pulled from the original repository at a pinned revision, not redistributed**. [ADR 0006](adr/0006-ship-small-models-with-the-install.md) allows bundling a small third-party model once it has earned its place and the redistribution obligations are met (see [usage patterns](third-party-models.md#usage-patterns)).
 
 ## Micro-agents (Sysora Nano)
 
