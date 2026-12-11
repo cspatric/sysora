@@ -87,6 +87,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "sysora-event-engine"
+version = "0.1.0-dev"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sysora-telemetry",
+]
+
+[[package]]
 name = "sysora-telemetry"
 version = "0.1.0-dev"
 dependencies = [

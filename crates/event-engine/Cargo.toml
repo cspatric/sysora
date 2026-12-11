@@ -1,0 +1,22 @@
+[package]
+name = "sysora-event-engine"
+description = "Bounded in-memory time series, windows and trend statistics for Sysora"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish.workspace = true
+readme = "README.md"
+
+[dependencies]
+serde.workspace = true
+sysora-telemetry.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true
