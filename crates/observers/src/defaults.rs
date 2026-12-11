@@ -279,6 +279,66 @@ fn agent_rules() -> Vec<ThresholdRule> {
         .warn(5.0)
         .crit(25.0)
         .sustain(6, 3),
+        above(
+            "agent.slow_rounds",
+            "Collection rounds are taking too long",
+            "agent.tick_duration_seconds",
+            Domain::Agent,
+        )
+        .warn(2.0)
+        .crit(5.0)
+        .sustain(3, 3),
+        above(
+            "agent.collector_errors",
+            "Collectors are failing with errors",
+            "agent.collector_errors",
+            Domain::Agent,
+        )
+        .warn(0.0)
+        .sustain(3, 3),
+        above(
+            "agent.dropped_samples",
+            "The agent is dropping samples",
+            "agent.samples_rejected_total",
+            Domain::Agent,
+        )
+        .warn(0.0)
+        .on_delta()
+        .sustain(2, 6),
+        above(
+            "agent.sink_errors",
+            "Records cannot be delivered to a sink",
+            "agent.sink_errors_total",
+            Domain::Agent,
+        )
+        .warn(0.0)
+        .on_delta()
+        .sustain(1, 3),
+        above(
+            "agent.observer_faults",
+            "An observer is failing",
+            "agent.observer_faults_total",
+            Domain::Agent,
+        )
+        .warn(0.0)
+        .on_delta()
+        .sustain(1, 6),
+        above(
+            "agent.observers_disabled",
+            "An observer was disabled after repeated failures",
+            "agent.observers_disabled",
+            Domain::Agent,
+        )
+        .warn(0.0)
+        .sustain(1, 1),
+        above(
+            "agent.models_rejected",
+            "A model of the installed pack was rejected",
+            "agent.models_rejected",
+            Domain::Agent,
+        )
+        .warn(0.0)
+        .sustain(1, 1),
     ]
 }
 
