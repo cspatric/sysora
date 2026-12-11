@@ -1,0 +1,76 @@
+# Distribution and product
+
+> Proposal. Nothing here is published. Package names are unverified and may change.
+
+## Ecosystem
+
+Sysora Core (daemon), Nano (micro-agents), Predictor, Reasoner/Cortex, Verifier, Hub, Lab, Bench, SDK and Console.
+
+## Channels
+
+| Channel | Content |
+|---|---|
+| GitHub | Source code and releases |
+| crates.io | Rust crates |
+| npm | CLI and SDK, plus per-platform binaries |
+| Hugging Face | Model weights, adapters and datasets |
+| Docker Hub / other registry | Hub and Lab images |
+| Project site | Documentation, installation, architecture, model cards, benchmarks, security guides |
+
+## License
+
+**Apache-2.0** is proposed for code, subject to review of dependency licenses and of model and dataset licenses. Model and dataset licenses are separate from the code license and must be preserved and attributed.
+
+## Conceptual CLI
+
+This interface does not exist yet:
+
+```bash
+npm install -g sysora
+sysora init
+sysora agent start
+sysora status
+sysora predict
+sysora diagnose
+sysora incidents
+sysora models pull predictor
+sysora models pull reasoner-4b
+sysora hub start
+sysora doctor
+sysora stop
+```
+
+## Binaries and npm
+
+- Linux **x86_64** first; **ARM64** later.
+- Delivered as optional per-platform packages or signed artifacts.
+- The npm `bin` entry points to a minimal JS wrapper that forwards arguments with `spawn` **without a shell** (or an equivalent distribution).
+- Before publishing: test `npm pack`, a clean install, and `npm publish --access public`. Prefer CI with OIDC / trusted publishing when configured.
+- The npm package name is **unverified**; a scoped name is the fallback.
+
+## Installation safety
+
+- `npm install` must **not** download heavy models or install a privileged service.
+- Models are downloaded **explicitly**, from a **pinned revision**, with hash/signature verification.
+- The user authorizes a systemd installation, which uses a dedicated user.
+- Offline installation with a cache is supported; uninstall is clear.
+
+## Model weight sizes (estimates)
+
+Weights only. Real RAM depends on context length and runtime.
+
+| Model | Approx. size |
+|---|---|
+| Nano / Predictor (ONNX) | small (KB–MB range, depends on architecture) |
+| Reasoner 1.5B Q4 | ~1 GB |
+| Reasoner 3B Q4 | ~2 GB |
+| Reasoner 4B Q4 | ~2–3 GB |
+| Reasoner 7B Q4 | ~4–5 GB |
+
+The Hub is sized by measurement, not by these estimates.
+
+## SDK and integrations
+
+- The npm SDK lets applications subscribe to predictions and incidents through APIs over a Unix socket or gRPC. It **does not replicate models** in each process.
+- Webhooks, Slack, Teams and email are optional and require authentication, retries and redaction.
+- The Console shows evidence, risks, the action taken, before/after, and history.
