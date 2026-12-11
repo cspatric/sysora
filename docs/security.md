@@ -14,6 +14,16 @@
 
 Autonomy is progressive and opt-in. Moving up a level is a deliberate configuration change.
 
+```mermaid
+flowchart LR
+  L0["L0 Observe<br/>(default)"] --> L1["L1 Predict"]
+  L1 --> L2["L2 Recommend"]
+  L2 --> L3["L3 Execute<br/>after approval"]
+  L3 --> L4["L4 Execute autonomously<br/>strictly authorized actions"]
+```
+
+Each step to the right adds capability and risk. Moving to the right requires explicit configuration; falling back to the left (kill switch, failed verification, Hub outage) must always be possible.
+
 ## Hard rules
 
 - The **LLM never has arbitrary shell access and never has root.**
@@ -39,6 +49,29 @@ The executor is a separate component with minimum privileges. It enforces:
 - a kill switch.
 
 Policies are versioned (in Rust, or OPA as an option).
+
+```mermaid
+flowchart TD
+  PLAN["Typed action plan<br/>(from the LLM or from rules)"] --> SCH{"Valid schema and<br/>allowlisted action<br/>and parameters?"}
+  SCH -- no --> REJ["Reject and audit"]
+  SCH -- yes --> LVL{"Autonomy level"}
+  LVL -- "L0 to L2" --> REC["Recommend only<br/>(notify the operator)"]
+  LVL -- L3 --> APP{"Human approves?"}
+  LVL -- L4 --> PRE4{"Strictly<br/>pre-authorized<br/>by policy?"}
+  PRE4 -- no --> APP
+  PRE4 -- yes --> CHK
+  APP -- no --> REJ
+  APP -- yes --> CHK{"Preconditions, service lock,<br/>rate limit, blast radius,<br/>change window, authorization<br/>channel available?"}
+  CHK -- no --> REJ
+  CHK -- yes --> DRY["Dry-run"]
+  DRY --> EXE["Execute with the<br/>restricted executor"]
+  EXE --> VER{"Verification passes?<br/>health, errors, p95,<br/>memory, availability"}
+  VER -- yes --> OK["Audit and record the<br/>validated experience"]
+  VER -- no --> RB["Roll back if technically possible"]
+  RB --> ESC["Stop and escalate"]
+```
+
+The kill switch can halt any step at any time. The LLM appears only at the first node, as the source of a plan: it never executes anything itself.
 
 ## Example actions
 
