@@ -1,0 +1,84 @@
+use std::fs;
+use std::path::Path;
+
+use sysora_host::HostPaths;
+use sysora_telemetry::{Sample, Timestamp};
+use tempfile::TempDir;
+
+use crate::CollectContext;
+
+pub(crate) struct FakeHost {
+    dir: TempDir,
+    paths: HostPaths,
+}
+
+impl FakeHost {
+    pub(crate) fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = HostPaths::under(dir.path());
+        Self { dir, paths }
+    }
+
+    pub(crate) fn paths(&self) -> &HostPaths {
+        &self.paths
+    }
+
+    pub(crate) fn context(&self, seconds: u64) -> CollectContext<'_> {
+        CollectContext { paths: &self.paths, at: Timestamp::from_unix_millis(seconds * 1_000) }
+    }
+
+    pub(crate) fn proc(&self, relative: &str, content: &str) -> &Self {
+        write(&self.paths.proc_path(relative), content);
+        self
+    }
+
+    pub(crate) fn sys(&self, relative: &str, content: &str) -> &Self {
+        write(&self.paths.sys_path(relative), content);
+        self
+    }
+
+    pub(crate) fn sys_dir(&self, relative: &str) -> &Self {
+        fs::create_dir_all(self.paths.sys_path(relative)).unwrap();
+        self
+    }
+
+    pub(crate) fn root_dir(&self, relative: &str) -> &Self {
+        fs::create_dir_all(self.dir.path().join(relative)).unwrap();
+        self
+    }
+}
+
+fn write(path: &Path, content: &str) {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).unwrap();
+    }
+    fs::write(path, content).unwrap();
+}
+
+pub(crate) fn find<'a>(samples: &'a [Sample], name: &str) -> Option<&'a Sample> {
+    samples.iter().find(|sample| sample.metric.name() == name)
+}
+
+pub(crate) fn has(samples: &[Sample], name: &str) -> bool {
+    find(samples, name).is_some()
+}
+
+pub(crate) fn value(samples: &[Sample], name: &str) -> f64 {
+    find(samples, name).unwrap_or_else(|| panic!("no sample named {name}")).value
+}
+
+pub(crate) fn value_where(samples: &[Sample], name: &str, key: &str, label: &str) -> f64 {
+    samples
+        .iter()
+        .find(|sample| sample.metric.name() == name && sample.labels.get(key) == Some(label))
+        .unwrap_or_else(|| panic!("no sample named {name} with {key}={label}"))
+        .value
+}
+
+pub(crate) fn count(samples: &[Sample], name: &str) -> usize {
+    samples.iter().filter(|sample| sample.metric.name() == name).count()
+}
+
+pub(crate) fn assert_close(actual: f64, expected: f64) {
+    assert!((actual - expected).abs() < 1e-6, "expected {expected}, got {actual}");
+}
