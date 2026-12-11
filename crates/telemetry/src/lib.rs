@@ -8,7 +8,7 @@ mod series_key;
 mod time;
 mod unit;
 
-pub use convert::lossy_f64;
+pub use convert::{count_as_f64, lossy_f64};
 pub use labels::{Label, Labels};
 pub use metric::{Metric, MetricKind};
 pub use sample::Sample;
