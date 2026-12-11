@@ -2,6 +2,77 @@
 
 > Proposal. Parameter counts, architectures and base-model candidates are illustrative or to be verified. None of them is a final choice without experimentation.
 
+## Model tiers: what runs where
+
+Yes: Sysora uses **small models on every host** and an **optional, larger model shared centrally**. Detection and prediction never need the large model; only natural-language diagnosis and tool calling do.
+
+```mermaid
+flowchart LR
+  subgraph HOST["Every host: CPU only, KB to MB"]
+    T0["Tier 0<br/>Statistical detectors<br/>no weights"]
+    T1["Tier 1<br/>Nano micro-agents<br/>10k-100k parameters"]
+    T2["Tier 2<br/>Predictor<br/>up to ~1M parameters"]
+  end
+  subgraph HUBM["Hub: shared, optional, on demand"]
+    T3["Tier 3<br/>Embed and Verifier<br/>MB range"]
+    T4["Tier 4<br/>Reasoner / Cortex<br/>1.5B-4B, Q4, 1-3 GB"]
+  end
+  T0 --> T1 --> T2
+  T2 -- "incident summary only,<br/>never the raw stream" --> T3
+  T3 --> T4
+```
+
+| Tier | Runs on | Model | Approx. weights | Required? | Who trains it |
+|---|---|---|---|---|---|
+| 0 | Each host | EWMA, MAD, change-point detection, linear extrapolation | None (code in the binary) | Always on | n/a |
+| 1 | Each host | Nano micro-agents: MLP, GRU, TCN, autoencoder | 10k–100k params ≈ 40–400 KB FP32, 10–100 KB INT8 | Default ML | Sysora, from Lab data |
+| 2 | Each host, opt-in | Predictor | Up to ~1M params ≈ 4 MB FP32, 1 MB INT8 | Optional | Sysora |
+| 3 | Hub | Embed (similar-incident search), Verifier | Tens of MB at most (estimate) | Optional | Embed: third-party base or Sysora fine-tune; Verifier: Sysora |
+| 4 | Hub (one shared instance) | Reasoner / Cortex, 1.5B–4B | ~1–3 GB at Q4 | Optional | Derivative of a licensed base model |
+
+Weight size is parameters × bytes per parameter (4 for FP32, 1 for INT8). Runtime, activations and buffers are extra.
+
+### Do I need the large model?
+
+| Capability | Needs the large model? |
+|---|---|
+| Detect anomalies, predict OOM or disk exhaustion | No (tiers 0–2) |
+| Deduplicate and correlate alerts | No |
+| Notify with evidence and a recommendation from rules | No |
+| Natural-language diagnosis with evidence and tool calling | **Yes** (tier 4) |
+| Propose typed actions for situations not covered by rules | **Yes** (tier 4), still gated by the policy engine |
+| Code-level bug analysis and patches | **Yes**, and a compact model may not be enough: allow escalation to a larger configured model, or abstain |
+
+Without tier 4 Sysora still runs at levels L0–L2 (see [security.md](security.md)). The large model is an upgrade, not a prerequisite.
+
+The Reasoner serves incidents, not the raw stream, so requests are infrequent and can be asynchronous. Its real latency and concurrency on the chosen Hub hardware (CPU-only or with a GPU) **must be measured**, not assumed.
+
+### Which models ship with the library
+
+Recommendation: ship only models Sysora trains itself, and pull anything third-party only on the Hub.
+
+- **Tier 0** is code inside the agent binary.
+- **Tier 1 Nano models** are the natural candidates to bundle: a few hundred KB each at most, so the agent can work offline on first start. Whether to bundle or pull them is a proposal to settle in the distribution ADR.
+- **Tier 2 Predictor** is pulled explicitly: `sysora models pull predictor`.
+- **Tiers 3 and 4** are pulled explicitly on the Hub only: `sysora models pull reasoner-4b`.
+- Everything pulled uses a **pinned revision and hash/signature verification**. `npm install` itself never downloads heavy models. See [distribution.md](distribution.md).
+
+Why Sysora's own models for the host tiers: no pretrained model exists for "predict memory exhaustion on this class of host", the models are tiny, they carry no third-party license obligations, and their ONNX parity with PyTorch can be tested.
+
+### Third-party candidates
+
+License and size facts below were checked against Hugging Face model cards and pages on 2026-12-11. **Re-verify the license and pin an exact revision before use.**
+
+| Candidate | Possible role | Size | License (per model card) | Notes |
+|---|---|---|---|---|
+| [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2) | Embed baseline at the Hub | ~22.7M params; ONNX ≈ 90 MB FP32, ≈ 23 MB INT8 | Apache-2.0 | General text model. Compare against lexical search and a contrastively fine-tuned variant. |
+| [Chronos-Bolt-Tiny](https://huggingface.co/amazon/chronos-bolt-tiny) | Zero-shot time-series baseline in the Lab | ~9M params (8.65M F32 ≈ 35 MB) | Apache-2.0 | Not for hosts unless it beats Nano in benchmarks and runs in a light runtime. ONNX export not verified. |
+| [IBM Granite TTM r2](https://huggingface.co/ibm-granite/granite-timeseries-ttm-r2) | Same as above | ~805k params reported by secondary sources, **not confirmed** on the model card | Apache-2.0 (Granite line; IBM's separate research releases differ) | Loads through the `granite-tsfm` package. Confirm which release you use. |
+| [Qwen3-4B](https://huggingface.co/Qwen/Qwen3-4B), Qwen3-1.7B | Reasoner base | ~1–3 GB at Q4 | Apache-2.0 (4B confirmed on the card; 1.7B only via secondary sources) | Candidates named in the specification. |
+| SmolLM3-3B, Qwen2.5-Coder-1.5B-Instruct, OLMo 2 1B | Reasoner alternatives | ~1–2 GB at Q4 | **Not verified** | Check before shortlisting. |
+
+Time-series foundation models are included as **comparators**, not as planned host components. They are the kind of strong baseline the research question requires Sysora's compact models to beat or match at lower cost.
+
 ## Micro-agents (Sysora Nano)
 
 A micro-agent is a specialized module **inside the same Rust daemon**. It is not necessarily a separate process and not necessarily an LLM. Micro-agents share collection, windows, the scheduler and the runtime. **No Python is loaded on the host.**
@@ -69,16 +140,20 @@ Qwen3-1.7B/4B, Qwen2.5-Coder-1.5B-Instruct, SmolLM3-3B, OLMo 2 1B. Foundation mo
 
 ### Pipeline
 
-```text
-collect -> clean / deduplicate / redact
-  -> split by scenario, host, project and time
-  -> baseline
-  -> SFT with QLoRA (Transformers, PEFT, PyTorch)
-  -> evaluate
-  -> merge at suitable precision if needed
-  -> export GGUF -> quantize Q4 -> re-evaluate
-  -> publish adapters/weights, model card, license, hashes, pinned revisions, results
+```mermaid
+flowchart TD
+  COL["Collect<br/>(Lab runs, validated incidents)"] --> CLN["Clean, deduplicate, redact"]
+  CLN --> SPL["Split by scenario, host,<br/>project and time"]
+  SPL --> BASE["Baseline: original model,<br/>original + RAG"]
+  BASE --> SFT["SFT with QLoRA<br/>(Transformers, PEFT, PyTorch)"]
+  SFT --> EVAL["Evaluate"]
+  EVAL --> MRG["Merge at suitable precision<br/>(if needed)"]
+  MRG --> GGUF["Export GGUF, quantize Q4"]
+  GGUF --> RE["Re-evaluate"]
+  RE --> PUB["Publish adapters / weights,<br/>model card, license, hashes,<br/>pinned revisions, results"]
 ```
+
+The same pipeline shape applies to the small models, ending in an ONNX export with an FP32/INT8 comparison and a parity check against PyTorch.
 
 Also publish ONNX checkpoints of the small models.
 
