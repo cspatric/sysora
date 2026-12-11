@@ -1,0 +1,323 @@
+# Deployment
+
+The v0.1 agent runs as a systemd service on a host or VM, as a container, and as a Kubernetes DaemonSet that observes its node. All three run the same `sysora run` with the same configuration model. This page covers how to install, probe, size, upgrade and remove each of them.
+
+> Status. No release has been published, so there is no downloadable binary or image yet. Build from source. On a `v*` tag, `.github/workflows/release.yml` is set up to build a tarball for `x86_64-unknown-linux-musl` and for `aarch64-unknown-linux-musl`, each with a SHA-256 file, and a multi-architecture image on `ghcr.io/cspatric/sysora`. `crates/agent/tests/example_config.rs` checks that both example configurations parse and validate, and that the host example stays inside the directories the systemd unit creates. The manifests and the container commands on this page have not been run on a cluster or on a managed cloud. Treat what is marked **Verify** as unconfirmed.
+
+| Where | Files | The agent sees |
+| --- | --- | --- |
+| A host or VM under systemd | `deploy/systemd/sysora.service`, `deploy/config/sysora.toml` | The host. |
+| A container | `Dockerfile` | The container, or the host if you give it host mounts. |
+| A Kubernetes node | `deploy/kubernetes/` | The node, through host mounts. |
+
+The agent only reads the host. It writes its own status file and, if you configure them, record files. It opens no port, makes no network call and needs no capability. The reasons are in [ADR 0008](adr/0008-cloud-native-agent-contract.md).
+
+## Bare metal or VM with systemd
+
+Build the binary and install it with the unit and the example configuration:
+
+```console
+$ cargo build --release --locked -p sysora-cli
+$ sudo install -m 0755 target/release/sysora /usr/bin/sysora
+$ sudo install -D -m 0644 deploy/config/sysora.toml /etc/sysora/sysora.toml
+$ sudo install -m 0644 deploy/systemd/sysora.service /etc/systemd/system/sysora.service
+$ sudo systemctl daemon-reload
+$ sudo systemctl enable --now sysora
+```
+
+When a release exists, its tarball `sysora-<tag>-<target>.tar.gz` holds the binary, `LICENSE`, `README.md`, `sysora.service` and `sysora.toml` in one directory. Check it against the `.sha256` file next to it, and install the same files:
+
+```console
+$ sha256sum --check sysora-<tag>-<target>.tar.gz.sha256
+$ tar -xzf sysora-<tag>-<target>.tar.gz
+$ cd sysora-<tag>-<target>
+$ sudo install -m 0755 sysora /usr/bin/sysora
+$ sudo install -D -m 0644 sysora.toml /etc/sysora/sysora.toml
+$ sudo install -m 0644 sysora.service /etc/systemd/system/sysora.service
+$ sudo systemctl daemon-reload
+$ sudo systemctl enable --now sysora
+```
+
+The checksum detects a damaged download. Nothing is signed, so it does not show who published the file.
+
+The unit runs `/usr/bin/sysora run --config /etc/sysora/sysora.toml`. Check it:
+
+```console
+$ systemctl status sysora
+$ sysora doctor
+$ sysora status
+$ sysora health
+```
+
+`sysora doctor`, `status` and `health` read `/etc/sysora/sysora.toml` without an option, because it exists, so they look at the same status file as the service.
+
+The example configuration, `deploy/config/sysora.toml`, keeps the defaults for collectors and rules. It runs every 10 seconds, writes records to stdout and to a rotating file, `/var/log/sysora/records.jsonl` (32 MiB per file, 5 kept), and keeps the status file at `/run/sysora/status.json`. Under systemd, stdout and stderr go to the journal, so `journalctl -u sysora -o cat` shows records and logs together, and the file holds the records alone.
+
+The unit is hardened:
+
+| Setting | Effect |
+| --- | --- |
+| `DynamicUser=yes` | Runs as a transient unprivileged user. No account to create. |
+| `RuntimeDirectory=sysora`, `LogsDirectory=sysora`, `StateDirectory=sysora` | Creates `/run/sysora` (status file), `/var/log/sysora` (file sink) and `/var/lib/sysora` for the user. The agent writes only the first two. |
+| `NoNewPrivileges=yes`, empty `CapabilityBoundingSet` and `AmbientCapabilities` | No privilege and no capability. |
+| `ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp=yes`, `PrivateDevices=yes` | The file system is read-only except the directories above. |
+| `ProtectKernelTunables`, `ProtectKernelModules`, `ProtectKernelLogs`, `ProtectControlGroups`, `ProtectClock`, `ProtectHostname` | The kernel interfaces are read-only or hidden. |
+| `RestrictAddressFamilies=AF_UNIX`, `IPAddressDeny=any` | No network. The agent makes no network call. |
+| `RestrictNamespaces`, `RestrictRealtime`, `RestrictSUIDSGID`, `LockPersonality`, `MemoryDenyWriteExecute` | Further restrictions on what the process may do. |
+| `SystemCallFilter=@system-service` without `@privileged` and `@resources` | Only the calls an ordinary service needs. |
+| `MemoryMax=256M`, `TasksMax=64` | Resource ceilings. See [Resource sizing](#resource-sizing). |
+| `Restart=on-failure`, `RestartSec=5s`, `TimeoutStopSec=15s` | Restarts after a failure, and stops within 15 seconds. |
+
+The unit does not use a systemd watchdog, so a hung agent is not restarted by systemd. Run `sysora health` from your monitoring if you need that.
+
+## Containers with Docker
+
+The `Dockerfile` builds a static musl binary and puts it in a distroless image that runs as user 65532. The image holds `/usr/local/bin/sysora`, an empty `/usr/share/sysora/models`, and a `/run/sysora` owned by that user. It contains no model weights and no shell. Its entrypoint is `sysora` with the command `run`, so a bare `docker run` uses the built-in defaults. Its `HEALTHCHECK` runs `sysora health`.
+
+No image has been published. Build one:
+
+```console
+$ make docker
+```
+
+This tags `ghcr.io/cspatric/sysora:dev`. `make docker TAG=<tag>` sets another tag, and `IMAGE=<name>` another name. The release workflow is set up to publish `ghcr.io/cspatric/sysora` for `linux/amd64` and `linux/arm64` on a `v*` tag.
+
+### A container that watches itself
+
+```console
+$ docker run -d --name sysora --restart unless-stopped \
+    --read-only --tmpfs /run/sysora:size=16m \
+    --cap-drop ALL --security-opt no-new-privileges \
+    ghcr.io/cspatric/sysora:dev
+```
+
+The root filesystem is read-only. The agent's only write is the status file, in a small in-memory volume at `/run/sysora`. Records are on `docker logs sysora`, and so are the logs.
+
+This container describes itself: its own cgroup, its network namespace and the mounts it has. It is useful to try the agent. To describe a host, give it the host's view.
+
+### A container that watches its host
+
+Copy `deploy/kubernetes/sysora.toml` to `sysora.toml`. It sets the three paths and the mounts file for node observation, as explained in [Observing a node from a container](configuration.md#observing-a-node-from-a-container). Then:
+
+```console
+$ docker run -d --name sysora --restart unless-stopped \
+    --read-only --tmpfs /run/sysora:size=16m \
+    --cap-drop ALL --security-opt no-new-privileges \
+    --pid host --network host \
+    -v /:/host:ro,rslave -v /sys:/host/sys:ro \
+    -v "$PWD/sysora.toml:/etc/sysora/sysora.toml:ro" \
+    ghcr.io/cspatric/sysora:dev run --config /etc/sysora/sysora.toml
+```
+
+- `--pid host` makes `/proc` list the node's processes, and makes `1/mounts` the node's mount table. `--network host` makes `/proc/net` the node's.
+- The two read-only mounts give the agent the node's root and `/sys`. `rslave` lets mounts made on the node later appear in the container. It needs `/` on the node to be a shared mount, which systemd sets up by default. If Docker refuses the option, drop `,rslave` and restart the container after new filesystems are mounted on the node. **Verify** on your distribution.
+- The configuration is mounted at `/etc/sysora/sysora.toml`, the default location, so the image's `HEALTHCHECK` finds it without an option.
+
+Read-only bind mounts of `/` are a deliberate exposure. Read [Security trade-offs of host mounts](#security-trade-offs-of-host-mounts) first.
+
+Look at it with `docker logs sysora`, `docker exec sysora /usr/local/bin/sysora doctor`, and `docker inspect --format '{{.State.Health.Status}}' sysora`.
+
+### What a container cannot see
+
+The agent describes what its namespaces and mounts show. Without the settings above:
+
+| Missing | Effect |
+| --- | --- |
+| `--pid host` | `/proc/1/mounts` and `/proc/self/mounts` are the container's. The filesystem series describe the container's own mounts, mostly its overlay root. |
+| `--network host` | `net.*` series describe the container's interfaces, such as `eth0`, and `net.tcp_*` describes the container's network namespace, not the node's. |
+| the node's `/` and `/sys` | The filesystem collector can only measure mounts it can reach. The cgroup collector sees the agent's own cgroup, labeled `self`, and not the node's hierarchy. DMI files, which detect the cloud provider, are read from the container's `/sys`. |
+
+System-wide files such as `meminfo`, `stat`, `loadavg`, `vmstat`, `diskstats` and the pressure files are not namespaced, so they usually describe the node even from an ordinary container. A runtime that virtualizes `/proc`, for example with LXCFS, changes that. **Verify** on your runtime.
+
+Some things are never visible, with any settings, in v0.1. The agent reads no other process: the process collector reads only the agent's own `/proc/self`. It reads no kernel log and no journal, and it has no eBPF. It cannot see inside other containers, or other nodes. The agent measures other cgroups only if you list them in `collectors.cgroup.paths`.
+
+## Kubernetes
+
+`deploy/kubernetes/` holds the manifests, and `kustomization.yaml` ties them together:
+
+| File | What it creates |
+| --- | --- |
+| `namespace.yaml` | The `sysora` namespace, labeled `pod-security.kubernetes.io/enforce: privileged`. |
+| `serviceaccount.yaml` | The `sysora` service account, with no API token mounted. |
+| `daemonset.yaml` | The `sysora-agent` DaemonSet. |
+| `sysora.toml` | The agent configuration. Kustomize turns it into the `sysora-config` ConfigMap. |
+| `kustomization.yaml` | Builds the four above, and sets the image. |
+
+Kustomize adds a hash of the file to the ConfigMap name and writes the same name into the DaemonSet. A change to `sysora.toml` therefore changes the pod template, and the next `kubectl apply -k` rolls the agents, which is how a new configuration takes effect.
+
+The namespace is labeled `privileged` because the pod uses host namespaces and `hostPath` volumes, which the baseline and restricted Pod Security profiles do not allow. Keep the namespace dedicated to the agent.
+
+```mermaid
+flowchart LR
+  subgraph NODE["Node"]
+    NROOT["Node root"]
+    NSYS["Node sys"]
+    NPROC["Node processes and network"]
+  end
+  subgraph POD["sysora-agent pod"]
+    HOST["/host, read only"]
+    HSYS["/host/sys, read only"]
+    PROC["/proc of the node"]
+    CONF["/etc/sysora, from the ConfigMap"]
+    AG["sysora run"]
+    RUN["/run/sysora, in memory"]
+  end
+  NROOT -- "mounted" --> HOST
+  NSYS -- "mounted" --> HSYS
+  NPROC -- "hostPID and hostNetwork" --> PROC
+  HOST --> AG
+  HSYS --> AG
+  PROC --> AG
+  CONF --> AG
+  AG -- "writes the status file" --> RUN
+```
+
+### Install
+
+The image tag in `deploy/kubernetes/kustomization.yaml` is `REPLACE_ME`, and the DaemonSet names the image `ghcr.io/cspatric/sysora` without a tag. No image has been published, so build one and push it to a registry your cluster can pull from. Then change the `images` entry in `kustomization.yaml` to your image:
+
+```yaml
+images:
+  - name: ghcr.io/cspatric/sysora
+    newName: registry.example.com/sysora
+    newTag: 0.1.0
+```
+
+Image tags from the release workflow are the version without the leading `v`, such as `0.1.0` for the tag `v0.1.0`, and `major.minor`. Apply it:
+
+```console
+$ kubectl apply -k deploy/kubernetes
+$ kubectl -n sysora rollout status daemonset/sysora-agent
+$ kubectl -n sysora logs daemonset/sysora-agent
+$ kubectl -n sysora exec daemonset/sysora-agent -- /usr/local/bin/sysora doctor
+```
+
+`kubectl logs` shows records and logs together. The configuration in `deploy/kubernetes/sysora.toml` logs in JSON, so every line is JSON: a record has a `record` field, and a log has `timestamp`, `level` and `fields`. The container runtime also tags each line with the stream, stdout for records and stderr for logs, which a log collector can route on.
+
+### What the DaemonSet sets
+
+| Setting | Value |
+| --- | --- |
+| Where it runs | Every Linux node. `tolerations` tolerates every taint. |
+| Host namespaces | `hostPID: true` and `hostNetwork: true`, with `dnsPolicy: ClusterFirstWithHostNet`. |
+| User | `runAsNonRoot`, uid and gid 65532. |
+| Container | `allowPrivilegeEscalation: false`, `readOnlyRootFilesystem: true`, all capabilities dropped, `seccompProfile: RuntimeDefault`. |
+| API access | `automountServiceAccountToken: false`. The agent never calls the API. |
+| Identity | `NODE_NAME`, `POD_NAME` and `POD_NAMESPACE` from the downward API, so records carry the node, pod and namespace without a call to the API. |
+| Mounts | The ConfigMap at `/etc/sysora`, read-only. An in-memory `emptyDir`, 16Mi, at `/run/sysora`. The node's `/` at `/host`, read-only, with `HostToContainer` propagation. The node's `/sys` at `/host/sys`, read-only. |
+| Resources | Requests 20m CPU and 64Mi memory. A memory limit of 256Mi and no CPU limit. See [Resource sizing](#resource-sizing). |
+| Probes | Startup, liveness and readiness probes, all running `sysora health`. See [Health probes](#health-probes). |
+| Updates | Rolling, one node at a time, and a 15 second grace period. |
+
+The configuration is `deploy/kubernetes/sysora.toml`: a 10 second interval, `paths.root = "/host"`, `paths.proc = "/proc"`, `paths.sys = "/host/sys"`, `mounts_file = "1/mounts"`, records on stdout only, logs in JSON, and the status file in the memory volume.
+
+The cgroup collector measures the agent's own cgroup by default. To measure other cgroups on the node, list their paths in `collectors.cgroup.paths`, at most `max_cgroups` of them.
+
+## Installing a model pack
+
+No trained model exists yet, so no pack ships with v0.1. The image and the install carry an empty `/usr/share/sysora/models`, and the agent runs on its statistical observers. When a pack exists, it is a directory with `manifest.toml` and one `.safetensors` file per model. See [The model pack](observers.md#the-model-pack).
+
+1. Put the directory where `models.dir` points, `/usr/share/sysora/models` by default.
+2. Check it: `sysora models verify` compares every digest, and `sysora models list` shows which models load within `models.memory_budget_mb`.
+3. Restart the agent. The configuration and the pack are read once at start, and reloading is Conceptual.
+
+`sysora doctor` and the `models` line of `sysora status` show the result. A pack that fails a check is rejected and the agent keeps running.
+
+In a container, mount the pack read-only at `models.dir`. A ConfigMap holds at most 1 MiB, so it suits a manifest and not weights: deliver the pack as a volume that your platform fills. Nothing downloads a pack for you. A `sysora models pull` command is Conceptual.
+
+## Cloud notes
+
+Environment detection is offline. It reads local files and environment variables, and never calls an instance metadata service or the Kubernetes API. It uses DMI files under `/sys/class/dmi/id`, the `hypervisor` flag in `/proc/cpuinfo`, the cgroup text of process 1 and the agent, marker files such as `/.dockerenv`, and a few environment variables. A probe that finds nothing says unknown and is not an error.
+
+| Cloud | What identifies it, in order | Label |
+| --- | --- | --- |
+| AWS | DMI `sys_vendor` or `bios_vendor` is `Amazon EC2`; or `product_version` or `product_name` mentions `amazon`; or `/sys/hypervisor/uuid` starts with `ec2` (older Xen instances). Weaker hints when DMI says nothing: `AWS_EXECUTION_ENV` or `AWS_REGION`. | `cloud.provider=aws`, and `cloud.instance_id` when the board asset tag holds an `i-` identifier |
+| Google Cloud | DMI `product_name` is `Google Compute Engine`, or `sys_vendor` is `Google`. A weaker hint: `K_SERVICE`. | `cloud.provider=gcp` |
+| Azure | The fixed Azure DMI chassis asset tag, or `sys_vendor` with `Microsoft Corporation` and `product_name` with `Virtual Machine`. Weaker hints: `CONTAINER_APP_NAME` or `WEBSITE_SITE_NAME`. | `cloud.provider=azure` |
+
+Oracle Cloud, Hetzner, Alibaba Cloud, Vultr, DigitalOcean and OpenStack are recognized from DMI in the same way. DMI always wins over an environment hint.
+
+`sysora doctor` and `sysora status` print the result in the `environment` line. On a bare VM it reads, for example, `aws virtual machine`, `gcp virtual machine` or `azure virtual machine`. In a pod it adds the workload: `aws virtual machine, kubernetes pod sysora-agent-x7k2p in namespace sysora on node ip-10-0-3-17 (containerd)`. The same facts are the `resource` labels of every record, each present only when known: `cloud.provider`, `cloud.instance_id`, `orchestrator`, `container.runtime`, `virtualization`, `host.name`, `k8s.namespace` and `k8s.pod`.
+
+Because nothing is fetched, the agent cannot report the region, the zone, the instance type, tags, or the account, project or subscription. The AWS instance id appears only when the platform puts it in DMI, and only for AWS. A VM whose DMI data is hidden or generic gets the provider `unknown`. It is still reported as a virtual machine when `/proc/cpuinfo` has the `hypervisor` flag. On ARM, where `/proc/cpuinfo` has no `flags` line, virtualization is `unknown`.
+
+On managed Kubernetes, the nodes are VMs, so detection works from the node's DMI when the node's `/sys` is mounted and `paths.sys` points at it, as in the DaemonSet. Without that mount, the pod reads the DMI of its own `/sys`, which depends on the runtime. **Verify** on EKS, GKE and AKS nodes.
+
+## Health probes
+
+`sysora health` reads the status file. It prints nothing and exits 0 when the agent is running and the file is no older than three intervals. Otherwise it prints one line on stderr and exits 1. See [cli.md](cli.md#health).
+
+| Platform | Probe |
+| --- | --- |
+| systemd | None built in. Run `sysora health` from your monitoring. |
+| Docker | The image's `HEALTHCHECK`: `sysora health` every 30 seconds, with a 5 second timeout, a 30 second start period and 3 retries. |
+| Kubernetes | Three exec probes running `/usr/local/bin/sysora health`. Startup: every 5 seconds, 12 failures allowed. Liveness: every 20 seconds, 3 failures. Readiness: every 10 seconds, 3 failures. Each has a 5 second timeout. |
+
+At the default interval, a status file older than 30 seconds is stale. An agent whose loop has hung fails its probes from then on, and the kubelet restarts the container after the liveness probe has failed three times in a row. The limit follows the interval the agent wrote into the file, so changing `agent.interval` moves it. The probe and the agent must read the same `status.path`: keep the default location, or pass the same `--config` or `SYSORA_CONFIG` to both.
+
+The status file proves that the loop turns. It does not prove that the sinks delivered the records. Delivery failures show up as `sinks ... failing` in `sysora status`, as `agent.sink_errors_total`, and as the `agent.sink_errors` default rule.
+
+## Resource sizing
+
+The targets are in [Observability](observability.md#initial-targets-to-validate-not-guarantees). They are targets to validate, not measurements:
+
+- The agent without models: at most 100 MB resident memory.
+- Models: up to a further 100 MB combined, as a ceiling. [ADR 0004](adr/0004-host-model-memory-budget.md) explains why.
+- At most 1% of one core on average.
+
+The deployment files use these starting points. They come from the targets, and they are not measurements:
+
+| Where | Setting |
+| --- | --- |
+| systemd | `MemoryMax=256M`, `TasksMax=64` |
+| Kubernetes | requests 20m CPU and 64Mi memory, limit 256Mi memory, no CPU limit |
+
+Memory is bounded by construction. The series store holds at most `store.max_series` series of `store.capacity_per_series` points: at the defaults, the points take at most about 22.5 MiB. Models are loaded inside `models.memory_budget_mb`. The agent publishes its own numbers as `agent.memory_rss_bytes`, `agent.cpu_percent`, `agent.open_files`, `agent.threads` and `agent.tick_duration_seconds`, and the default rules `agent.memory` (150 MiB and 250 MiB) and `agent.cpu` (5% and 25%) raise findings when it leaves its budget. Measure on your own hosts, then adjust the limits.
+
+A pod memory limit below the baseline plus the model budget lets the kernel kill the agent when a large pack loads. Size the limit after you have measured with the pack you ship.
+
+## Security trade-offs of host mounts
+
+Observing a node from a pod needs mounts and namespaces that no ordinary workload has. This is a deliberate exposure, decided in [ADR 0008](adr/0008-cloud-native-agent-contract.md). What it means:
+
+| You add | What the agent can see | If the agent were compromised |
+| --- | --- | --- |
+| `hostPID` | The node's process list through `/proc`. The agent reads only `/proc/self` and system-wide files. | It could read what is readable to uid 65532 in `/proc/<pid>` of any process, such as command lines. |
+| `hostNetwork` | The node's interface counters and TCP statistics. | It shares the node's network namespace, so it could reach services that listen only on the node's loopback. The agent opens no connection. |
+| `/` at `/host`, read-only | The node's mount points, for `statvfs`. | It could read every file on the node that user 65532 may read. A read-only mount stops writes, not reads. |
+| `/sys` at `/host/sys`, read-only | Block devices, interface state, DMI data and the node's cgroups. | It could read sysfs. |
+
+What limits the damage: the agent runs as uid 65532, so file permissions still apply (`/var/lib/kubelet` is normally not readable by that user, **Verify** on your nodes). It has no capability, no service account token, no way to gain privileges, a read-only root filesystem and the runtime's default seccomp profile. The agent never writes to the mounts, opens no port and makes no network call.
+
+Things to check or limit:
+
+- Kubernetes makes only the top mount read-only unless `recursiveReadOnly` is set on the volume mount, so a filesystem mounted below `/host` can stay writable where file permissions allow. The manifest does not set it. **Verify** the field, whether your Kubernetes version has it, and whether it can be combined with the `HostToContainer` propagation that the DaemonSet uses, before you rely on it. Docker has a related option, `bind-recursive`, and the kernel needs to be 5.12 or newer for recursive read-only mounts. **Verify**.
+- The namespace is `privileged` for Pod Security, so any other workload put in it is unrestricted too.
+- Leave out what you do not need. Without `hostNetwork` the agent describes the pod's network. Without the `/` mount it cannot measure the node's filesystems. Without `hostPID` it cannot read the node's mount table. You can also remove collectors with `collectors.enabled`. [What a container cannot see](#what-a-container-cannot-see) lists the effect.
+- No AppArmor, SELinux or custom seccomp profile ships with Sysora yet. That is Conceptual.
+
+[SECURITY.md](../SECURITY.md) says how to report a vulnerability.
+
+## Upgrading
+
+The agent keeps its history in memory. A restart loses it, and ongoing conditions are raised again once they have held for `raise_after` rounds. Rules that need history, such as forecast and anomaly rules with 30 points by default, stay quiet until it has built up again: five minutes at the default interval.
+
+Configuration keys are strict, so a configuration written for a newer version fails on an older binary. Upgrade the binary first, then the configuration, and check the new file with the new binary before you restart:
+
+```console
+$ sysora config check --config /etc/sysora/sysora.toml
+```
+
+Read the [changelog](../CHANGELOG.md) before you upgrade.
+
+- **systemd.** Install the new binary over `/usr/bin/sysora` and run `sudo systemctl restart sysora`. Check with `sysora doctor`.
+- **Docker.** Build or pull the new image, then `docker rm -f sysora` and run it again with the same options.
+- **Kubernetes.** Set the new tag in `deploy/kubernetes/kustomization.yaml` and run `kubectl apply -k deploy/kubernetes`. The DaemonSet rolls one node at a time. Follow it with `kubectl -n sysora rollout status daemonset/sysora-agent`.
+
+## Uninstalling
+
+Sysora installs no package, no kernel module and no user account, and writes only to the paths in its configuration.
+
+- **systemd.** Run `sudo systemctl disable --now sysora`. Remove `/etc/systemd/system/sysora.service`, `/usr/bin/sysora` and `/etc/sysora`, then `sudo systemctl daemon-reload`. systemd removes `/run/sysora` when the service stops. Remove `/var/log/sysora` if you do not need the records, and `/var/lib/sysora`, which the agent does not write. systemd keeps both directories on after the service stops. With `DynamicUser` it may store them under `/var/log/private/sysora` and `/var/lib/private/sysora`, with the paths above as links to them. **Verify** on your systemd version.
+- **Docker.** `docker rm -f sysora`, then `docker rmi` for the image.
+- **Kubernetes.** `kubectl delete -k deploy/kubernetes` removes the namespace and everything in it, including the ConfigMap. The agent leaves nothing on the nodes, because its only writable volume is in memory.
