@@ -1,0 +1,42 @@
+model = "nano-contract"
+
+[[case]]
+input = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+output = 0.38912084772984573
+
+[[case]]
+input = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+output = 0.42008987749612287
+
+[[case]]
+input = [-1.0, 0.5, 2.0, -0.5, 1.5, -2.0]
+output = 0.34541769548851975
+
+[[case]]
+input = [3.0, -3.0, 0.25, 0.75, -1.25, 2.5]
+output = 0.4103117578419425
+
+[[normalization]]
+feature = 0
+raw = 70.0
+normalized = 1.0
+
+[[normalization]]
+feature = 0
+raw = 50.0
+normalized = 0.0
+
+[[normalization]]
+feature = 0
+raw = 1000000000.0
+normalized = 10.0
+
+[[normalization]]
+feature = 1
+raw = -1000000000.0
+normalized = -10.0
+
+[[normalization]]
+feature = 1
+raw = 5.0
+normalized = 1.0

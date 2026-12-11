@@ -1,0 +1,29 @@
+schema = 1
+name = "contract-fixture"
+version = "0.0.1"
+
+[[model]]
+id = "nano-contract"
+tier = "nano"
+domain = "memory"
+file = "nano-contract.safetensors"
+sha256 = "b661cba2a3413a4b530420f16e0f633efccea231df939a0c97ea01366273cf66"
+architecture = "mlp"
+activations = ["tanh", "identity", "relu", "sigmoid"]
+license = "Apache-2.0"
+source = "https://github.com/cspatric/sysora"
+thresholds = { warning = 0.6, critical = 0.9 }
+
+[model.input]
+window = 3
+
+[[model.input.features]]
+series = "mem.used_percent"
+mean = 50.0
+std = 20.0
+
+[[model.input.features]]
+series = "pressure.some_avg10"
+labels = { resource = "memory" }
+mean = 1.0
+std = 4.0
