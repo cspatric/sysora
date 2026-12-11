@@ -3,6 +3,7 @@
 mod config;
 mod error;
 mod jsonl;
+mod models;
 mod sink;
 
 pub use config::{
@@ -12,3 +13,4 @@ pub use config::{
 pub use error::{AgentError, ConfigError, ConfigProblem, SinkError, StatusError};
 pub use jsonl::{JsonLinesSink, RotatingFile};
 pub use sink::{MemorySink, Record, Resource, Sink};
+pub use models::ModelsStatus;

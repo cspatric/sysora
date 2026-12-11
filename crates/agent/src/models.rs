@@ -1,0 +1,165 @@
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+use sysora_models::{LoadSummary, LoadedModel, MemoryBudget, ModelPack};
+use tracing::{info, warn};
+
+use crate::ModelsConfig;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum ModelsStatus {
+    Disabled,
+    Missing { dir: PathBuf },
+    Invalid { dir: PathBuf, error: String },
+    Loaded(LoadSummary),
+}
+
+impl ModelsStatus {
+    pub fn loaded_count(&self) -> usize {
+        match self {
+            Self::Loaded(summary) => summary.loaded.len(),
+            _ => 0,
+        }
+    }
+
+    pub fn rejected_count(&self) -> usize {
+        match self {
+            Self::Loaded(summary) => summary.rejected.len(),
+            _ => 0,
+        }
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct ModelSet {
+    pub(crate) status: ModelsStatus,
+    pub(crate) loaded: Vec<LoadedModel>,
+}
+
+impl ModelSet {
+    fn without_models(status: ModelsStatus) -> Self {
+        Self { status, loaded: Vec::new() }
+    }
+}
+
+pub(crate) fn load(config: &ModelsConfig) -> ModelSet {
+    if !config.enabled {
+        info!("models are disabled, running with the statistical observers only");
+        return ModelSet::without_models(ModelsStatus::Disabled);
+    }
+    let pack = match ModelPack::open(&config.dir) {
+        Ok(pack) => pack,
+        Err(error) if error.is_missing() => {
+            info!(dir = %config.dir.display(), "no model pack found, running with the statistical observers only");
+            return ModelSet::without_models(ModelsStatus::Missing { dir: config.dir.clone() });
+        }
+        Err(error) => {
+            warn!(dir = %config.dir.display(), %error, "the model pack cannot be used");
+            return ModelSet::without_models(ModelsStatus::Invalid {
+                dir: config.dir.clone(),
+                error: error.to_string(),
+            });
+        }
+    };
+    let report = pack.load(MemoryBudget::from_megabytes(config.memory_budget_mb));
+    for rejected in &report.rejected {
+        warn!(model = %rejected.id, reason = %rejected.reason, "a model was rejected");
+    }
+    info!(
+        loaded = report.loaded.len(),
+        rejected = report.rejected.len(),
+        used_bytes = report.used_bytes,
+        budget_bytes = report.budget_bytes,
+        "models loaded"
+    );
+    ModelSet { status: ModelsStatus::Loaded(report.summary()), loaded: report.loaded }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::Path;
+
+    use sysora_models::{LoadSummary, RejectedModel, Rejection};
+
+    use super::{ModelsStatus, load};
+    use crate::ModelsConfig;
+
+    fn config(dir: &Path) -> ModelsConfig {
+        ModelsConfig { enabled: true, dir: dir.to_path_buf(), memory_budget_mb: 100 }
+    }
+
+    #[test]
+    fn disabled_models_are_not_looked_for() {
+        let config = ModelsConfig { enabled: false, ..ModelsConfig::default() };
+        let set = load(&config);
+        assert_eq!(set.status, ModelsStatus::Disabled);
+        assert!(set.loaded.is_empty());
+    }
+
+    #[test]
+    fn a_missing_pack_is_reported_without_failing() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("nothing-here");
+        let set = load(&config(&missing));
+        assert_eq!(set.status, ModelsStatus::Missing { dir: missing });
+        assert!(set.loaded.is_empty());
+    }
+
+    #[test]
+    fn a_broken_manifest_is_reported_as_invalid() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("manifest.toml"), "schema = [").unwrap();
+        let set = load(&config(dir.path()));
+        match set.status {
+            ModelsStatus::Invalid { dir: reported, error } => {
+                assert_eq!(reported, dir.path());
+                assert!(error.contains("manifest.toml"), "{error}");
+            }
+            other => panic!("unexpected status {other:?}"),
+        }
+    }
+
+    #[test]
+    fn an_empty_pack_loads_nothing_and_counts_zero() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join("manifest.toml"),
+            "schema = 1\nname = \"empty\"\nversion = \"0.0.1\"\n",
+        )
+        .unwrap();
+        let set = load(&config(dir.path()));
+        assert_eq!(set.status.loaded_count(), 0);
+        assert_eq!(set.status.rejected_count(), 0);
+        assert!(matches!(set.status, ModelsStatus::Loaded(_)));
+    }
+
+    #[test]
+    fn counts_come_from_the_load_summary() {
+        let status = ModelsStatus::Loaded(LoadSummary {
+            loaded: Vec::new(),
+            rejected: vec![RejectedModel { id: "nano".to_owned(), reason: Rejection::Missing }],
+            used_bytes: 0,
+            budget_bytes: 10,
+        });
+        assert_eq!(status.rejected_count(), 1);
+        assert_eq!(status.loaded_count(), 0);
+        assert_eq!(ModelsStatus::Disabled.rejected_count(), 0);
+    }
+
+    #[test]
+    fn statuses_survive_a_json_round_trip() {
+        let statuses = [
+            ModelsStatus::Disabled,
+            ModelsStatus::Missing { dir: "/usr/share/sysora/models".into() },
+            ModelsStatus::Invalid { dir: "/models".into(), error: "bad".to_owned() },
+            ModelsStatus::Loaded(LoadSummary::default()),
+        ];
+        for status in statuses {
+            let text = serde_json::to_string(&status).unwrap();
+            let parsed: ModelsStatus = serde_json::from_str(&text).unwrap();
+            assert_eq!(parsed, status);
+        }
+    }
+}
