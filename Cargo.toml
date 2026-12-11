@@ -1,0 +1,63 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0-dev"
+edition = "2024"
+rust-version = "1.88"
+license = "Apache-2.0"
+repository = "https://github.com/cspatric/sysora"
+keywords = ["observability", "linux", "monitoring", "anomaly-detection", "aiops"]
+categories = ["os::linux-apis", "command-line-utilities"]
+publish = false
+
+[workspace.dependencies]
+sysora-agent = { path = "crates/agent" }
+sysora-cloud = { path = "crates/cloud" }
+sysora-collectors = { path = "crates/collectors" }
+sysora-event-engine = { path = "crates/event-engine" }
+sysora-models = { path = "crates/models" }
+sysora-observers = { path = "crates/observers" }
+sysora-telemetry = { path = "crates/telemetry" }
+
+anyhow = "1.0"
+clap = { version = "4.6", features = ["derive"] }
+humantime-serde = "1.1"
+rustix = { version = "1.1", default-features = false, features = ["fs", "param", "std"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.11"
+signal-hook = "0.4"
+tempfile = "3.27"
+thiserror = "2.0"
+toml = "0.9"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "json", "std"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+unused_qualifications = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+dbg_macro = "warn"
+expect_used = "warn"
+panic = "warn"
+print_stderr = "warn"
+print_stdout = "warn"
+todo = "warn"
+unimplemented = "warn"
+unwrap_used = "warn"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
