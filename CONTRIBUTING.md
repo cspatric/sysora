@@ -51,6 +51,10 @@ docs(adr): propose collection strategy
 
 Copy [docs/adr/template.md](docs/adr/template.md), number it sequentially, and add it to the ADR index. Do not edit an accepted ADR to change its decision; supersede it with a new one.
 
+## License
+
+Sysora is licensed under [Apache-2.0](LICENSE). Unless you state otherwise, any contribution you submit is licensed under the same terms (section 5 of the license). Record the license of any third-party model, dataset or dependency you add; for models see [docs/third-party-models.md](docs/third-party-models.md).
+
 ## Safety
 
 Do not add code or documentation that normalizes privileged actions, package publishing or external data upload without explicit authorization. Fault injection belongs only in the isolated lab, never in production.
