@@ -1,0 +1,366 @@
+use std::fs;
+use std::num::NonZeroUsize;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use sysora_collectors::CollectorsSettings;
+use sysora_event_engine::StoreLimits;
+use sysora_host::HostPaths;
+use sysora_observers::ObserversConfig;
+
+use crate::{ConfigError, ConfigProblem};
+
+const MINIMUM_INTERVAL: Duration = Duration::from_secs(1);
+const LOG_LEVELS: [&str; 5] = ["error", "warn", "info", "debug", "trace"];
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct AgentSection {
+    #[serde(with = "humantime_serde")]
+    pub interval: Duration,
+}
+
+impl Default for AgentSection {
+    fn default() -> Self {
+        Self { interval: Duration::from_secs(10) }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct StoreConfig {
+    pub capacity_per_series: NonZeroUsize,
+    pub max_series: usize,
+    #[serde(with = "humantime_serde")]
+    pub stale_after: Duration,
+}
+
+impl Default for StoreConfig {
+    fn default() -> Self {
+        let defaults = StoreLimits::default();
+        Self {
+            capacity_per_series: defaults.capacity_per_series,
+            max_series: defaults.max_series,
+            stale_after: Duration::from_secs(600),
+        }
+    }
+}
+
+impl StoreConfig {
+    pub fn limits(&self) -> StoreLimits {
+        StoreLimits { capacity_per_series: self.capacity_per_series, max_series: self.max_series }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ModelsConfig {
+    pub enabled: bool,
+    pub dir: PathBuf,
+    pub memory_budget_mb: u64,
+}
+
+impl Default for ModelsConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            dir: PathBuf::from("/usr/share/sysora/models"),
+            memory_budget_mb: 100,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum SinkConfig {
+    Stdout {},
+    File {
+        path: PathBuf,
+        #[serde(default = "default_max_bytes")]
+        max_bytes: u64,
+        #[serde(default = "default_keep")]
+        keep: u32,
+    },
+}
+
+const fn default_max_bytes() -> u64 {
+    64 * 1024 * 1024
+}
+
+const fn default_keep() -> u32 {
+    3
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct StatusConfig {
+    pub enabled: bool,
+    pub path: PathBuf,
+}
+
+impl Default for StatusConfig {
+    fn default() -> Self {
+        Self { enabled: true, path: PathBuf::from("/run/sysora/status.json") }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LogFormat {
+    #[default]
+    Text,
+    Json,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct LoggingConfig {
+    pub level: String,
+    pub format: LogFormat,
+}
+
+impl Default for LoggingConfig {
+    fn default() -> Self {
+        Self { level: "info".to_owned(), format: LogFormat::Text }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Config {
+    pub agent: AgentSection,
+    pub paths: HostPaths,
+    pub store: StoreConfig,
+    pub collectors: CollectorsSettings,
+    pub observers: ObserversConfig,
+    pub models: ModelsConfig,
+    pub sinks: Vec<SinkConfig>,
+    pub status: StatusConfig,
+    pub logging: LoggingConfig,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            agent: AgentSection::default(),
+            paths: HostPaths::default(),
+            store: StoreConfig::default(),
+            collectors: CollectorsSettings::default(),
+            observers: ObserversConfig::default(),
+            models: ModelsConfig::default(),
+            sinks: vec![SinkConfig::Stdout {}],
+            status: StatusConfig::default(),
+            logging: LoggingConfig::default(),
+        }
+    }
+}
+
+impl Config {
+    pub fn from_toml(text: &str) -> Result<Self, ConfigError> {
+        let config: Self = toml::from_str(text)?;
+        config.validate()?;
+        Ok(config)
+    }
+
+    pub fn load(path: impl AsRef<Path>) -> Result<Self, ConfigError> {
+        let path = path.as_ref();
+        let text = fs::read_to_string(path)
+            .map_err(|source| ConfigError::Read { path: path.to_path_buf(), source })?;
+        Self::from_toml(&text)
+    }
+
+    pub fn to_toml(&self) -> Result<String, ConfigError> {
+        Ok(toml::to_string_pretty(self)?)
+    }
+
+    pub fn validate(&self) -> Result<(), ConfigProblem> {
+        if self.agent.interval < MINIMUM_INTERVAL {
+            return Err(ConfigProblem::IntervalTooShort { minimum: MINIMUM_INTERVAL });
+        }
+        if self.store.max_series == 0 {
+            return Err(ConfigProblem::NoSeries);
+        }
+        if self.store.stale_after < self.agent.interval * 3 {
+            return Err(ConfigProblem::StaleTooShort);
+        }
+        for sink in &self.sinks {
+            if let SinkConfig::File { path, max_bytes, .. } = sink {
+                if path.as_os_str().is_empty() {
+                    return Err(ConfigProblem::EmptySinkPath);
+                }
+                if *max_bytes == 0 {
+                    return Err(ConfigProblem::EmptySinkLimit);
+                }
+            }
+        }
+        if self.status.enabled && self.status.path.as_os_str().is_empty() {
+            return Err(ConfigProblem::EmptyStatusPath);
+        }
+        if self.models.enabled && self.models.memory_budget_mb == 0 {
+            return Err(ConfigProblem::NoModelBudget);
+        }
+        if !LOG_LEVELS.contains(&self.logging.level.as_str()) {
+            return Err(ConfigProblem::LogLevel(self.logging.level.clone()));
+        }
+        self.observers.validate()?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+    use std::time::Duration;
+
+    use super::{Config, LogFormat, SinkConfig};
+    use crate::{ConfigError, ConfigProblem};
+
+    #[test]
+    fn the_default_configuration_is_valid() {
+        assert!(Config::default().validate().is_ok());
+    }
+
+    #[test]
+    fn an_empty_document_yields_the_defaults() {
+        assert_eq!(Config::from_toml("").unwrap(), Config::default());
+    }
+
+    #[test]
+    fn the_default_configuration_survives_a_toml_round_trip() {
+        let text = Config::default().to_toml().unwrap();
+        assert_eq!(Config::from_toml(&text).unwrap(), Config::default());
+    }
+
+    #[test]
+    fn sections_override_only_what_they_name() {
+        let config = Config::from_toml(
+            r#"
+[agent]
+interval = "30s"
+
+[paths]
+root = "/host/root"
+sys = "/host/sys"
+
+[store]
+max_series = 100
+stale_after = "5m"
+
+[models]
+enabled = false
+
+[[sinks]]
+kind = "stdout"
+
+[[sinks]]
+kind = "file"
+path = "/var/lib/sysora/records.jsonl"
+max_bytes = 1048576
+keep = 5
+
+[status]
+path = "/tmp/sysora/status.json"
+
+[logging]
+level = "debug"
+format = "json"
+"#,
+        )
+        .unwrap();
+        assert_eq!(config.agent.interval, Duration::from_secs(30));
+        assert_eq!(config.paths.root(), PathBuf::from("/host/root"));
+        assert_eq!(config.paths.proc(), PathBuf::from("/proc"));
+        assert_eq!(config.store.max_series, 100);
+        assert!(!config.models.enabled);
+        assert_eq!(config.sinks.len(), 2);
+        assert_eq!(
+            config.sinks[1],
+            SinkConfig::File {
+                path: PathBuf::from("/var/lib/sysora/records.jsonl"),
+                max_bytes: 1_048_576,
+                keep: 5
+            }
+        );
+        assert_eq!(config.logging.format, LogFormat::Json);
+        assert_eq!(config.store.capacity_per_series.get(), 360);
+    }
+
+    #[test]
+    fn unknown_keys_are_rejected_at_every_level() {
+        for text in [
+            "[agent]\ninterval = \"10s\"\nspeed = 1\n",
+            "[agnet]\ninterval = \"10s\"\n",
+            "[[sinks]]\nkind = \"stdout\"\nextra = 1\n",
+            "[collectors.cpu]\nx = 1\n",
+        ] {
+            assert!(matches!(Config::from_toml(text), Err(ConfigError::Syntax(_))), "{text}");
+        }
+    }
+
+    #[test]
+    fn validation_rejects_unsafe_values() {
+        let mut config = Config::default();
+        config.agent.interval = Duration::from_millis(200);
+        assert!(matches!(config.validate(), Err(ConfigProblem::IntervalTooShort { .. })));
+
+        let mut config = Config::default();
+        config.store.max_series = 0;
+        assert!(matches!(config.validate(), Err(ConfigProblem::NoSeries)));
+
+        let mut config = Config::default();
+        config.store.stale_after = Duration::from_secs(20);
+        assert!(matches!(config.validate(), Err(ConfigProblem::StaleTooShort)));
+
+        let config = Config {
+            sinks: vec![SinkConfig::File { path: PathBuf::new(), max_bytes: 1, keep: 1 }],
+            ..Config::default()
+        };
+        assert!(matches!(config.validate(), Err(ConfigProblem::EmptySinkPath)));
+
+        let config = Config {
+            sinks: vec![SinkConfig::File { path: PathBuf::from("/x"), max_bytes: 0, keep: 1 }],
+            ..Config::default()
+        };
+        assert!(matches!(config.validate(), Err(ConfigProblem::EmptySinkLimit)));
+
+        let mut config = Config::default();
+        config.logging.level = "loud".to_owned();
+        assert!(matches!(config.validate(), Err(ConfigProblem::LogLevel(_))));
+
+        let mut config = Config::default();
+        config.models.memory_budget_mb = 0;
+        assert!(matches!(config.validate(), Err(ConfigProblem::NoModelBudget)));
+    }
+
+    #[test]
+    fn observer_rule_problems_surface_through_the_configuration() {
+        let text = r#"
+[[observers.threshold.rules]]
+id = "broken"
+description = "No limits"
+metric = "x"
+domain = "memory"
+comparison = "above"
+"#;
+        assert!(matches!(
+            Config::from_toml(text),
+            Err(ConfigError::Invalid(ConfigProblem::Observers(_)))
+        ));
+    }
+
+    #[test]
+    fn a_missing_file_is_a_read_error() {
+        let directory = tempfile::tempdir().unwrap();
+        let result = Config::load(directory.path().join("absent.toml"));
+        assert!(matches!(result, Err(ConfigError::Read { .. })));
+    }
+
+    #[test]
+    fn a_file_is_loaded_and_validated() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("sysora.toml");
+        std::fs::write(&path, "[agent]\ninterval = \"15s\"\n").unwrap();
+        assert_eq!(Config::load(&path).unwrap().agent.interval, Duration::from_secs(15));
+    }
+}

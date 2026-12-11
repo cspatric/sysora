@@ -1,0 +1,30 @@
+[package]
+name = "sysora-agent"
+description = "The Sysora agent: collects, observes, correlates and reports, as a library you can embed or run"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish.workspace = true
+readme = "README.md"
+
+[dependencies]
+humantime-serde.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sysora-collectors.workspace = true
+sysora-event-engine.workspace = true
+sysora-host.workspace = true
+sysora-observers.workspace = true
+sysora-telemetry.workspace = true
+thiserror.workspace = true
+toml.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true
