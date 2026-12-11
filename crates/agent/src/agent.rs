@@ -5,7 +5,7 @@ use sysora_cloud::{Environment, Sources};
 use sysora_collectors::{CollectContext, CollectorSet};
 use sysora_event_engine::SeriesStore;
 use sysora_observers::{
-    Finding, Incident, IncidentChange, IncidentEvent, IncidentTracker, Pipeline, Update,
+    Finding, Incident, IncidentChange, IncidentEvent, IncidentTracker, Observer, Pipeline, Update,
 };
 use sysora_telemetry::Timestamp;
 use tracing::{debug, info, warn};
@@ -23,11 +23,12 @@ pub struct AgentBuilder {
     config: Config,
     environment: Option<Environment>,
     sinks: Vec<Box<dyn Sink>>,
+    observers: Vec<Box<dyn Observer>>,
 }
 
 impl AgentBuilder {
     pub fn new(config: Config) -> Self {
-        Self { config, environment: None, sinks: Vec::new() }
+        Self { config, environment: None, sinks: Vec::new(), observers: Vec::new() }
     }
 
     #[must_use]
@@ -42,13 +43,22 @@ impl AgentBuilder {
         self
     }
 
+    #[must_use]
+    pub fn observer(mut self, observer: impl Observer + 'static) -> Self {
+        self.observers.push(Box::new(observer));
+        self
+    }
+
     pub fn build(self) -> Result<Agent, AgentError> {
-        let Self { config, environment, sinks: extra } = self;
+        let Self { config, environment, sinks: extra, observers: custom } = self;
         config.validate().map_err(ConfigError::Invalid)?;
         let environment = environment
             .unwrap_or_else(|| Environment::detect(&Sources::from_process(config.paths.clone())));
         let models = models::load(&config.models);
-        let pipeline = config.observers.pipeline(models.loaded)?;
+        let mut pipeline = config.observers.pipeline(models.loaded)?;
+        for observer in custom {
+            pipeline.push(observer);
+        }
         let mut sinks =
             config.sinks.iter().map(SinkConfig::build).collect::<Result<Vec<_>, _>>()?;
         sinks.extend(extra);
@@ -77,6 +87,7 @@ impl fmt::Debug for AgentBuilder {
         formatter
             .debug_struct("AgentBuilder")
             .field("extra_sinks", &self.sinks.len())
+            .field("extra_observers", &self.observers.len())
             .field("environment", &self.environment)
             .finish_non_exhaustive()
     }

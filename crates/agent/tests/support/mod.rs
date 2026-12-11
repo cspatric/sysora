@@ -1,5 +1,6 @@
 #![allow(dead_code)]
 
+pub mod observers;
 pub mod pack;
 
 use std::fs;
