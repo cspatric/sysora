@@ -226,7 +226,7 @@ Every tool limits scope, time window, data volume and tokens. Logs and file cont
 - **Resilience:** compressed batches, bounded on-disk spool, idempotent retries, bounded queues.
 - **Correlation:** windows, deploys and cross-machine dependencies; group alerts with the same cause.
 - **Reuse:** consult similar past investigations without assuming the cause is identical.
-- **LLM options:** a local central endpoint (llama.cpp), an explicitly configured external API, or no LLM.
+- **LLM options:** a local central endpoint (llama.cpp), an endpoint you run, an explicitly configured external API, or no LLM. The Reasoner is configured on the Hub only; agents never contact it ([ADR 0006](adr/0006-ship-small-models-with-the-install.md)).
 
 ## Scaling
 
