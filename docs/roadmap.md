@@ -86,6 +86,6 @@ See [adr/](adr/README.md).
 ## Open questions
 
 - Name availability on registries, domains and trademarks.
-- Final license after dependency, model and dataset review.
+- Licenses of model weights and datasets after review. Code and documentation are Apache-2.0 ([ADR 0005](adr/0005-single-monorepo-under-apache-2-0.md)).
 - Inference runtime: Candle vs tract vs ONNX Runtime, decided by benchmark.
 - Which base model for the Reasoner, decided by evaluation within the available hardware.

@@ -10,7 +10,7 @@ Sysora Core (daemon), Nano (micro-agents), Predictor, Reasoner/Cortex, Verifier,
 
 | Channel | Content |
 |---|---|
-| GitHub | Source code and releases |
+| GitHub | Source code and releases, in one monorepo ([ADR 0005](adr/0005-single-monorepo-under-apache-2-0.md)) |
 | crates.io | Rust crates |
 | npm | CLI and SDK, plus per-platform binaries |
 | Hugging Face | Model weights, adapters and datasets |
@@ -19,7 +19,7 @@ Sysora Core (daemon), Nano (micro-agents), Predictor, Reasoner/Cortex, Verifier,
 
 ## License
 
-**Apache-2.0** is proposed for code, subject to review of dependency licenses and of model and dataset licenses. Model and dataset licenses are separate from the code license and must be preserved and attributed.
+**Apache-2.0** for Sysora's own code and documentation, with the standard text in [LICENSE](../LICENSE) ([ADR 0005](adr/0005-single-monorepo-under-apache-2-0.md)). Dependency, model and dataset licenses are separate: they are reviewed on their own and must be preserved and attributed. Weights that Sysora trains from scratch are intended to be Apache-2.0 as well, a derivative of a third-party model keeps the upstream terms ([third-party-models.md](third-party-models.md)), and dataset licenses are not decided yet.
 
 ## Conceptual CLI
 

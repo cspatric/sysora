@@ -73,5 +73,5 @@ The original (Portuguese) specification that these documents are derived from is
 ## Open items
 
 - Availability of the name **Sysora** on package registries, domains and trademarks has **not** been verified.
-- Apache-2.0 is the proposed license for code, subject to review of dependency, model and dataset licenses. No `LICENSE` file has been added yet.
+- Sysora's own code and documentation are licensed under Apache-2.0 ([LICENSE](LICENSE), [ADR 0005](docs/adr/0005-single-monorepo-under-apache-2-0.md)). Dependency, model and dataset licenses are **not** reviewed yet and must be before a release.
 - Model candidates and external datasets must have their licenses and current revisions verified before use.
