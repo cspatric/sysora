@@ -1,6 +1,8 @@
 # Security and remediation
 
 > Proposal. The controls below are requirements for the design. None of the remediation, policy, executor, Hub transport or privacy controls is implemented yet. [What v0.1 does today](#what-v01-does-today) says what the agent does, and [SECURITY.md](../SECURITY.md) is the policy for reporting a vulnerability.
+>
+> Direction update. The [threat model](threat-model.md) and [ADR 0014](adr/0014-reasoning-separate-from-execution.md) refine this page for the intelligence and execution planes, and [ADR 0015](adr/0015-model-providers-data-classes-and-egress.md) covers data sent to model providers. They are proposals that wait for approval, and this page is updated line by line when they are accepted.
 
 ## What v0.1 does today
 

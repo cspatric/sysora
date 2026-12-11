@@ -1,6 +1,8 @@
 # Architecture
 
 > Proposal. Component names and boundaries are a starting point to be refined through [ADRs](adr/README.md). Only the per-host agent is built. [Implementation status](#implementation-status) says which parts exist, and the rest of this page describes design intent that is Conceptual unless it says otherwise.
+>
+> Direction update. The [autonomy architecture](autonomy.md), the [agent runtime](agent-runtime.md) and [Modules](modules.md) extend this page with a perception layer, an entity graph, host agents, model providers, a Coder and an execution plane, as proposals that wait for approval. Where they differ from what follows, they are the newer proposal, and this page is updated when they are accepted. Its "micro-agents" are the Nano models of those documents.
 
 ## Overview
 

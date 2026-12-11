@@ -3,6 +3,8 @@
 > Proposal. Parameter counts, architectures and base-model candidates are illustrative or to be verified. None of them is a final choice without experimentation.
 >
 > Status. v0.1 has the runtime for small host models, not the models. The pack format, the loader with its integrity checks and memory budget, a pure Rust multilayer perceptron and the observer that turns a score into findings are implemented and tested with synthetic weights. No trained model exists. [What exists today](#what-exists-today) goes tier by tier.
+>
+> Terminology. This page calls the small host models "micro-agents". The [autonomy design](autonomy.md#what-is-an-agent) reserves the word agent for components with goals, memory and bounded actions, and calls these models Nano models. They are the same models, and the pages use the new term as they are updated ([ADR 0010](adr/0010-principles-for-autonomous-operation.md)).
 
 ## Model tiers: what runs where
 

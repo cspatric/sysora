@@ -216,9 +216,9 @@ Collection intensity follows the host's state:
 | `CRITICAL` | Engage the Hub and LLM |
 | `RECOVERY` | Verify, then reduce collection with hysteresis |
 
-Conceptual, planned for v0.4. The v0.1 agent has no states. It collects every `agent.interval`, and the interval does not change while it runs.
+Conceptual, planned for [M1](roadmap.md#m1-governor-schedules-and-bounded-flow), where the states become the levels of the [governor](budgets.md#the-governor). The v0.1 agent has no states. It collects every `agent.interval`, and the interval does not change while it runs.
 
-The states and their meaning come from the specification. The transitions below are **illustrative** and must be defined and tested during v0.4.
+The states and their meaning come from the specification. The transitions below are **illustrative** and must be defined and tested during M1.
 
 ```mermaid
 stateDiagram-v2
