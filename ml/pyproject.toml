@@ -6,6 +6,7 @@ build-backend = "hatchling.build"
 name = "sysora-ml"
 version = "0.1.0"
 description = "Build and verify the model packs the Sysora agent loads"
+readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
 dependencies = []
