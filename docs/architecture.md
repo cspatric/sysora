@@ -1,6 +1,6 @@
 # Architecture
 
-> Proposal. Component names and boundaries are a starting point to be refined through [ADRs](adr/README.md).
+> Proposal. Component names and boundaries are a starting point to be refined through [ADRs](adr/README.md). Only the per-host agent is built. [Implementation status](#implementation-status) says which parts exist, and the rest of this page describes design intent that is Conceptual unless it says otherwise.
 
 ## Overview
 
@@ -26,6 +26,69 @@ The design splits work by cost and trust:
 - **Centrally (expensive, on demand):** correlation and LLM reasoning run only on *incidents*, never on the raw event stream.
 - **Separately (privileged, constrained):** execution is isolated from reasoning and gated by an independent policy engine.
 
+## Implementation status
+
+The v0.1 release line builds the per-host part of the first diagram, up to the structured incident. The incident leaves the agent as a JSON line record on stdout or in a rotating file, because there is no Hub to send it to.
+
+| Part of the design | In v0.1 | Where |
+|---|---|---|
+| Collection from procfs, sysfs, cgroups v2 and PSI | Implemented: 13 collectors | `crates/collectors` |
+| Normalization, bounded windows, trends | Implemented | `crates/telemetry`, `crates/event-engine` |
+| Detectors on the host | Implemented as observers: threshold, forecast, anomaly and shift, with 47 default rules | `crates/observers` |
+| Compact models on the host | The model pack format, the loader, the checks and the inference are implemented and tested with synthetic weights. No trained model exists | `crates/models`, `ml/` |
+| Structured incident | Implemented as records | `crates/observers`, `crates/agent` |
+| Offline detection of the environment | Implemented | `crates/cloud`, `crates/host` |
+| The `sysora` command line | `run`, `snapshot`, `status`, `health`, `doctor`, `config`, `models` and `version`. There is no `sysora incidents` | `crates/cli` |
+| eBPF, journald, systemd and runtime collectors | Conceptual | |
+| Redaction, log fingerprints, adaptive sampling | Conceptual | |
+| Hub, gRPC over mTLS, bounded spool, embedded store | Conceptual | |
+| Investigation orchestrator, Reasoner, Verifier | Conceptual | |
+| Policy engine, restricted executor, remediation | Conceptual | |
+| Console, SDK, notifications | Conceptual | |
+| Lab, Bench, trained models | Conceptual | |
+
+The [roadmap](roadmap.md) tracks each item against a milestone.
+
+## The agent round
+
+The agent is a loop. One pass is a round, and the code is `Agent::tick` in `crates/agent/src/agent.rs`. This is what the v0.1 agent does, in order, every `agent.interval`.
+
+```mermaid
+flowchart TD
+  WAKE["Round starts at a fixed deadline,<br/>every agent.interval"] --> COLLECT["Run the collectors over<br/>procfs, sysfs and cgroup v2"]
+  COLLECT --> VITALS["Add the agent vitals<br/>of the previous round"]
+  VITALS --> INGEST["Ingest the samples into<br/>the bounded series store"]
+
+  subgraph PIPE["Pipeline: each observer isolated from the others"]
+    TH["Threshold"] --> FO["Forecast"] --> AN["Anomaly"] --> SH["Shift"] --> MO["Models, in manifest order"] --> CU["Custom observers"]
+  end
+
+  INGEST --> TH
+  CU --> OUTS["Ingest the samples that observers<br/>produced, such as model.score"]
+  OUTS --> INC["Incident tracker:<br/>one open incident per domain"]
+  INC --> REC["Build finding and incident records<br/>with the resource labels"]
+  REC --> PUB["Publish to every sink"]
+  PUB --> EVICT["Evict series that stopped reporting"]
+  EVICT --> STAT["Write the status file atomically"]
+  STAT --> NEXT{"Wait for the next deadline.<br/>Stop requested meanwhile?"}
+  NEXT -- no --> WAKE
+  NEXT -- yes --> STOP["Flush the sinks and write the final<br/>status with running set to false"]
+```
+
+1. **Collect.** The collectors run in a fixed order over the paths in `[paths]`. A collector that fails is logged at `warn` and counted in `agent.collector_errors`, and the others still run. After a failure it is skipped for 1, then 2, then 4 rounds, up to 32. A collector whose data source is missing or cannot be read, and that has never worked, is `unavailable` and is not counted as an error.
+2. **Add the vitals.** The agent adds series about itself, such as `agent.tick_duration_seconds` and `agent.open_incidents`. They hold the values of the previous round. See [agent vitals](observability.md#agent-vitals).
+3. **Ingest.** All samples go into the series store. The store refuses and counts a sample that is not finite, whose timestamp is older than the last point of its series, or that would add a series beyond `store.max_series`.
+4. **Observe.** The pipeline gives every observer an `Update`: the samples of this round and a read-only view of the store. The order is threshold, forecast, anomaly and shift, each only when it has rules, then the models in manifest order, then any observer that an embedding program added. A panic in one observer is caught. After three in a row the observer is disabled and its findings are cleared. See [observers.md](observers.md#fault-isolation).
+5. **Ingest what observers produced.** Samples published by observers, such as `model.score`, join the store. Rules see them in the next round.
+6. **Track incidents.** Findings that are raised, updated or cleared are grouped into incidents, one open incident per domain. See [incidents and cooldown](observers.md#incidents-and-cooldown).
+7. **Publish.** Findings and incident events become records with the resource labels of the host. Every sink receives them. A sink that fails is counted in `agent.sink_errors_total` and does not stop the others.
+8. **Evict.** A series that has not reported for `store.stale_after` is dropped. A finding on it is cleared in the next round, with the summary "stopped reporting".
+9. **Write the status file.** The file is written atomically. `sysora status` and `sysora health` read it.
+
+The next deadline is the previous deadline plus `agent.interval`, so a slow round does not move the schedule. A round that overruns the interval logs a warning, and the rounds it missed are skipped, not run in a burst. On SIGINT or SIGTERM the agent flushes the sinks, writes a final status with `running` set to false, and exits with status 0.
+
+Nothing in the round touches the network. The round does not send anything to a Hub, redact, change its sampling rate or act on a finding. Those parts of the design are Conceptual. The same `Agent` can run inside another program, with extra observers: see [Adding a detector](observers.md#adding-a-detector).
+
 ## Self-contained by design
 
 Sysora must work end to end **without Grafana, Prometheus, an OpenTelemetry Collector, Loki, Tempo, Elasticsearch, Kafka or any cloud service.** Nothing in the default install path may require them. The decision is recorded in [ADR 0003](adr/0003-self-contained-observability-stack.md).
@@ -48,7 +111,11 @@ Notes:
 
 Optional integrations, never required and not part of the MVP: OTLP ingest of traces and exceptions, SDKs, webhooks, ClickHouse / Arrow / Kafka at large scale.
 
+Status: v0.1 has the agent column of this table, from procfs, sysfs, cgroups v2 and PSI. It does not read journald or systemd, has no eBPF, no transport, no spool and no Hub, and its only command-line views are `sysora status`, `snapshot` and `doctor`. `sysora incidents` does not exist. Records go to stdout or to a rotating file, and the rest of the table is Conceptual.
+
 ## Deployment view
+
+Conceptual. The diagram is the full design. v0.1 ships only the agent, as one process per host that writes records to stdout or a file. [Deployment](deployment.md) describes what exists: systemd, containers and a Kubernetes DaemonSet.
 
 ```mermaid
 flowchart LR
@@ -97,21 +164,23 @@ Where the policy engine is enforced (Hub only, host only, or both) is an **open 
 
 ## Components
 
-| Component | Role |
-|---|---|
-| **Sysora Core (Agent)** | Per-host daemon: collection, normalization, redaction, windows, local detection, evidence packaging. |
-| **Sysora Nano** | Compact micro-agents (memory, storage, network, process, application) running inside the agent. |
-| **Sysora Predictor** | Temporal model for failure and time-to-event prediction. |
-| **Sysora Reasoner / Cortex** | Specialized LLM (1.5B–4B) for diagnosis and tool calling. Has no authority of its own. |
-| **Sysora Verifier** | Classifier estimating the success chance or risk of a proposed action. Does not replace deterministic policy, tests or approval. |
-| **Sysora Hub** | Gateway, cross-host correlation, investigation orchestration. |
-| **Sysora Lab** | Isolated, reproducible fault-injection environment that produces labeled data. |
-| **Sysora Bench** | Benchmark suite and methodology. |
-| **Sysora SDK / Console** | Subscribe to predictions and incidents; inspect evidence, risk, action and before/after history. |
+| Component | Role | In v0.1 |
+|---|---|---|
+| **Sysora Core (Agent)** | Per-host daemon: collection, normalization, redaction, windows, local detection, evidence packaging. | Implemented as `sysora-agent` and the `sysora` binary, without redaction and without eBPF. |
+| **Sysora Nano** | Compact micro-agents (memory, storage, network, process, application) running inside the agent. | The runtime exists. A Nano model is an observer loaded from a model pack. No trained model exists. |
+| **Sysora Predictor** | Temporal model for failure and time-to-event prediction. | Conceptual as a model. The forecast detector gives a statistical time-to-limit estimate today. |
+| **Sysora Reasoner / Cortex** | Specialized LLM (1.5B–4B) for diagnosis and tool calling. Has no authority of its own. | Conceptual. |
+| **Sysora Verifier** | Classifier estimating the success chance or risk of a proposed action. Does not replace deterministic policy, tests or approval. | Conceptual. |
+| **Sysora Hub** | Gateway, cross-host correlation, investigation orchestration. | Conceptual. |
+| **Sysora Lab** | Isolated, reproducible fault-injection environment that produces labeled data. | Conceptual. |
+| **Sysora Bench** | Benchmark suite and methodology. | Conceptual. |
+| **Sysora SDK / Console** | Subscribe to predictions and incidents; inspect evidence, risk, action and before/after history. | Conceptual. |
 
-Models, and which of them run on hosts versus centrally, are described in [models.md](models.md).
+Models, and which of them run on hosts versus centrally, are described in [models.md](models.md). How a model runs as an observer is in [observers.md](observers.md) and in [ADR 0007](adr/0007-models-and-detectors-as-observers.md).
 
 ## Inside the agent
+
+This is the target design of the agent. [The agent round](#the-agent-round) is what v0.1 runs. The differences: v0.1 has no eBPF, journald, systemd, Docker, HTTP health or OTLP collector, no redaction, no log fingerprints, no spool and no Hub, and its ring buffer holds one hour per series by default, not 15 minutes.
 
 ```mermaid
 flowchart TD
@@ -142,9 +211,11 @@ flowchart TD
   RB -. evidence refs .-> EVID
 ```
 
-Every stage is bounded: channels, buffers and the spool have fixed limits, and dropped data is **counted**, never silently lost.
+Every stage is bounded: channels, buffers and the spool have fixed limits, and dropped data is **counted**, never silently lost. In v0.1 the series store and the file sink are bounded and their losses are counted. There are no channels and no spool.
 
 ## Incident flow
+
+Conceptual from step 3 on. The v0.1 agent implements steps 1 and 2 and writes the incident as a record. The Hub, the orchestrator, the policy engine and the executor do not exist yet.
 
 1. The agent collects signals and normalizes them (see [observability.md](observability.md)).
 2. Micro-agents detect an anomaly or a predicted risk and emit a **structured incident** with an evidence package.
@@ -195,7 +266,7 @@ If no LLM is configured, steps 4–5 are skipped: the system still detects, corr
 
 ### Example context packet
 
-The LLM receives a compact summary, not raw telemetry:
+Illustrative. The LLM receives a compact summary, not raw telemetry:
 
 ```json
 {
@@ -221,6 +292,8 @@ Every tool limits scope, time window, data volume and tokens. Logs and file cont
 
 ## The Hub
 
+Conceptual. Nothing in this section is implemented.
+
 - **Transport:** gRPC/Protobuf over mTLS.
 - **Identity:** per-host identity, revocation, authentication and tenant isolation.
 - **Resilience:** compressed batches, bounded on-disk spool, idempotent retries, bounded queues.
@@ -230,7 +303,7 @@ Every tool limits scope, time window, data volume and tokens. Logs and file cont
 
 ## Scaling
 
-Example: 20 Ubuntu servers, each with one Rust daemon containing compact micro-agents, and one Hub. A single shared LLM serves **incidents**, not the raw flow.
+Conceptual, because it depends on the Hub. Example: 20 Ubuntu servers, each with one Rust daemon containing compact micro-agents, and one Hub. A single shared LLM serves **incidents**, not the raw flow.
 
 Scale depends on incident rate, context size, tokens/s and concurrency — not merely on server count. To avoid inference storms the Hub uses:
 
@@ -251,6 +324,20 @@ Scale depends on incident rate, context size, tokens/s and concurrency — not m
 | LLM unavailable | Fall back to statistical/ML detection and recommendations without LLM reasoning. |
 | Verification fails after an action | Stop and escalate; do not keep acting. |
 
+The table above is the design. What the v0.1 agent does today:
+
+| Failure | Behavior |
+|---|---|
+| A collector fails | The other collectors run. The failing one backs off, and `agent.collector_errors` counts it. |
+| A data source is missing or cannot be read | If the collector has never worked, it is `unavailable` and is not counted as an error. If it worked before, it is `degraded`. |
+| An observer panics | The panic is caught. After three in a row the observer is disabled and its findings are cleared. |
+| A model is missing, tampered with, unsupported or over budget | The model is rejected and counted in `agent.models_rejected`. The agent keeps running. |
+| A sink fails | The records of that round are dropped for that sink and counted in `agent.sink_errors_total`. Delivery is retried in the next round. |
+| The store reaches `store.max_series` | New series are rejected and counted in `agent.samples_rejected_total`. |
+| A round takes longer than the interval | A warning is logged and the missed rounds are skipped. |
+| The agent crashes or is stopped | Applications are unaffected. The agent only reads, and nothing depends on it. systemd restarts it on failure, and Kubernetes restarts the container when its liveness probe fails. |
+| The loop hangs | Not isolated. The status file stops updating and `sysora health` fails. |
+
 ```mermaid
 flowchart TD
   S["Agent running on host"] --> H{"Hub reachable?"}
@@ -269,18 +356,51 @@ flowchart TD
 
 Rust/Tokio, Aya (eBPF), tonic/prost (gRPC), serde, rustls, tracing, ONNX Runtime or tract/Candle (inference), llama.cpp (central LLM), Arrow/Parquet, SQLite; Python/PyTorch/Transformers/PEFT for training; Wasmtime for isolated plugins (future).
 
+In v0.1 the agent is a synchronous loop, so Tokio is not a dependency yet. It uses clap, serde, TOML, tracing, thiserror, sha2, safetensors, signal-hook and rustix. Inference is a small multilayer perceptron written in Rust, and not ONNX Runtime, tract or Candle: see [ADR 0007](adr/0007-models-and-detectors-as-observers.md) and [The model pack](observers.md#the-model-pack). Aya, tonic and prost, rustls, Arrow, Parquet, SQLite, llama.cpp and Wasmtime are not used.
+
 Dependencies and footprint must be evaluated before being fixed. A tensor runtime must not be reimplemented from scratch without a research hypothesis.
 
 No Kafka or Flink in the MVP: SQLite or a local spool plus gRPC are sufficient initially. ClickHouse, Arrow/Parquet, Kafka/Redpanda/Flink and object storage are optional for large scale.
 
-## Repository layout (proposed)
+## Repository layout
+
+What exists today:
 
 ```text
 sysora/
   Cargo.toml
   crates/
-    cli/ agent/ collectors/ ebpf/ telemetry/ event-engine/
-    nano/ inference/ adaptive-sampling/ protocol/ gateway/
+    telemetry/ event-engine/ host/ cloud/ collectors/
+    models/ observers/ agent/ cli/
+  ml/
+  deploy/
+    config/ kubernetes/ systemd/
+  docs/
+  .github/workflows/
+  Dockerfile
+  Makefile
+```
+
+| Path | Contents |
+|---|---|
+| `crates/telemetry` | Samples, metrics, labels, series keys and timestamps. |
+| `crates/event-engine` | The bounded series store, windows and trends. |
+| `crates/host` | `HostPaths`, so the agent can observe a node from a container. |
+| `crates/cloud` | Offline detection of provider, orchestrator, container runtime and virtualization. |
+| `crates/collectors` | The 13 collectors and the metric catalog. |
+| `crates/models` | The model pack format, the integrity checks and the inference. |
+| `crates/observers` | The `Observer` trait, the pipeline, the detectors, the model observer, hysteresis, incidents and the default rules. |
+| `crates/agent` | The loop, the configuration, the sinks and the status file. |
+| `crates/cli` | The `sysora` binary. |
+| `ml/` | Python tooling that builds and verifies model packs. It holds no training code yet. |
+| `deploy/` | The systemd unit, the example configurations and the Kubernetes manifests. |
+
+Still proposed, and not created:
+
+```text
+sysora/
+  crates/
+    ebpf/ nano/ inference/ adaptive-sampling/ protocol/ gateway/
     hub/ correlation/ context-builder/ llm-orchestrator/
     policy-engine/ remediation/ security/ sdk/
   packages/
@@ -290,9 +410,7 @@ sysora/
     verifier/ fine-tuning/ quantization/ evaluation/
   lab/
   benchmarks/
-  docs/
   tests/
-  .github/workflows/
 ```
 
-This layout is a proposal; only `docs/` exists today.
+Models and inference are in `crates/models` and `crates/observers` today, so whether `nano/` and `inference/` become separate crates is open. The rest of this list is a proposal.
