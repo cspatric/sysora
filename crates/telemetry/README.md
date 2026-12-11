@@ -15,6 +15,21 @@ let sample = Sample::new(&AVAILABLE, 4096.0, at).labeled(Labels::single("mount",
 assert_eq!(sample.key().to_string(), r#"fs.avail_bytes{mount="/var"}"#);
 ```
 
+## Durations
+
+Configuration and command lines write durations as text: `500ms`, `10s`, `1m 30s` or `2d 4h`. `duration::parse` reads that form and `duration::format` writes it, so a value survives a round trip. The units are `ns`, `us`, `ms`, `s`, `m`, `h`, `d` and `w`, numbers are whole, and a number without a unit is an error. `duration::text` plugs the same form into `#[serde(with = "...")]`.
+
+```rust
+use std::time::Duration;
+
+use sysora_telemetry::duration;
+
+assert_eq!(duration::parse("1m 30s")?, Duration::from_secs(90));
+assert_eq!(duration::format(Duration::from_secs(90)), "1m 30s");
+assert!(duration::parse("90").is_err());
+# Ok::<(), duration::ParseDurationError>(())
+```
+
 ## Conventions
 
 - Metric names are dotted, lower case, and end with the unit when it is not a plain count, for example `mem.available_bytes` or `cpu.usage_percent`.

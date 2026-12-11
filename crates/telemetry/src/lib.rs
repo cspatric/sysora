@@ -1,6 +1,7 @@
 #![doc = include_str!("../README.md")]
 
 mod convert;
+pub mod duration;
 mod labels;
 mod metric;
 mod sample;
