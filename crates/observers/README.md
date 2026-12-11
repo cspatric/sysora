@@ -1,0 +1,103 @@
+# sysora-observers
+
+Everything that watches a host is an `Observer`. The statistical detectors and the small trained models implement the same trait, run in the same `Pipeline`, and emit the same `Finding`s, so a model is one more observer next to the thresholds, not a separate system.
+
+```text
+samples ──▶ SeriesStore ──▶ Pipeline ──▶ findings ──▶ IncidentTracker ──▶ incidents
+                              │
+                              ├─ ThresholdObserver   limits and counter increases
+                              ├─ ForecastObserver    time to exhaustion from a trend
+                              ├─ AnomalyObserver     spikes against a robust baseline
+                              ├─ ShiftObserver       sustained level changes (CUSUM)
+                              └─ ModelObserver       a small model scoring a window of features
+```
+
+- Each round, every observer receives an `Update` with the time, the round's samples and the whole `SeriesStore`, and writes findings and derived samples to an `Output`.
+- A finding goes through `Raised`, optionally `Updated` when its severity changes, and `Cleared`. `Episodes` implements the hysteresis that keeps one noisy round from flapping: a condition must hold for `raise_after` rounds to be raised and be absent for `clear_after` rounds to be cleared, and escalation is immediate.
+- The `Pipeline` isolates observers. A panic is caught, reported as a `Fault`, and after three in a row the observer is disabled and the findings it had open are cleared, so one faulty model cannot take the agent down.
+- `IncidentTracker` groups concurrent findings of the same domain (memory, cpu, storage, network, kernel, container) into one incident that stays open through short recoveries.
+- A `ModelObserver` also publishes its score as the `model.score` series, so thresholds, forecasts and other observers can watch a model like any other metric.
+
+```rust
+use sysora_event_engine::{SeriesStore, StoreLimits};
+use sysora_observers::{
+    Comparison, Domain, Observer, Output, Phase, ThresholdObserver, ThresholdRule, Update,
+};
+use sysora_telemetry::{Metric, Sample, Timestamp, Unit};
+
+const MEMORY_USED: Metric = Metric::gauge("mem.used_percent", Unit::Percent);
+
+let rule = ThresholdRule::new(
+    "memory.high_usage",
+    "Memory usage is high",
+    "mem.used_percent",
+    Domain::Memory,
+    Comparison::Above,
+)
+.warn(90.0)
+.crit(97.0)
+.sustain(2, 2);
+let mut observer = ThresholdObserver::new(vec![rule]);
+
+let mut store = SeriesStore::new(StoreLimits::default());
+let mut raised = None;
+for round in 0..3_u64 {
+    let at = Timestamp::from_unix_millis(round * 10_000);
+    let samples = [Sample::new(&MEMORY_USED, 93.0, at)];
+    store.ingest(&samples);
+    let mut output = Output::new();
+    observer.observe(&Update { at, samples: &samples, store: &store }, &mut output);
+    raised = raised.or_else(|| output.findings().first().cloned());
+}
+
+let finding = raised.unwrap();
+assert_eq!(finding.phase, Phase::Raised);
+assert_eq!(finding.summary, "Memory usage is high: mem.used_percent is 93 (above 90)");
+```
+
+## Detectors
+
+| Observer | Question it answers | Main knobs |
+| --- | --- | --- |
+| `ThresholdObserver` | Is the latest value, or the increase since the last round, past a limit? | `comparison`, `warning`, `critical`, `signal` (`latest` or `delta`), `labels` |
+| `ForecastObserver` | At the current trend, when will the series reach a limit? | `limit`, `warning_within`, `critical_within`, `min_r_squared`, `window` |
+| `AnomalyObserver` | Is the newest value far from the median of recent history, measured in robust deviations? | `warning_z`, `critical_z`, `direction`, `min_scale`, `window` |
+| `ShiftObserver` | Has the level moved and stayed moved? A CUSUM over the most recent points against an older baseline. | `baseline`, `recent`, `drift`, `warning_h`, `critical_h`, `direction` |
+| `ModelObserver` | What does a small trained model say about a window of features? | the model's manifest: `window`, `features`, `thresholds` |
+
+The anomaly and shift detectors use the median and the median absolute deviation, so a few outliers in the baseline do not hide the next one. `min_scale` is the smallest deviation worth caring about, and it keeps a perfectly flat series from turning noise into an alarm.
+
+## Rules and configuration
+
+Rules are plain data and can be written in TOML. Sysora ships defaults for threshold, forecast and anomaly rules. A section can be switched off, individual default rules can be disabled by id, and a custom rule with the id of a default replaces it.
+
+```toml
+[observers.threshold]
+disable = ["cpu.iowait"]
+
+[[observers.threshold.rules]]
+id = "custom.disk"
+description = "Disk is busy"
+metric = "disk.busy_percent"
+domain = "storage"
+comparison = "above"
+warning = 80.0
+critical = 95.0
+raise_after = 6
+
+[observers.incidents]
+cooldown = "5m"
+```
+
+`ObserversConfig::pipeline` validates every rule, reports the id of the first invalid one, and builds the pipeline together with any loaded models.
+
+## Models
+
+```rust,ignore
+let loaded = ModelPack::open(dir)?.load(MemoryBudget::from_megabytes(100));
+let pipeline = config.pipeline(loaded.loaded)?;
+```
+
+A model is evaluated only when every feature has a full window of points. Until then it publishes nothing, so a model never guesses from partial data. If the model returns an error the pipeline records a fault and keeps the other observers running.
+
+Hysteresis counts rounds, not seconds. With the default ten second interval, `raise_after = 3` means thirty seconds.
