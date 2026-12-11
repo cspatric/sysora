@@ -91,6 +91,9 @@ A second pass looked at time-series foundation models for the host plane and at 
 | Qwen/Qwen3.5-2B | Apache-2.0 | Yes | 2,274,069,824 | `15852e8c16360a2fea060d615a32b45270f8a8fc` | 2026-03-02 |
 | Nanbeige/Nanbeige4.3-3B | Apache-2.0 | Not found | 4,169,800,704 | `2840e39d4ab71e0b7fc34c9ee2b3acfcae134a12` | 2026-12-11. It changed on the day it was read, so pin it again before use |
 | google/gemma-4-E4B-it | Apache-2.0 | Not found | 7,996,156,490 | `4ecc2ba63bcac23ba4a767fc87025b1450f84c9c` | 2026-11-03. Earlier Gemma releases used their own terms of use, so read this card and its licence page in full |
+| Qwen/Qwen2.5-Coder-7B-Instruct | Apache-2.0 | Yes | 7,615,616,512 | `c03e6d358207e414f1eca0bb1891e29f1db0e242` | 2025-01-12 |
+| SWE-bench/SWE-agent-LM-7B | Apache-2.0 | Yes | 7,615,616,512 | `a44fce0216647696a7437126e82fc1eaa34008d7` | 2025-07-13. Fine-tuned from Qwen2.5-Coder-7B-Instruct, per its metadata |
+| ByteDance-Seed/Seed-Coder-8B-Instruct | MIT | Not found | 8,250,462,208 | `1c5af72afa21c22c9272a0b60a3a404195e88fcd` | 2025-06-06 |
 
 Two further repositories were seen with an Apache-2.0 tag and counted: `amazon/chronos-bolt-mini` (21,236,096 parameters) and `amazon/chronos-3-mini` (46,430,990 parameters). They need the same full review as the table.
 
