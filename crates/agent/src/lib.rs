@@ -3,6 +3,7 @@
 mod config;
 mod error;
 mod jsonl;
+pub mod metric;
 mod models;
 mod publisher;
 mod shutdown;
