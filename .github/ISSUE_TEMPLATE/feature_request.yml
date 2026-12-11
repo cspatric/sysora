@@ -1,0 +1,51 @@
+name: Feature request
+description: Suggest an improvement or a new capability
+title: "feat: "
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Sysora is read only today. It does not restart services, change settings or run commands on a host, and requests for such features are treated as proposals for later.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Collectors
+        - Observers and detectors
+        - Models
+        - Agent, sinks and status
+        - Command line
+        - Deployment (container, Kubernetes, systemd)
+        - Documentation
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you trying to do, and what gets in the way today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched the existing issues
+          required: true

@@ -1,0 +1,82 @@
+name: Bug report
+description: Something does not work as documented
+title: "bug: "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not report security vulnerabilities here. Follow the security policy and report them privately.
+        Sysora observes and reports. It does not change anything on a host, so a bug is about what it reads, detects, writes or fails to do.
+  - type: input
+    id: version
+    attributes:
+      label: Sysora version
+      description: Output of `sysora version`.
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How it runs
+      options:
+        - Release binary
+        - systemd service
+        - Container image
+        - Kubernetes DaemonSet
+        - Built from source
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Host
+      description: Linux distribution, kernel version and architecture, for example the output of `uname -srm`. Mention the cloud provider or orchestrator if there is one.
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened and what did you expect
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: The smallest set of steps or configuration that shows the problem.
+    validations:
+      required: false
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of sysora doctor
+      render: text
+    validations:
+      required: false
+  - type: textarea
+    id: config
+    attributes:
+      label: Configuration
+      description: Output of `sysora config show`, with anything sensitive removed.
+      render: toml
+    validations:
+      required: false
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs or records
+      description: Lines from the agent's logs or its JSON line records, with anything sensitive removed.
+      render: text
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched the existing issues
+          required: true
+        - label: What I pasted contains no secrets, tokens or personal data
+          required: true
