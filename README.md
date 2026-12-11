@@ -14,6 +14,7 @@ It is also meant to be a showcase of applied engineering: systems programming, a
 - **Self-contained.** No Grafana, Prometheus, OpenTelemetry Collector, Loki, Kafka or cloud service is required. Sysora collects, stores, detects and shows incidents on its own ([ADR 0003](docs/adr/0003-self-contained-observability-stack.md)).
 - **OpenTelemetry is optional.** Installing Sysora must produce value without instrumenting applications.
 - **No mandatory LLM per host.** A single shared central model (for example a quantized ~4B model), a self-hosted endpoint, or an optional external API. Sysora also works with no LLM at all.
+- **Small models included.** The install ships every small model and works offline from the first start. The only model-related setup is connecting the optional large model ([ADR 0006](docs/adr/0006-ship-small-models-with-the-install.md)).
 - **Lightweight local agent**, including Ubuntu hosts with 4 GB RAM. Applications never depend on the agent to function.
 - **No external data upload by default.**
 - **Progressive autonomy.** Typed actions, least privilege, auditing, and human approval for high-risk actions. Default level is observe-only.
@@ -47,7 +48,8 @@ sysora agent start
 sysora status
 sysora diagnose
 sysora incidents
-sysora models pull predictor
+sysora models list
+sysora models pull reasoner-4b
 sysora hub start
 sysora doctor
 sysora stop

@@ -30,11 +30,13 @@ flowchart LR
 - Labeled dataset.
 - Statistical baselines and trained micro-agents.
 - ONNX export and local benchmark.
+- Model pack format with a manifest of hashes, and the first trained models packaged into the release ([ADR 0006](adr/0006-ship-small-models-with-the-install.md)).
 
 ### v0.3 — Hub and reasoning
 - Rust Hub with mTLS.
 - On-demand investigation.
 - Local LLM or optional API.
+- Reasoner connection on the Hub: a local model, an endpoint you run, or an opt-in external API, with a health check.
 - QLoRA fine-tuning and comparison against the original model.
 
 ### v0.4 — Adaptive observability and correlation
@@ -79,7 +81,7 @@ Before or alongside v0.1, record decisions for:
 2. Collection strategy (eBPF with procfs/journald fallback).
 3. Wire protocol (gRPC/Protobuf with mTLS).
 4. Security model (autonomy levels, policy engine, executor).
-5. Distribution model (binaries, npm wrapper, model downloads).
+5. Distribution model (binaries, npm wrapper, release signing). Model delivery is decided in [ADR 0006](adr/0006-ship-small-models-with-the-install.md).
 
 See [adr/](adr/README.md).
 
@@ -89,3 +91,4 @@ See [adr/](adr/README.md).
 - Licenses of model weights and datasets after review. Code and documentation are Apache-2.0 ([ADR 0005](adr/0005-single-monorepo-under-apache-2-0.md)).
 - Inference runtime: Candle vs tract vs ONNX Runtime, decided by benchmark.
 - Which base model for the Reasoner, decided by evaluation within the available hardware.
+- Whether bundled weights are embedded in the binary or shipped as files, and how they are split between a host pack and a Hub pack.
