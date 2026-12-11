@@ -1,6 +1,8 @@
+import io
 import tempfile
 import tomllib
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 
 from sysora_ml import (
@@ -13,6 +15,7 @@ from sysora_ml import (
     loads,
     verify,
 )
+from sysora_ml.cli import main
 from sysora_ml.pack import feature
 
 
@@ -91,6 +94,23 @@ class PackTests(unittest.TestCase):
                 thresholds=Thresholds(0.5, 0.9),
                 license="Apache-2.0",
             )
+
+    def test_the_command_line_writes_and_verifies_the_fixture(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "pack"
+            written = io.StringIO()
+            with redirect_stdout(written):
+                self.assertEqual(main(["fixture", "--out", str(root)]), 0)
+            self.assertIn(str(root), written.getvalue())
+            verified = io.StringIO()
+            with redirect_stdout(verified):
+                self.assertEqual(main(["verify", str(root)]), 0)
+            self.assertEqual(verified.getvalue(), "every model verified\n")
+            (root / "nano-contract.safetensors").write_bytes(b"tampered")
+            rejected = io.StringIO()
+            with redirect_stdout(rejected):
+                self.assertEqual(main(["verify", str(root)]), 1)
+            self.assertIn("rejected nano-contract", rejected.getvalue())
 
 
 if __name__ == "__main__":
