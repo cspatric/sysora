@@ -145,6 +145,7 @@ remediation:
   enabled: false
   require_approval: true
 models:
+  host_budget_mb: 100
   predictor: local-onnx
   reasoner: disabled
 ```
