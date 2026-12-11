@@ -1,29 +1,27 @@
-# Rust
 target/
 Cargo.lock.bak
 
-# Python (ML tooling)
 __pycache__/
 *.pyc
 .venv/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
 .ipynb_checkpoints/
 
-# Node (npm packages)
 node_modules/
 
-# Models and data artifacts (published via Hugging Face, not git)
 *.onnx
 *.gguf
 *.safetensors
+!ml/tests/fixtures/pack/*.safetensors
 *.parquet
 ml/datasets/raw/
 
-# Secrets and local config
 .env
 *.pem
 *.key
 
-# Editors / OS
 .vscode/
 .idea/
 .DS_Store
