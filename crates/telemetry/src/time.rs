@@ -1,8 +1,10 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
 #[serde(transparent)]
 pub struct Timestamp(u64);
 
@@ -94,5 +96,11 @@ mod tests {
     #[test]
     fn serializes_as_a_plain_number() {
         assert_eq!(serde_json::to_string(&Timestamp::from_unix_millis(7)).unwrap(), "7");
+    }
+
+    #[test]
+    fn deserializes_from_a_plain_number() {
+        let parsed: Timestamp = serde_json::from_str("1700000000123").unwrap();
+        assert_eq!(parsed, Timestamp::from_unix_millis(1_700_000_000_123));
     }
 }
