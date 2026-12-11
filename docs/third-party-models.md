@@ -14,7 +14,7 @@ Yes, the shortlisted models can be used in an Apache-2.0 open-source library, wi
 
 1. Every shortlisted model declares **Apache-2.0** (the one MIT-licensed model is an upstream base, not a candidate).
 2. **Never use** `ibm-research/ttm-research-r2`. It is `cc-by-nc-sa-4.0`, "research-use only". Use `ibm-granite/granite-timeseries-ttm-r2` instead.
-3. **Prefer pull-on-demand over redistribution.** If Sysora downloads weights from the original repository at a pinned revision, on the user's request, Sysora does not redistribute them and carries far fewer obligations. See [Usage patterns](#usage-patterns).
+3. **Pull on demand by default, and bundle only what has earned its place.** If Sysora downloads weights from the original repository at a pinned revision, on the user's request, Sysora does not redistribute them and carries far fewer obligations. [ADR 0006](adr/0006-ship-small-models-with-the-install.md) allows bundling a small third-party model in the install when it has beaten the baselines and the obligations below are met. See [Usage patterns](#usage-patterns).
 4. One open qualifier: the card of `allenai/OLMo-2-0425-1B-Instruct` says the model is "intended for research and educational use" next to its Apache-2.0 statement. Do not ship derivatives of that variant until this is clarified.
 
 ## Review results
@@ -72,7 +72,7 @@ Upstream bases that were checked:
 
 ## Usage patterns
 
-### Pull on demand (recommended)
+### Pull on demand (the default)
 
 `sysora models pull <name>` downloads the weights from the **original repository**, at a **pinned revision**, and verifies their hash (see [distribution.md](distribution.md)). Sysora's own repository then contains only the model identifier, revision, expected hashes and license metadata, and never the weights.
 
@@ -81,6 +81,8 @@ Upstream bases that were checked:
 - Pull from the **original publisher** or from Sysora's own repository. GGUF files from third-party repackagers (the size figures in [models.md](models.md) come from such repositories) are separate repositories with their own license metadata and no guarantee about how they were produced. Review them separately, or build the GGUF in Sysora's own pipeline from the pinned original.
 
 ### Redistribute (bundle, or publish our own derivatives)
+
+[ADR 0006](adr/0006-ship-small-models-with-the-install.md) allows bundling a small third-party model in the install, but only when its license permits redistribution, this review is current for the pinned revision, and the model has beaten a Sysora or statistical baseline. The release pipeline, not the user, fetches the weights from the original publisher at the pinned revision, verifies them and adds the notices below.
 
 This applies when weights are shipped inside a package, or when we publish fine-tuned adapters, merged weights or GGUF quantizations of a third-party model. Apache-2.0 §4 then requires, at minimum:
 
@@ -110,6 +112,6 @@ Also:
 2. Check the upstream base model's license. Walk up the chain as far as the cards declare it.
 3. Look for research-only or non-commercial variants of the same model, and never use them.
 4. Pin the revision and the file hashes in the model registry.
-5. Decide between pull-on-demand and redistribution. If redistributing, add the notices described above.
+5. Decide between pull-on-demand and bundling (bundling needs the conditions in [ADR 0006](adr/0006-ship-small-models-with-the-install.md)). If redistributing, add the notices described above.
 6. Document lineage and modifications in our own model card.
 7. Re-verify before every release.
