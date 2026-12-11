@@ -1,3 +1,4 @@
+#![doc = include_str!("../README.md")]
 
 mod buffer;
 mod cgroup;
@@ -17,6 +18,7 @@ mod pressure;
 mod process;
 mod rate;
 mod set;
+mod settings;
 mod tcp;
 mod uptime;
 mod vmstat;
@@ -39,6 +41,7 @@ pub use pressure::PressureCollector;
 pub use process::ProcessCollector;
 pub use rate::RateTracker;
 pub use set::{CollectionReport, CollectorFailure, CollectorHealth, CollectorSet, CollectorStatus};
+pub use settings::{CollectorKind, CollectorsSettings};
 pub use tcp::TcpCollector;
 pub use uptime::UptimeCollector;
 pub use vmstat::VmstatCollector;
