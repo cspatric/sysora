@@ -60,7 +60,8 @@ sysora stop
 | [docs/vision.md](docs/vision.md) | Goals, non-goals, principles and the central research question |
 | [docs/architecture.md](docs/architecture.md) | Components, data flow, Hub, scaling and failure behavior |
 | [docs/observability.md](docs/observability.md) | Data sources, the event pipeline and adaptive observability |
-| [docs/models.md](docs/models.md) | Micro-agents, the model family, training and publication |
+| [docs/models.md](docs/models.md) | Micro-agents, model tiers, the 100 MB host budget, training and publication |
+| [docs/third-party-models.md](docs/third-party-models.md) | License review of candidate third-party models, pinned revisions and usage patterns |
 | [docs/security.md](docs/security.md) | Autonomy levels, remediation safety, threat model and privacy |
 | [docs/distribution.md](docs/distribution.md) | Release channels, npm/binary packaging, license proposal and install safety |
 | [docs/roadmap.md](docs/roadmap.md) | Milestones v0.1 → v0.8+ with delivery criteria |
