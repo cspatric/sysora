@@ -489,9 +489,9 @@ The harness and the Hub are new code on the side of the existing agent. The per-
 
 ## Open questions
 
-- **Sandbox backends.** Rootless containers, an unprivileged namespace helper, or a microVM, chosen by risk, each with an escape test suite. Needs an ADR before the first sandboxed tool.
-- **The policy language.** A small typed rule set or an existing language. Needs an ADR before the executor.
-- **Provider adapters.** Thin adapters or a multi-provider crate.
+- **Sandbox backends.** Rootless containers, an unprivileged namespace helper, or a microVM, chosen by risk, each with an escape test suite. Needs an ADR before the first sandboxed tool. The [survey](related-work.md#isolating-the-code-that-the-coder-runs) proposes three tiers and a start-up check of what the host offers.
+- **The policy language.** A small typed rule set or an existing language. Needs an ADR before the executor. The [survey](related-work.md#policy-engines-and-defenses-against-injection) leans toward typed rules first.
+- **Provider adapters.** Thin adapters or a multi-provider crate. The [survey](related-work.md#provider-libraries-in-rust) leans toward thin adapters, with the AWS SDK for Bedrock behind a feature.
 - **The session store.** An embedded relational database or an embedded key-value store, weighed against dependency weight and tooling.
 - **Argument provenance.** How far to take the labeling of values that came from untrusted content ([SR-18](threat-model.md#security-requirements)), which is the strongest structural defense and the hardest to build.
 - **Packaging.** One command line with features, or separate binaries for the host and the central side. The host binary must stay small either way.
