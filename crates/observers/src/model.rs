@@ -1,0 +1,385 @@
+use std::borrow::Cow;
+
+use sysora_event_engine::SeriesStore;
+use sysora_models::{InputProblem, InputSpec, LoadedModel, Model, Thresholds};
+use sysora_telemetry::{Labels, Metric, Sample, SeriesKey, Unit};
+use thiserror::Error;
+
+use crate::episodes::{Episodes, Hysteresis};
+use crate::format::number;
+use crate::rule::{Evaluation, Origin};
+use crate::{Domain, Observer, Output, Severity, Update};
+
+pub const SCORE_METRIC: Metric = Metric::gauge("model.score", Unit::Ratio);
+
+#[derive(Debug, Error)]
+pub enum ModelObserverError {
+    #[error("invalid input specification: {0}")]
+    Input(#[from] InputProblem),
+    #[error("the thresholds must satisfy 0 < warning <= critical <= 1")]
+    Thresholds,
+    #[error("the model takes {model} inputs but the specification describes {spec}")]
+    InputLength { model: usize, spec: usize },
+    #[error("the model produces {0} outputs but a score needs exactly one")]
+    OutputLength(usize),
+}
+
+#[derive(Debug)]
+pub struct ModelObserver {
+    id: String,
+    name: String,
+    description: String,
+    domain: Domain,
+    model: Box<dyn Model>,
+    input: InputSpec,
+    thresholds: Thresholds,
+    features: Vec<SeriesKey>,
+    score_key: SeriesKey,
+    episodes: Episodes,
+}
+
+impl ModelObserver {
+    pub fn new(
+        id: impl Into<String>,
+        domain: Domain,
+        model: Box<dyn Model>,
+        input: InputSpec,
+        thresholds: Thresholds,
+    ) -> Result<Self, ModelObserverError> {
+        input.validate()?;
+        if !thresholds.is_valid() {
+            return Err(ModelObserverError::Thresholds);
+        }
+        if model.input_len() != input.input_len() {
+            return Err(ModelObserverError::InputLength {
+                model: model.input_len(),
+                spec: input.input_len(),
+            });
+        }
+        if model.output_len() != 1 {
+            return Err(ModelObserverError::OutputLength(model.output_len()));
+        }
+        let id = id.into();
+        let features = input
+            .features
+            .iter()
+            .map(|feature| {
+                SeriesKey::new(
+                    Cow::Owned(feature.series.clone()),
+                    Labels::from_pairs(feature.labels.clone()),
+                )
+            })
+            .collect();
+        let score_key =
+            SeriesKey::new(SCORE_METRIC.shared_name(), Labels::single("model", id.clone()));
+        Ok(Self {
+            name: format!("model:{id}"),
+            description: format!("Model {id} flags abnormal {domain} behavior"),
+            id,
+            domain,
+            model,
+            input,
+            thresholds,
+            features,
+            score_key,
+            episodes: Episodes::new(Hysteresis::new(2, 3)),
+        })
+    }
+
+    pub fn from_loaded(loaded: LoadedModel) -> Result<Self, ModelObserverError> {
+        Self::new(
+            loaded.entry.id,
+            Domain::from_name(&loaded.entry.domain),
+            Box::new(loaded.network),
+            loaded.entry.input,
+            loaded.entry.thresholds,
+        )
+    }
+
+    #[must_use]
+    pub fn with_hysteresis(mut self, hysteresis: Hysteresis) -> Self {
+        self.episodes = Episodes::new(hysteresis);
+        self
+    }
+
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    fn score(&self, store: &SeriesStore, output: &mut Output) -> Option<f64> {
+        let window = self.input.window;
+        let mut input = Vec::with_capacity(self.input.input_len());
+        for (feature, key) in self.input.features.iter().zip(&self.features) {
+            let points = store.get(key)?.window_last(window);
+            if points.len() < window {
+                return None;
+            }
+            input.extend(points.values().map(|value| feature.normalize(value)));
+        }
+        match self.model.predict(&input) {
+            Ok(values) => values.first().map(|value| f64::from(*value).clamp(0.0, 1.0)),
+            Err(error) => {
+                output.fault(format!("model {}: {error}", self.id));
+                None
+            }
+        }
+    }
+
+    fn severity_of(&self, score: f64) -> Option<Severity> {
+        if score >= self.thresholds.critical {
+            Some(Severity::Critical)
+        } else if score >= self.thresholds.warning {
+            Some(Severity::Warning)
+        } else {
+            None
+        }
+    }
+}
+
+impl Observer for ModelObserver {
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn observe(&mut self, update: &Update<'_>, output: &mut Output) {
+        self.episodes.begin_round();
+        let score = self.score(update.store, output);
+        if let Some(score) = score {
+            let labels = Labels::single("model", self.id.clone());
+            output.sample(Sample::new(&SCORE_METRIC, score, update.at).labeled(labels));
+        }
+        let severity = score.and_then(|score| self.severity_of(score));
+        let evaluation = score.map_or_else(Evaluation::quiet, |score| {
+            Evaluation::new(
+                severity,
+                format!(
+                    "scored {} (warning at {}, critical at {})",
+                    number(score),
+                    number(self.thresholds.warning),
+                    number(self.thresholds.critical)
+                ),
+                &[
+                    ("score", score),
+                    ("warning", self.thresholds.warning),
+                    ("critical", self.thresholds.critical),
+                ],
+            )
+        });
+        if let Some(transition) = self.episodes.observe(&self.score_key, severity) {
+            let origin = Origin {
+                observer: "model",
+                rule: &self.id,
+                description: &self.description,
+                domain: self.domain,
+            };
+            output.finding(origin.finding(
+                update.at,
+                &self.score_key,
+                transition,
+                evaluation.reading,
+            ));
+        }
+        self.episodes.finish_round();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use sysora_models::{Feature, InputProblem, InputSpec, Model, ModelError, Thresholds};
+
+    use super::{ModelObserver, ModelObserverError};
+    use crate::episodes::Hysteresis;
+    use crate::testing::Harness;
+    use crate::{Domain, Observer, Phase, Severity};
+
+    #[derive(Debug)]
+    struct MeanModel {
+        inputs: usize,
+    }
+
+    impl Model for MeanModel {
+        fn input_len(&self) -> usize {
+            self.inputs
+        }
+
+        fn output_len(&self) -> usize {
+            1
+        }
+
+        fn memory_bytes(&self) -> usize {
+            0
+        }
+
+        fn predict(&self, input: &[f32]) -> Result<Vec<f32>, ModelError> {
+            let total: f32 = input.iter().sum();
+            let count = u16::try_from(input.len()).map_or(1.0, f32::from);
+            Ok(vec![total / count])
+        }
+    }
+
+    #[derive(Debug)]
+    struct BrokenModel;
+
+    impl Model for BrokenModel {
+        fn input_len(&self) -> usize {
+            3
+        }
+
+        fn output_len(&self) -> usize {
+            1
+        }
+
+        fn memory_bytes(&self) -> usize {
+            0
+        }
+
+        fn predict(&self, _input: &[f32]) -> Result<Vec<f32>, ModelError> {
+            Err(ModelError::NonFiniteOutput)
+        }
+    }
+
+    fn input_spec() -> InputSpec {
+        InputSpec {
+            window: 3,
+            features: vec![Feature {
+                series: "pressure.some_avg10".to_owned(),
+                labels: BTreeMap::from([("resource".to_owned(), "memory".to_owned())]),
+                mean: 0.0,
+                std: 1.0,
+            }],
+        }
+    }
+
+    fn thresholds() -> Thresholds {
+        Thresholds { warning: 0.6, critical: 0.9 }
+    }
+
+    fn observer(model: Box<dyn Model>) -> ModelObserver {
+        ModelObserver::new("nano-memory", Domain::Memory, model, input_spec(), thresholds())
+            .unwrap()
+            .with_hysteresis(Hysteresis::new(1, 1))
+    }
+
+    fn feed(harness: &mut Harness, observer: &mut ModelObserver, value: f64) -> crate::Output {
+        harness.feed("pressure.some_avg10", &[("resource", "memory")], value);
+        let output = harness.observe(observer);
+        harness.tick();
+        output
+    }
+
+    #[test]
+    fn waits_until_every_feature_has_a_full_window() {
+        let mut harness = Harness::new();
+        let mut observer = observer(Box::new(MeanModel { inputs: 3 }));
+        assert_eq!(feed(&mut harness, &mut observer, 0.1).samples().len(), 0);
+        assert_eq!(feed(&mut harness, &mut observer, 0.1).samples().len(), 0);
+        assert_eq!(feed(&mut harness, &mut observer, 0.1).samples().len(), 1);
+    }
+
+    #[test]
+    fn publishes_the_score_as_a_labeled_sample() {
+        let mut harness = Harness::new();
+        let mut observer = observer(Box::new(MeanModel { inputs: 3 }));
+        feed(&mut harness, &mut observer, 0.3);
+        feed(&mut harness, &mut observer, 0.3);
+        let output = feed(&mut harness, &mut observer, 0.3);
+        let sample = &output.samples()[0];
+        assert_eq!(sample.metric.name(), "model.score");
+        assert_eq!(sample.labels.get("model"), Some("nano-memory"));
+        assert!((sample.value - 0.3).abs() < 1e-6);
+        assert_eq!(output.findings().len(), 0);
+    }
+
+    #[test]
+    fn raises_escalates_and_clears_as_the_score_moves() {
+        let mut harness = Harness::new();
+        let mut observer = observer(Box::new(MeanModel { inputs: 3 }));
+        let mut phases = Vec::new();
+        for value in [0.0, 0.0, 0.7, 0.7, 0.7, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0] {
+            for finding in feed(&mut harness, &mut observer, value).into_parts().0 {
+                phases.push((finding.phase, finding.severity));
+            }
+        }
+        assert_eq!(
+            phases,
+            [
+                (Phase::Raised, Severity::Warning),
+                (Phase::Updated, Severity::Critical),
+                (Phase::Updated, Severity::Warning),
+                (Phase::Cleared, Severity::Warning),
+            ]
+        );
+    }
+
+    #[test]
+    fn findings_name_the_model_and_carry_the_score() {
+        let mut harness = Harness::new();
+        let mut observer = observer(Box::new(MeanModel { inputs: 3 }));
+        let mut raised = None;
+        for value in [1.0, 1.0, 1.0] {
+            raised = feed(&mut harness, &mut observer, value).into_parts().0.pop().or(raised);
+        }
+        let finding = raised.unwrap();
+        assert_eq!(finding.observer, "model");
+        assert_eq!(finding.rule, "nano-memory");
+        assert_eq!(finding.domain, Domain::Memory);
+        assert_eq!(finding.subject.metric, "model.score");
+        assert_eq!(finding.subject.labels["model"], "nano-memory");
+        assert!((finding.evidence["score"] - 1.0).abs() < 1e-6);
+        assert!(finding.summary.starts_with("Model nano-memory flags abnormal memory behavior"));
+    }
+
+    #[test]
+    fn a_failing_model_reports_a_fault_instead_of_a_finding() {
+        let mut harness = Harness::new();
+        let mut observer = observer(Box::new(BrokenModel));
+        feed(&mut harness, &mut observer, 0.5);
+        feed(&mut harness, &mut observer, 0.5);
+        let output = feed(&mut harness, &mut observer, 0.5);
+        assert_eq!(output.findings().len(), 0);
+        assert_eq!(output.samples().len(), 0);
+        assert_eq!(output.faults().len(), 1);
+        assert!(output.faults()[0].starts_with("model nano-memory"));
+    }
+
+    #[test]
+    fn the_observer_is_named_after_its_model() {
+        let observer = observer(Box::new(MeanModel { inputs: 3 }));
+        assert_eq!(observer.name(), "model:nano-memory");
+        assert_eq!(observer.id(), "nano-memory");
+    }
+
+    #[test]
+    fn construction_rejects_inconsistent_models() {
+        let wrong_length = ModelObserver::new(
+            "m",
+            Domain::Memory,
+            Box::new(MeanModel { inputs: 5 }),
+            input_spec(),
+            thresholds(),
+        );
+        assert!(matches!(wrong_length, Err(ModelObserverError::InputLength { model: 5, spec: 3 })));
+
+        let bad_thresholds = ModelObserver::new(
+            "m",
+            Domain::Memory,
+            Box::new(MeanModel { inputs: 3 }),
+            input_spec(),
+            Thresholds { warning: 0.9, critical: 0.1 },
+        );
+        assert!(matches!(bad_thresholds, Err(ModelObserverError::Thresholds)));
+
+        let mut spec = input_spec();
+        spec.window = 0;
+        let bad_input = ModelObserver::new(
+            "m",
+            Domain::Memory,
+            Box::new(MeanModel { inputs: 0 }),
+            spec,
+            thresholds(),
+        );
+        assert!(matches!(bad_input, Err(ModelObserverError::Input(InputProblem::EmptyWindow))));
+    }
+}
