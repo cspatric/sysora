@@ -126,6 +126,7 @@ The agent describes what its namespaces and mounts show. Without the settings ab
 | `--pid host` | `/proc/1/mounts` and `/proc/self/mounts` are the container's. The filesystem series describe the container's own mounts, mostly its overlay root. |
 | `--network host` | `net.*` series describe the container's interfaces, such as `eth0`, and `net.tcp_*` describes the container's network namespace, not the node's. |
 | the node's `/` and `/sys` | The filesystem collector can only measure mounts it can reach. The cgroup collector sees the agent's own cgroup, labeled `self`, and not the node's hierarchy. DMI files, which detect the cloud provider, are read from the container's `/sys`. |
+| a user that may enter the directories above a mount | `statvfs` needs search permission on every directory in the path. The agent runs as an unprivileged user, so a mount below a directory that user cannot enter, such as a root-owned `0700` directory, is not measured. **Verify** on your nodes. |
 
 System-wide files such as `meminfo`, `stat`, `loadavg`, `vmstat`, `diskstats` and the pressure files are not namespaced, so they usually describe the node even from an ordinary container. A runtime that virtualizes `/proc`, for example with LXCFS, changes that. **Verify** on your runtime.
 
