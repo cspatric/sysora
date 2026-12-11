@@ -11,6 +11,7 @@ It is also meant to be a showcase of applied engineering: systems programming, a
 ## Core principles
 
 - **Rust for the runtime.** Daemon, CLI, collection, processing, gateway, orchestration and security are Rust. Python is used only for data preparation, training, evaluation and model export. The npm SDK may contain a minimal JS/TS layer.
+- **Self-contained.** No Grafana, Prometheus, OpenTelemetry Collector, Loki, Kafka or cloud service is required. Sysora collects, stores, detects and shows incidents on its own ([ADR 0003](docs/adr/0003-self-contained-observability-stack.md)).
 - **OpenTelemetry is optional.** Installing Sysora must produce value without instrumenting applications.
 - **No mandatory LLM per host.** A single shared central model (for example a quantized ~4B model), a self-hosted endpoint, or an optional external API. Sysora also works with no LLM at all.
 - **Lightweight local agent**, including Ubuntu hosts with 4 GB RAM. Applications never depend on the agent to function.
