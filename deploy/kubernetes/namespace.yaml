@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: sysora
+  labels:
+    app.kubernetes.io/name: sysora
+    app.kubernetes.io/part-of: sysora
+    pod-security.kubernetes.io/enforce: privileged

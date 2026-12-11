@@ -1,0 +1,26 @@
+[agent]
+interval = "10s"
+
+[paths]
+root = "/host"
+proc = "/proc"
+sys = "/host/sys"
+
+[collectors.filesystem]
+mounts_file = "1/mounts"
+
+[models]
+enabled = true
+dir = "/usr/share/sysora/models"
+memory_budget_mb = 100
+
+[[sinks]]
+kind = "stdout"
+
+[status]
+enabled = true
+path = "/run/sysora/status.json"
+
+[logging]
+level = "info"
+format = "json"
