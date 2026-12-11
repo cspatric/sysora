@@ -1,6 +1,8 @@
 # Models
 
 > Proposal. Parameter counts, architectures and base-model candidates are illustrative or to be verified. None of them is a final choice without experimentation.
+>
+> Status. v0.1 has the runtime for small host models, not the models. The pack format, the loader with its integrity checks and memory budget, a pure Rust multilayer perceptron and the observer that turns a score into findings are implemented and tested with synthetic weights. No trained model exists. [What exists today](#what-exists-today) goes tier by tier.
 
 ## Model tiers: what runs where
 
@@ -34,9 +36,22 @@ flowchart LR
 
 Weight size is parameters × bytes per parameter (4 for FP32, 1 for INT8). Runtime, activations and buffers are extra.
 
+### What exists today
+
+| Tier | In v0.1 |
+|---|---|
+| 0 | Implemented as code in the agent: threshold, forecast, anomaly and shift detectors, all [observers](observers.md). The forecast detector extrapolates a least-squares trend, the anomaly detector uses the median and the MAD, and the shift detector is a CUSUM. EWMA is not implemented. |
+| 1 and 2 | The runtime is implemented. A pack of multilayer perceptrons that each return one score is verified, loaded within the budget and run as observers. The loader accepts only the `mlp` architecture, so GRU, TCN and autoencoder models are Conceptual. No trained Nano or Predictor model exists, so an install has tier 0 only. |
+| 3 | Conceptual. Embed and Verifier run on the Hub, which does not exist. |
+| 4 | Conceptual. |
+
+The model observer, the pack and the `model.score` series are described in [observers.md](observers.md) and in [ADR 0007](adr/0007-models-and-detectors-as-observers.md).
+
 ### Host model budget: 100 MB
 
 All models loaded on one host together may use up to **100 MB of resident memory**: weights, activations and inference buffers. The inference runtime's own code counts toward the agent's baseline footprint instead. The agent enforces the budget: a model that does not fit is not loaded. The exact accounting is to be refined once the inference runtime is chosen (see [ADR 0004](adr/0004-host-model-memory-budget.md)).
+
+In v0.1 the budget is the key `models.memory_budget_mb`, 100 by default (ADR 0004 calls it `host_budget_mb`; see [Configuration](configuration.md#models)). It is enforced. Models load in manifest order, a weight file larger than the remaining budget is refused before it is read, and a model that does not fit is rejected whole while the agent keeps running. The accounting is narrower than the paragraph above: it counts the network's fixed structure, its layers and its parameters at 4 bytes each. It does not count the buffers that one prediction allocates.
 
 This is a **ceiling, not a target.** A smaller model that matches a bigger one is better: it costs less CPU, overfits less, and is easier to audit. Spec guidance stands: start at 10k–100k parameters, go to ~1M only if needed, and beat statistical baselines before adding complexity.
 
@@ -80,12 +95,12 @@ Everything except the Reasoner. You install once and get every small model. The 
 - **Tier 0** is code inside the agent binary.
 - **Tiers 1 and 2**, the Nano models and the Predictor, are Sysora's own weights: a few MB in total at the starting sizes (estimate). They are files in the host package, so the agent works offline on first start.
 - **Tier 3**, Embed and Verifier, ships with the Hub, so that monitored hosts do not carry it.
-- **Tier 4**, the Reasoner, is never bundled. You connect it, or pull it explicitly with `sysora models pull reasoner-4b` (see [distribution.md](distribution.md#connecting-the-reasoner)).
+- **Tier 4**, the Reasoner, is never bundled. You connect it, or pull it explicitly with `sysora models pull reasoner-4b` (see [distribution.md](distribution.md#connecting-the-reasoner)). Conceptual: that command does not exist. `sysora models` has `list` and `verify` only.
 - **Third-party models** are bundled only when their license allows redistribution, the Apache-2.0 §4 obligations are met in the package, and they have beaten a Sysora or statistical baseline in benchmarks. Otherwise they are pulled on demand.
-- Bundled weights are files inside the packages with a manifest of hashes, and `npm install` never runs a download. Anything that is pulled uses a **pinned revision and hash/signature verification**. See [distribution.md](distribution.md).
+- Bundled weights are files inside the packages with a manifest of hashes, and `npm install` never runs a download. Anything that is pulled uses a **pinned revision and hash/signature verification**. See [distribution.md](distribution.md). The manifest of hashes is implemented: every model in a pack carries a SHA-256 digest that the agent checks before it reads a weight ([the model pack](observers.md#the-model-pack)). Pulling and signatures are Conceptual.
 - There are **no trained weights yet**. Until the first models exist (v0.2), an install contains tier 0 only.
 
-Why Sysora's own models for the host by default: no pretrained model exists for "predict memory exhaustion on this class of host", the models are tiny, they carry no third-party license obligations, and their ONNX parity with PyTorch can be tested.
+Why Sysora's own models for the host by default: no pretrained model exists for "predict memory exhaustion on this class of host", the models are tiny, they carry no third-party license obligations, and their parity with the training framework can be tested. The v0.1 packs test that parity with `safetensors` weights, not ONNX: a Python reference network and the Rust loader must agree within 1e-5 on a committed fixture pack (`crates/models/tests/python_contract.rs`).
 
 ### Third-party candidates
 
@@ -110,6 +125,8 @@ By default, third-party weights are **pulled from the original repository at a p
 ## Micro-agents (Sysora Nano)
 
 A micro-agent is a specialized module **inside the same Rust daemon**. It is not necessarily a separate process and not necessarily an LLM. Micro-agents share collection, windows, the scheduler and the runtime. **No Python is loaded on the host.**
+
+In v0.1 a micro-agent is a model observer. It shares the round, the series store and the incident tracker with the statistical detectors. The modules in the table are Conceptual, because no model is trained. A model's `domain` in the manifest is free text that maps to a finding domain, and anything that does not map becomes `other` ([the model pack](observers.md#the-model-pack)).
 
 | Module | Features | Output |
 |---|---|---|
@@ -146,6 +163,7 @@ These are not final architectures.
 
 - Export to **ONNX**; compare FP32 and INT8; verify parity with PyTorch.
 - Choose among Candle, tract and ONNX Runtime based on compatibility, footprint and benchmarks.
+- Decided for v0.1 packs: a dense network is exported as `safetensors` with `f32` tensors in the `torch.nn.Linear` layout, and the agent runs it with its own forward pass in Rust (`DenseNetwork`). This covers multilayer perceptrons only. ONNX, INT8 and other runtimes are Conceptual and need an ADR, decided by measurement.
 - Adapt the local baseline with **robust statistics**. Do not indiscriminately train weights in production, and avoid learning failures as normal behavior.
 
 ## Model family
@@ -162,6 +180,8 @@ These are not final architectures.
 Techniques to explore **only when there is a measurable hypothesis**: continued pretraining, SFT, QLoRA, distillation, DPO with verified preferences, offline RL, restricted contextual bandits, quantization, uncertainty calibration, continual learning and federated learning. Do not implement them all at once.
 
 ## Training the Reasoner
+
+Conceptual. No training code, dataset or Lab exists in the repository. `ml/` holds the Python tooling that builds and verifies model packs and defines the contract with the Rust loader ([ml/README.md](../ml/README.md)). Training builds on it in later milestones.
 
 ### Base model candidates (license reviewed, see [third-party-models.md](third-party-models.md))
 
@@ -226,6 +246,8 @@ Utilization traces do not necessarily contain labeled failures. Generate your ow
 
 ## Sysora Lab
 
+Conceptual. It does not exist yet.
+
 An isolated, reproducible environment that generates controlled load and faults: memory leak, disk/inodes exhaustion, degradation, deadlocks, crashes, regressions and latency.
 
 - **Ground truth recorded per run:** scenario, configuration, seed, start, cause, symptoms, action, result, version.
@@ -234,6 +256,8 @@ An isolated, reproducible environment that generates controlled load and faults:
 - **Faults are never injected in production.**
 
 ## Benchmarks and methodology
+
+Conceptual. There are no trained models to benchmark yet, and this is the method for when there are.
 
 - **Compare:** rules, independent local ML, centralized ML, and (future) distributed/federated ML. For the LLM: original, original + RAG, QLoRA, and the full system with tools.
 - **Ablations:** without adaptive observability, without the predictor, without correlation, without the verifier.
