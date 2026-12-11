@@ -1,10 +1,80 @@
 # Contributing
 
-Sysora is currently a documentation-first proposal. Contributions at this stage are mostly to the documentation and the [ADRs](docs/adr/README.md).
+Sysora is a proposal with one built part: the v0.1 observer agent. The code is a Rust workspace, and contributions to the code, the documentation and the [ADRs](docs/adr/README.md) are welcome. [docs/roadmap.md](docs/roadmap.md) says what is built and what is planned.
 
 ## Language
 
-All documentation, code comments, commit messages and issues are written in **English**. The original specification, [Sysora.md](Sysora.md), is in Portuguese and is kept as source material.
+All documentation, commit messages and issues are written in **English**. The code has no comments, see [Development](#development). The original specification, [Sysora.md](Sysora.md), is in Portuguese and is kept as source material.
+
+## Development
+
+### Toolchain
+
+- **Rust.** `rust-toolchain.toml` selects the stable channel with `rustfmt` and `clippy`. The workspace uses edition 2024, and the minimum supported Rust version is 1.88, which CI checks with `cargo check`.
+- **Python.** Only `ml/` uses it, with Python 3.11 or newer and [uv](https://docs.astral.sh/uv/). See [ml/README.md](ml/README.md#development) for its tests, `ruff` and `mypy`.
+- **Optional tools.** `make deny` needs `cargo-deny`, and `make docker` needs Docker.
+
+### Make targets
+
+`make help` prints this list.
+
+| Target | What it runs |
+|---|---|
+| `make build` | `cargo build --workspace --locked` |
+| `make release` | An optimized build of the `sysora` binary |
+| `make test` | Every test and doctest of the workspace |
+| `make fmt` | `cargo fmt --all` |
+| `make fmt-check` | Fails when the code is not formatted |
+| `make lint` | `fmt-check`, then `cargo clippy` with warnings denied |
+| `make doc` | `cargo doc` with rustdoc warnings denied |
+| `make deny` | `cargo deny check`: licenses, advisories, bans and sources |
+| `make run`, `make snapshot` | `sysora run` and `sysora snapshot` through cargo |
+| `make docker` | Builds the container image as `ghcr.io/cspatric/sysora:dev` |
+| `make clean` | `cargo clean` |
+
+Run `make lint` and `make test` before you open a pull request. CI runs the same checks, plus `make doc`, `make deny` and the minimum Rust version, in `.github/workflows/ci.yml`.
+
+### Rules that the tooling enforces
+
+- **No unsafe code.** The workspace sets `unsafe_code = "forbid"`.
+- **No `unwrap`, `expect` or `panic!` outside tests.** Clippy warns on `unwrap_used`, `expect_used`, `panic`, `todo`, `unimplemented` and `dbg_macro`, and `make lint` turns warnings into errors. `clippy.toml` allows them in tests. Return a typed error instead.
+- **No printing.** `print_stdout` and `print_stderr` warn. The command line writes through the handles it is given, and the agent logs with `tracing`.
+- **Clippy `all` and `pedantic`** are on, with a few pedantic lints switched off in the workspace `Cargo.toml`. Public types implement `Debug`, because `missing_debug_implementations` warns.
+- **Formatting** follows `rustfmt.toml`: a maximum width of 100 columns. `.editorconfig` sets the rest.
+- **Documentation builds without warnings.** `make doc` fails on a broken link in a doc comment or a README.
+- **README doctests.** Every crate's `lib.rs` starts with `#![doc = include_str!("../README.md")]`, so each `rust` block in a crate README is compiled and run by `make test`. A README example has to work. Mark a block `rust,ignore` only when it cannot run.
+- **Dependencies** are checked by `cargo-deny` against the licenses and sources in `deny.toml`. Add a dependency only when it earns its place, and record why in the commit message.
+
+### Rules that review enforces
+
+No lint checks these, so a reviewer will.
+
+- **No comments in code.** Names and types say what the code does. A reason belongs in the commit message, in the README of the crate or in an ADR. The same applies to the Python code, where `ruff` also flags commented-out code.
+- **Library-grade structure.** Each crate has a README that explains it, with an example that runs. Public items are small and typed. Errors are enums with `thiserror`.
+- **Tests build fake directory trees** with `HostPaths::under`, as `FakeHost` in `crates/collectors/src/testing.rs` does, so that they give the same result on any host. Do not make a test depend on the machine's own `/proc`.
+- **Configuration is strict.** A new key has a default, a validation rule when it can be wrong, and an entry in [docs/configuration.md](docs/configuration.md). Unknown keys stay errors ([ADR 0009](docs/adr/0009-toml-configuration.md)).
+- **The agent only reads.** A change that writes outside the status file, the sinks and the logs, or that opens a network connection, needs an ADR first ([ADR 0008](docs/adr/0008-cloud-native-agent-contract.md)).
+
+### Adding a collector
+
+A collector reads kernel files and returns samples. The 13 existing ones are in `crates/collectors/src`, and `load.rs` is the smallest example.
+
+1. **Declare the metrics** in the `define_metrics!` list in `crates/collectors/src/metric.rs`: a constant, a name, a kind and a unit. The tests in that file require unique names in dotted lower snake case, a unit that matches the suffix (`_bytes`, `_percent`, `_seconds`, `_per_second`, `_bytes_per_second`), and `_total` on counters only.
+2. **Write the collector** in a new file. Implement `Collector`: `name` returns the collector name, and `collect` builds the samples of one round. Read every file through `context.paths` (`proc_path`, `sys_path`), never through an absolute path, so that a container and a test can redirect it. Use `SampleBuffer` to build the samples with the timestamp of the round, and `RateTracker` to turn a counter into a rate. A rate has no value on the first round. A missing file becomes a `CollectError`, and a collector that has never worked is then reported as `unavailable` and not as a failure.
+3. **Register it** in `crates/collectors/src/settings.rs`: add a `CollectorKind` variant, put it in `ALL` (whose length changes) and `as_str`, and add it to the `match` in `CollectorsSettings::collector`. The tests there assert the number of collectors, so update them. Add the `mod` and the `pub use` to `lib.rs`. If it needs limits, add a settings struct with `#[serde(default, deny_unknown_fields)]` as a field of `CollectorsSettings`, which the agent configuration embeds.
+4. **Test it** with a `FakeHost` that holds the files, covering a normal read, a missing file and a malformed one. Extend `crates/collectors/tests/full_host.rs` when the collector is part of a complete host.
+5. **Document it:** the collector table in `crates/collectors/README.md`, the sources table and the keys in [docs/configuration.md](docs/configuration.md#collectors), the metric table in [docs/observability.md](docs/observability.md#what-the-v01-agent-collects), and an entry in [CHANGELOG.md](CHANGELOG.md).
+
+### Adding a default rule
+
+The default rules are Rust functions in `crates/observers/src/defaults.rs`, grouped by domain: `memory_rules`, `cpu_rules`, `storage_rules`, `network_rules`, `kernel_rules`, `container_rules` and `agent_rules` for threshold rules, then `default_forecast_rules` and `default_anomaly_rules`.
+
+1. **Add the rule** with the builder that the neighbouring rules use: an id of the form `<domain>.<name>`, a one-line description, the metric, the domain, and the limits with `.warn()` and `.crit()`. Add `.labeled(key, value)` to select one series, `.on_delta()` for a counter, and `.sustain(raise, clear)` when 3 and 3 rounds do not fit.
+2. **Watch a metric that exists.** `crates/agent/tests/catalog.rs` fails when a default rule watches a metric that no collector and no agent vital produces (`every_default_rule_watches_a_metric_the_agent_produces`). The same file checks that collector and agent metric names never collide, and that the default configuration builds a pipeline. A rule for a metric that does not exist yet needs its collector first.
+3. **Keep the rule set valid.** The tests in `defaults.rs` require every rule to validate, ids to be unique across the threshold, forecast and anomaly sets, and every forecast window to fit the default series capacity.
+4. **Document it** in the default rule tables of [docs/configuration.md](docs/configuration.md#default-rules) by hand, and update the rule count where it appears: `README.md`, `docs/architecture.md`, `docs/roadmap.md` and `docs/configuration.md`.
+
+A new kind of detector, rather than a new rule, is an `Observer`. [docs/observers.md](docs/observers.md#adding-a-detector) shows how.
 
 ## Commit messages
 
@@ -41,11 +111,14 @@ docs(adr): propose collection strategy
 
 ## Documentation conventions
 
-- Be honest about status. Anything not implemented is described as a proposal.
+- Be honest about status. Anything not implemented is described as a proposal, and marked Conceptual.
 - Present numbers as **targets**, never as results, until measured by a real benchmark.
 - Mark external facts that need checking (licenses, name availability, model revisions) as *verify*.
 - Do not describe a derived model as pretrained from scratch.
 - Record significant decisions as ADRs instead of editing history.
+- Every command, flag, key and default in the documentation comes from the code. Configuration and command blocks have no comments in them. Explain in the text instead.
+- A TOML block that is presented as working has to parse and pass `sysora config check`. Mark a block that shows a design which does not exist with `toml conceptual`.
+- Keep the changelog in [CHANGELOG.md](CHANGELOG.md) up to date: one bullet under Unreleased for each capability you add.
 
 ## Architecture Decision Records
 
@@ -57,4 +130,4 @@ Sysora is licensed under [Apache-2.0](LICENSE). Unless you state otherwise, any 
 
 ## Safety
 
-Do not add code or documentation that normalizes privileged actions, package publishing or external data upload without explicit authorization. Fault injection belongs only in the isolated lab, never in production.
+Do not add code or documentation that normalizes privileged actions, package publishing or external data upload without explicit authorization. Fault injection belongs only in the isolated lab, never in production. To report a vulnerability, follow [SECURITY.md](SECURITY.md) and do not open a public issue.
