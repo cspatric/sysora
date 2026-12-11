@@ -9,8 +9,9 @@
 3. [Observability](observability.md) — what is collected, how, and at what cost.
 4. [Models](models.md) — micro-agents, the model family, training and publication.
 5. [Security](security.md) — autonomy levels, remediation safety and the threat model.
-6. [Roadmap](roadmap.md) — milestones and the criteria for calling each one done.
-7. [Architecture Decision Records](adr/README.md) — the decisions behind the design.
+6. [Distribution](distribution.md) — release channels, packaging and installation safety.
+7. [Roadmap](roadmap.md) — milestones and the criteria for calling each one done.
+8. [Architecture Decision Records](adr/README.md) — the decisions behind the design.
 
 ## Conventions used in these documents
 

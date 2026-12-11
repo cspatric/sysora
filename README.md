@@ -61,6 +61,7 @@ sysora stop
 | [docs/observability.md](docs/observability.md) | Data sources, the event pipeline and adaptive observability |
 | [docs/models.md](docs/models.md) | Micro-agents, the model family, training and publication |
 | [docs/security.md](docs/security.md) | Autonomy levels, remediation safety, threat model and privacy |
+| [docs/distribution.md](docs/distribution.md) | Release channels, npm/binary packaging, license proposal and install safety |
 | [docs/roadmap.md](docs/roadmap.md) | Milestones v0.1 → v0.8+ with delivery criteria |
 | [docs/adr/](docs/adr/) | Architecture Decision Records |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Commit and documentation conventions |
