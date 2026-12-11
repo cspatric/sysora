@@ -17,7 +17,10 @@ humantime.workspace = true
 serde_json.workspace = true
 sysora-agent.workspace = true
 sysora-models.workspace = true
+sysora-telemetry.workspace = true
 thiserror.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
