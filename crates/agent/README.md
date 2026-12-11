@@ -79,6 +79,16 @@ The collectors add the process level numbers `agent.memory_rss_bytes`, `agent.cp
 
 The agent opens the pack in `models.dir`, verifies every digest, loads what fits in `models.memory_budget_mb` and adds one observer per model. It never fails because of models: a disabled setting, a missing directory, an unreadable manifest, a tampered file or a model over budget each leave the agent running on the statistical observers, and the outcome is visible as `ModelsStatus` and in the status file.
 
+## Extending the agent
+
+`AgentBuilder::sink` and `AgentBuilder::observer` add your own sinks and observers next to the built-in ones. A custom observer is scheduled, isolated and reported like any other: it shows up in the status file, its findings open incidents, and three panics in a row disable it without stopping the agent.
+
+`examples/custom_observer.rs` is a complete program with an observer and a sink. It runs three rounds against the host it is started on:
+
+```console
+$ cargo run -p sysora-agent --example custom_observer -- 80
+```
+
 ## Status file
 
 When `status.enabled` is set, the agent rewrites `status.path` after every round, atomically, with a JSON `StatusReport`: version, state, collector health, observer statistics, models, sinks, store counters and the open incidents. `StatusReport::liveness` calls the agent stale when the file is older than three intervals, and a stopped agent writes `running: false`. This is what `sysora health` reads, so it works as a container or Kubernetes probe without opening a port.
