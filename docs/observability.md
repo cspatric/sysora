@@ -282,3 +282,16 @@ What exists in v0.1:
 Validation plan: benchmark on a 4 GB host running a PHP workload, with and without the agent; test saturation, disconnection, full queues, event loss, concurrency and incident storms. Limits should be adapted to the hardware.
 
 These are targets. They stay targets until they are measured and the results are published here. Two bounds in v0.1 come from the code and not from a measurement. The series store holds at most 360 points of 16 bytes for each of 4096 series by default, which is 22.5 MiB, and the models are loaded inside `models.memory_budget_mb`. The default ring buffer is longer than the 15-minute target: one hour at the default interval. Hub-related targets are Conceptual, because there is no Hub.
+
+### First measurement
+
+A first measurement exists. It is a smoke test of the footprint, not the validation plan above. It ran on the development machine (Linux, 19 GiB of RAM) with a release build, the 13 collectors, no model pack and no workload. After the first round the agent sampled about 130 series per round. Each run started the agent, waited two seconds, and then read the CPU time and the resident memory of the process from `/proc` for the duration of the run.
+
+| Interval | Run | CPU, share of one core | Resident memory | Threads |
+| --- | --- | --- | --- | --- |
+| 1 s | 40 s | 0.25% | 5.2 MiB | 2 |
+| 10 s, the default | 60 s | 0.02% | 4.9 MiB | 2 |
+
+The agent exited with status 0 on SIGTERM, and the release binary is 3.0 MB. `scripts/footprint.sh`, or `make footprint`, repeats the measurement with any binary, interval and duration. Over a short run at the default interval the CPU share is below the resolution of the clock ticks that `/proc` reports, so use a run of a minute or more.
+
+What this does not show: a long run in which the ring buffers fill, a host with thousands of series or hundreds of containers, a loaded model pack, incidents in progress, a 4 GB host, and the effect on a workload. The targets for those stay unmeasured.

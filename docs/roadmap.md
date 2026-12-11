@@ -32,7 +32,7 @@ Status of the delivery criteria above, and of what was added while building them
 - [x] Normalized collection into a bounded series store, a ring buffer of 360 points per series by default.
 - [x] The `sysora` command line: `run`, `snapshot`, `status`, `health`, `doctor`, `config`, `models` and `version`.
 - [x] Agent health: a status file, the agent's own vitals as series, and `sysora health` as a container probe.
-- [ ] Overhead tests. No benchmark of the agent's CPU, memory or effect on a workload has been run, so the targets in [Observability](observability.md#initial-targets-to-validate-not-guarantees) are unmeasured.
+- [ ] Overhead tests. A first smoke measurement exists ([Observability](observability.md#first-measurement)), and `make footprint` repeats it. The benchmark on a 4 GB host with a workload, with and without the agent, has not been run, so the targets in [Observability](observability.md#initial-targets-to-validate-not-guarantees) are still unvalidated.
 - [x] No LLM and no write actions. The agent only reads.
 - [x] Detectors on the host: threshold, forecast, anomaly and shift, with 47 default rules, hysteresis, and incidents grouped by domain.
 - [ ] A memory and disk detector compared against a baseline, as the guiding rule asks. The detectors exist and are unit tested, and no comparison has been made.

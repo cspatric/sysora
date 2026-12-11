@@ -20,7 +20,7 @@ The v0.1 observer agent is one Rust binary, `sysora`. It only reads the host.
 - **Is configured by one strict TOML file.** Unknown keys are errors, and every key has a default ([docs/configuration.md](docs/configuration.md)).
 - **Has packaging files.** A `Dockerfile`, a hardened systemd unit and a Kubernetes DaemonSet are in the repository, with CI and release workflows. No release or image has been published, and the manifests have not been run on a cluster ([docs/deployment.md](docs/deployment.md)).
 
-The agent has not been benchmarked. Its memory and CPU targets in [docs/observability.md](docs/observability.md#initial-targets-to-validate-not-guarantees) are unmeasured.
+The agent has not been benchmarked. A first smoke measurement on one machine, with no model pack and no workload, shows about 5 MiB of resident memory and 0.02% of one core at the default interval ([docs/observability.md](docs/observability.md#first-measurement)). The targets for a 4 GB host under a real workload are still unmeasured.
 
 ## What does not exist yet
 
@@ -65,7 +65,7 @@ Then run `sysora run --config sysora.toml` in one terminal, and `sysora status -
 - **OpenTelemetry is optional.** Installing Sysora must produce value without instrumenting applications.
 - **No mandatory LLM per host.** A single shared central model (for example a quantized ~4B model), a self-hosted endpoint, or an optional external API. Sysora also works with no LLM at all.
 - **Small models included.** The install ships every small model and works offline from the first start. The only model-related setup is connecting the optional large model ([ADR 0006](docs/adr/0006-ship-small-models-with-the-install.md)). No trained model exists yet, so the install carries an empty model directory.
-- **Lightweight local agent**, including Ubuntu hosts with 4 GB RAM. Applications never depend on the agent to function. The footprint is a target that has not been measured.
+- **Lightweight local agent**, including Ubuntu hosts with 4 GB RAM. Applications never depend on the agent to function. The footprint targets are validated only by a first smoke measurement so far ([docs/observability.md](docs/observability.md#first-measurement)).
 - **Models are observers.** A model implements the same `Observer` trait as the statistical detectors and runs in the same pipeline, so a failing model cannot take the agent down ([ADR 0007](docs/adr/0007-models-and-detectors-as-observers.md)).
 - **No external data upload by default.** The v0.1 agent makes no network call.
 - **Progressive autonomy.** Typed actions, least privilege, auditing, and human approval for high-risk actions. Default level is observe-only, and v0.1 has no action to approve.

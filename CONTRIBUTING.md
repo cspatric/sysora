@@ -29,10 +29,11 @@ All documentation, commit messages and issues are written in **English**. The co
 | `make doc` | `cargo doc` with rustdoc warnings denied |
 | `make deny` | `cargo deny check`: licenses, advisories, bans and sources |
 | `make run`, `make snapshot` | `sysora run` and `sysora snapshot` through cargo |
+| `make footprint` | Builds the release binary and measures its CPU and memory with `scripts/footprint.sh`, see [Observability](docs/observability.md#first-measurement) |
 | `make docker` | Builds the container image as `ghcr.io/cspatric/sysora:dev` |
 | `make clean` | `cargo clean` |
 
-Run `make lint` and `make test` before you open a pull request. CI runs the same checks, plus `make doc`, `make deny` and the minimum Rust version, in `.github/workflows/ci.yml`.
+Run `make lint` and `make test` before you open a pull request. CI runs the same checks, plus `make doc`, `make deny`, the minimum Rust version and the Python checks of `ml/`, in `.github/workflows/ci.yml`.
 
 ### Rules that the tooling enforces
 
