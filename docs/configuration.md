@@ -17,7 +17,7 @@ unknown field `agnet`, expected one of `agent`, `paths`, `store`, `collectors`, 
 ```
 
 - The agent validates the whole configuration before it starts: an interval under 1 second, a `store.stale_after` under three intervals, `store.max_series = 0`, a file sink with an empty path or a zero `max_bytes`, an empty status path while the status file is enabled, a zero model budget while models are enabled, an unknown log level and any invalid observer rule are all refused.
-- Durations are strings such as `"500ms"`, `"10s"`, `"1m 30s"` or `"2h"`. A bare number is rejected.
+- Durations are strings such as `"500ms"`, `"10s"`, `"1m 30s"` or `"2h"`. The units are `ns`, `us`, `ms`, `s`, `m`, `h`, `d` and `w`, the numbers are whole, and a bare number is rejected. The same form is used by `--wait` on the command line.
 - A list that you set replaces the built-in list. This holds for `collectors.enabled`, for the filter lists of each collector, and for `sinks`. Rules are the exception: custom rules are added to the default rules, as described in [Writing custom rules](#writing-custom-rules).
 - The file is read once, at start. Change it and restart the agent. Reloading on SIGHUP is Conceptual.
 
