@@ -12,8 +12,22 @@
 6. [Third-party models](third-party-models.md) — license review of candidate models and how they may be used.
 7. [Security](security.md) — autonomy levels, remediation safety and the threat model.
 8. [Distribution](distribution.md) — release channels, packaging and installation safety.
-9. [Roadmap](roadmap.md) — milestones, the v0.1 checklist and the criteria for calling each one done.
+9. [Roadmap](roadmap.md) — two tracks of milestones, the v0.1 checklist and the criteria for calling each one done.
 10. [Architecture Decision Records](adr/README.md) — the decisions behind the design.
+
+## The autonomy and agent runtime proposals
+
+Proposals that wait for approval. They take the project from an observer to a system that investigates unknown environments, reasons with language models, proposes code changes and, only when authorized, acts. Read them in this order.
+
+1. [Gap analysis](gap-analysis.md) — what v0.1 has and lacks against the new direction, with evidence, priorities and a metric correctness audit.
+2. [Autonomy architecture](autonomy.md) — perception, representation, cognition and agency on the host, with the invariants that bind them.
+3. [Budgets](budgets.md) — the resource envelope and how it is divided and enforced.
+4. [Agent runtime](agent-runtime.md) — model providers, the harness, the tool engine, the Coder, MCP and the training data.
+5. [Modules](modules.md) — the crate map, the layers and the rules that keep the host agent small.
+6. [Threat model](threat-model.md) — assets, adversaries, threats, security requirements and the tests that check them.
+7. [Research plan](research-plan.md) — the benchmark, the baselines and the experiments that decide what ships.
+8. [Related work](related-work.md) — what comparable projects do, and what Sysora has to prove.
+9. [Naming](naming.md) — availability of the name, and what else carries it.
 
 ## Running the v0.1 agent
 

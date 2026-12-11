@@ -150,7 +150,16 @@ sysora stop
 | [docs/deployment.md](docs/deployment.md) | systemd, Docker and Kubernetes, probes, sizing and host-mount trade-offs |
 | [docs/security.md](docs/security.md) | Autonomy levels, remediation safety, threat model and privacy |
 | [docs/distribution.md](docs/distribution.md) | Release channels, packaging, license proposal and install safety |
-| [docs/roadmap.md](docs/roadmap.md) | Milestones v0.1 → v0.8+ with delivery criteria and the v0.1 checklist |
+| [docs/roadmap.md](docs/roadmap.md) | Two tracks of milestones with experiments, acceptance criteria and budgets, and the v0.1 checklist |
+| [docs/gap-analysis.md](docs/gap-analysis.md) | What v0.1 has and lacks against the autonomy and agent runtime direction, and a metric correctness audit |
+| [docs/autonomy.md](docs/autonomy.md) | Perception, entities and the knowledge graph, host agents and active perception |
+| [docs/budgets.md](docs/budgets.md) | The resource envelope, the cost classes of sources and the governor |
+| [docs/agent-runtime.md](docs/agent-runtime.md) | Model providers, the harness, tools, the Coder, MCP and trajectory training |
+| [docs/modules.md](docs/modules.md) | The crate map, layers and the dependency rules that keep the host agent small |
+| [docs/threat-model.md](docs/threat-model.md) | Assets, adversaries, threats, security requirements and security tests |
+| [docs/research-plan.md](docs/research-plan.md) | The benchmark, baselines and experiments, with datasets and reference models |
+| [docs/related-work.md](docs/related-work.md) | What comparable projects do and what Sysora has to prove |
+| [docs/naming.md](docs/naming.md) | Availability of the name Sysora on registries, GitHub and domains |
 | [docs/adr/](docs/adr/README.md) | Architecture Decision Records |
 | [SECURITY.md](SECURITY.md) | How to report a vulnerability |
 | [CHANGELOG.md](CHANGELOG.md) | What changed |
@@ -160,6 +169,6 @@ The original (Portuguese) specification that these documents are derived from is
 
 ## Open items
 
-- Availability of the name **Sysora** on package registries, domains and trademarks has **not** been verified.
+- The name **Sysora** was looked up on registries, GitHub and domains on 2026-12-11 ([naming](docs/naming.md)). The registry names are free, the GitHub account name and the common domains are taken, other products use the name, and no trademark search has been made.
 - Sysora's own code and documentation are licensed under Apache-2.0 ([LICENSE](LICENSE), [ADR 0005](docs/adr/0005-single-monorepo-under-apache-2-0.md)). Dependency, model and dataset licenses are **not** reviewed yet and must be before a release. `deny.toml` checks the licenses of the Rust dependencies in CI.
-- Model candidates and external datasets must have their licenses and current revisions verified before use.
+- Model candidates and external datasets must have their licenses and current revisions verified before use. A first metadata check is in [third-party models](docs/third-party-models.md#additions-of-2026-12-11) and the [research plan](docs/research-plan.md#datasets-and-reference-models).

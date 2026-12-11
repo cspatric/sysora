@@ -23,13 +23,23 @@ An ADR captures one significant decision: the context, the choice, and its conse
 | [0007](0007-models-and-detectors-as-observers.md) | Models and statistical detectors are observers | Accepted |
 | [0008](0008-cloud-native-agent-contract.md) | Cloud-native agent contract: stdout, status file, offline detection, host paths | Accepted |
 | [0009](0009-toml-configuration.md) | TOML configuration with strict keys and per-key defaults | Accepted |
+| [0010](0010-principles-for-autonomous-operation.md) | Principles for autonomous operation | Accepted |
+| [0011](0011-explicit-data-quality-and-capability-registry.md) | Explicit data quality and the capability registry | Proposed |
+| [0012](0012-agents-separate-from-sensing.md) | Agents are separate from sensing and evaluation | Proposed |
+| [0013](0013-host-and-intelligence-planes.md) | Host plane, intelligence plane and execution plane | Proposed |
+| [0014](0014-reasoning-separate-from-execution.md) | Reasoning is separate from execution, with an independent policy engine | Proposed |
+| [0015](0015-model-providers-data-classes-and-egress.md) | Model providers, data classes and egress control | Proposed |
 
 ## Planned
 
-The v0.1 observer agent exists (see the [roadmap](../roadmap.md#v01--observer-agent)). These decisions are still open and each needs its own ADR before the work it governs starts:
+The v0.1 observer agent exists (see the [roadmap](../roadmap.md#v01--observer-agent)). These decisions are still open, and each needs its own ADR before the work it governs starts. The [roadmap](../roadmap.md#adrs) says which milestone each one gates.
 
-- Collection strategy beyond procfs, sysfs and cgroup v2: eBPF, and journald. The v0.1 collectors read procfs, sysfs and cgroup v2 only.
-- Wire protocol: gRPC/Protobuf with mTLS, between agents and the Hub.
-- Security model: autonomy levels, policy engine and executor.
-- Distribution model: release signing and the npm wrapper. The container image, the static binaries and the systemd unit exist, and model delivery is decided in [ADR 0006](0006-ship-small-models-with-the-install.md).
+- Collection beyond procfs, sysfs and cgroup v2: eBPF, journald and netlink.
 - Inference runtime and model formats beyond dense networks (GRU, TCN, ONNX), and what counts toward the memory budget. [ADR 0002](0002-rust-as-primary-runtime-language.md), [ADR 0004](0004-host-model-memory-budget.md) and [ADR 0007](0007-models-and-detectors-as-observers.md) leave these open.
+- Wire protocol between agents and the Hub: gRPC and Protobuf with mutual TLS.
+- Provider adapters, thin ones or a multi-provider crate, and the in-process GGUF engine.
+- The session store and the custody of the audit signing key.
+- The policy language, and where the policy engine is enforced.
+- Sandbox backends and their escape test suites.
+- MCP: transports, authorization and pinning.
+- Distribution: release signing and the npm wrapper. The container image, the static binaries and the systemd unit exist, and model delivery is decided in [ADR 0006](0006-ship-small-models-with-the-install.md).
