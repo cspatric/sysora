@@ -13,7 +13,7 @@ This page records what the **official sources** say about the license of each th
 Yes, the shortlisted models can be used in an Apache-2.0 open-source library, with these conditions:
 
 1. Every shortlisted model declares **Apache-2.0** (the one MIT-licensed model is an upstream base, not a candidate).
-2. **Never use** `ibm-research/ttm-research-r2`. It is `cc-by-nc-sa-4.0`, "research-use only". Use `ibm-granite/granite-timeseries-ttm-r2` instead.
+2. **Never use** `ibm-research/ttm-research-r2`. It is `cc-by-nc-sa-4.0`, "research-use only". Use `ibm-granite/granite-timeseries-ttm-r2` instead. The [additions of 2026-12-11](#additions-of-2026-12-11) name more models that must not be used, among them TimesFM 3.0.
 3. **Pull on demand by default, and bundle only what has earned its place.** If Sysora downloads weights from the original repository at a pinned revision, on the user's request, Sysora does not redistribute them and carries far fewer obligations. [ADR 0006](adr/0006-ship-small-models-with-the-install.md) allows bundling a small third-party model in the install when it has beaten the baselines and the obligations below are met. See [Usage patterns](#usage-patterns).
 4. One open qualifier: the card of `allenai/OLMo-2-0425-1B-Instruct` says the model is "intended for research and educational use" next to its Apache-2.0 statement. Do not ship derivatives of that variant until this is clarified.
 
@@ -70,6 +70,41 @@ Upstream bases that were checked:
 | HuggingFaceTB/SmolLM2-135M | Apache-2.0 | `93efa2f097d58c2a74874c7e644dbc9b0cee75a2` |
 | HuggingFaceTB/SmolLM3-3B-Base | Apache-2.0 | `d78a42f79198603e614095753484a04c10c2b940` |
 
+## Additions of 2026-12-11
+
+A second pass looked at time-series foundation models for the host plane and at language models for the Reasoner and the Coder, for the [research plan](research-plan.md#datasets-and-reference-models). It read the **metadata** of each repository from the Hugging Face API, which gives the licence tag, the exact parameter count, the revision and the date. It did **not** repeat the full review of the table above: the card text, the upstream base and the training data statements still have to be read before any of these models is used, bundled or published in a derivative.
+
+### Candidates, metadata checked
+
+| Repository | Declared licence | Licence file in the repository | Parameters | Revision (`sha`) | Last modified |
+|---|---|---|---|---|---|
+| Datadog/Toto-2.0-4m | Apache-2.0 | Not found. The GitHub repository `DataDog/toto` is Apache-2.0 | 4,144,448 | `8306a9801cf98c0f5ffe4b2dcc8f496e616d84d9` | 2026-06-04 |
+| Datadog/Toto-2.0-22m | Apache-2.0 | Not found, as above | 21,915,584 | `685e4ae3e2be8d8998025e53dd98e7fdcb296a89` | 2026-06-04 |
+| amazon/chronos-3-tiny | Apache-2.0 | Not found | 24,742,254 | `2e83f1493447bff4ff28c9e810298afca3d52273` | 2026-12-04 |
+| amazon/chronos-2 | Apache-2.0 | Not found | 119,477,664 | `29ec3766d36d6f73f0696f85560a422f50e8498c` | 2026-06-05 |
+| ibm-granite/granite-timeseries-ttm-r3 | Apache-2.0 | Not found | 1,414,514 | `ea17cfd2e3edcaea21eb8dcecd18bf88971482fa` | 2026-07-02 |
+| ibm-granite/granite-timeseries-tspulse-r1 | Apache-2.0 | Not found | 1,084,330 | `2e64fcdc2a06d3565dfadaf0065c0ab5055f80f2` | 2026-03-07 |
+| google/timesfm-2.5-200m-pytorch | Apache-2.0 | Not found | 231,289,280 | `1d952420fba87f3c6dee4f240de0f1a0fbc790e3` | 2025-10-02 |
+| openbmb/MiniCPM5-2B | Apache-2.0 | Not found | 2,516,756,480 | `42433e90dad95123ab87729fd7011e7110629556` | 2026-11-09 |
+| ibm-granite/granite-4.2-3b | Apache-2.0 | Not found | 3,659,737,600 | `4e9c275e232f10211ec88644d106a1f6a1b60e06` | 2026-10-20 |
+| Qwen/Qwen3.5-4B | Apache-2.0 | Yes | 4,659,865,088 | `851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a` | 2026-03-02 |
+| Qwen/Qwen3.5-2B | Apache-2.0 | Yes | 2,274,069,824 | `15852e8c16360a2fea060d615a32b45270f8a8fc` | 2026-03-02 |
+| Nanbeige/Nanbeige4.3-3B | Apache-2.0 | Not found | 4,169,800,704 | `2840e39d4ab71e0b7fc34c9ee2b3acfcae134a12` | 2026-12-11. It changed on the day it was read, so pin it again before use |
+| google/gemma-4-E4B-it | Apache-2.0 | Not found | 7,996,156,490 | `4ecc2ba63bcac23ba4a767fc87025b1450f84c9c` | 2026-11-03. Earlier Gemma releases used their own terms of use, so read this card and its licence page in full |
+
+Two further repositories were seen with an Apache-2.0 tag and counted: `amazon/chronos-bolt-mini` (21,236,096 parameters) and `amazon/chronos-3-mini` (46,430,990 parameters). They need the same full review as the table.
+
+### Do not use, checked
+
+| Repository | Declared licence | Why |
+|---|---|---|
+| google/timesfm-3.0-pytorch | `timesfm-non-commercial-license-v1.0` | The licence text limits use to non-commercial and non-production purposes, and says that using the model to train, fine-tune or distill other models for commercial use is not a non-commercial purpose. That rules it out even as a teacher |
+| Salesforce/moirai-2.0-R-small | CC-BY-NC-4.0 | Non-commercial |
+| NX-AI/TiRex | `nx-ai-community-license` (tagged "other") | A community licence with conditions on larger organizations. Read it before any consideration |
+| ibm-research/ttm-research-r2 | CC-BY-NC-SA-4.0 | Already listed above |
+
+The GitHub repositories of several of these projects are Apache-2.0 while the weights carry another licence, as the TimesFM repository shows: `google-research/timesfm` is Apache-2.0 and the 3.0 weights are not. The licence of the code says nothing about the licence of the weights.
+
 ## Usage patterns
 
 ### Pull on demand (the default)
@@ -104,7 +139,7 @@ Also:
 4. **Revisions move.** The review covers the revisions above only.
 5. **Unchecked upstreams.** Qwen3-0.6B-Base and Qwen2.5-1.5B were not read.
 6. **Our own training data.** If synthetic training data is generated with a proprietary LLM API, check that provider's terms: many restrict using outputs to develop competing models. The Lab's ground truth from controlled fault injection avoids the question and should be the primary source.
-7. **Datasets and benchmarks** listed in [models.md](models.md#datasets-and-references-verify-license-availability-and-fit) have **not** been license-reviewed yet.
+7. **Datasets and benchmarks** listed in [models.md](models.md#datasets-and-references-verify-license-availability-and-fit) have not had a full license review. The licences that were read on 2026-12-11 are recorded in the [research plan](research-plan.md#data-for-the-host-plane), with each one marked checked or reported.
 
 ## Checklist: adding a model
 
