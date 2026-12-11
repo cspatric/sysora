@@ -26,9 +26,9 @@ pub struct ForecastRule {
     pub window: usize,
     pub min_points: usize,
     pub min_r_squared: f64,
-    #[serde(with = "humantime_serde")]
+    #[serde(with = "sysora_telemetry::duration::text")]
     pub warning_within: Duration,
-    #[serde(with = "humantime_serde")]
+    #[serde(with = "sysora_telemetry::duration::text")]
     pub critical_within: Duration,
     pub raise_after: u32,
     pub clear_after: u32,

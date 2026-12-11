@@ -61,7 +61,7 @@ pub enum Command {
 pub struct SnapshotArgs {
     #[arg(
         long,
-        value_parser = humantime::parse_duration,
+        value_parser = sysora_telemetry::duration::parse,
         default_value = "1s",
         value_name = "DURATION",
         help = "Time between the two collection rounds"

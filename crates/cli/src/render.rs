@@ -39,7 +39,7 @@ pub(crate) fn duration(value: Duration) -> String {
     } else {
         Duration::from_secs(value.as_secs())
     };
-    humantime::format_duration(whole).to_string()
+    sysora_telemetry::duration::format(whole)
 }
 
 pub(crate) fn micros(value: Duration) -> String {

@@ -9,7 +9,7 @@ use crate::{Domain, Finding, Phase, Severity, Subject};
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct IncidentConfig {
-    #[serde(with = "humantime_serde")]
+    #[serde(with = "sysora_telemetry::duration::text")]
     pub cooldown: Duration,
     pub min_severity: Severity,
     pub max_members: usize,

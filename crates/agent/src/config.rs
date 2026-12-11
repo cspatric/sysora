@@ -17,7 +17,7 @@ const LOG_LEVELS: [&str; 5] = ["error", "warn", "info", "debug", "trace"];
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct AgentSection {
-    #[serde(with = "humantime_serde")]
+    #[serde(with = "sysora_telemetry::duration::text")]
     pub interval: Duration,
 }
 
@@ -32,7 +32,7 @@ impl Default for AgentSection {
 pub struct StoreConfig {
     pub capacity_per_series: NonZeroUsize,
     pub max_series: usize,
-    #[serde(with = "humantime_serde")]
+    #[serde(with = "sysora_telemetry::duration::text")]
     pub stale_after: Duration,
 }
 

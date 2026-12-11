@@ -12,7 +12,6 @@ publish.workspace = true
 readme = "README.md"
 
 [dependencies]
-humantime-serde.workspace = true
 serde.workspace = true
 sysora-event-engine.workspace = true
 sysora-models.workspace = true

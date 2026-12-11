@@ -99,7 +99,7 @@ pub struct StatusReport {
     pub running: bool,
     pub started_at: Timestamp,
     pub updated_at: Timestamp,
-    #[serde(with = "humantime_serde")]
+    #[serde(with = "sysora_telemetry::duration::text")]
     pub interval: Duration,
     pub ticks: u64,
     pub environment: Environment,
