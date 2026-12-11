@@ -8,6 +8,17 @@ Treat the specification as vision and constraints, **not** as an instruction to 
 
 ## Milestones
 
+```mermaid
+flowchart LR
+  V01["v0.1<br/>Observer agent"] --> V02["v0.2<br/>Lab and first models"]
+  V02 --> V03["v0.3<br/>Hub and reasoning"]
+  V03 --> V04["v0.4<br/>Adaptive observability<br/>and correlation"]
+  V04 --> V05["v0.5<br/>Typed remediation"]
+  V05 --> V06["v0.6<br/>Source-code integration"]
+  V06 --> V07["v0.7<br/>Public Lab, Bench, releases"]
+  V07 --> V08["v0.8+<br/>Research"]
+```
+
 ### v0.1 — Observer agent
 - Rust agent reading procfs/sysfs/cgroups and journald.
 - CLI, normalized collection, ring buffer, agent health.
