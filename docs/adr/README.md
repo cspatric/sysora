@@ -16,6 +16,7 @@ An ADR captures one significant decision: the context, the choice, and its conse
 |---|---|---|
 | [0001](0001-record-architecture-decisions.md) | Record architecture decisions | Accepted |
 | [0002](0002-rust-as-primary-runtime-language.md) | Rust as the primary runtime language | Proposed |
+| [0003](0003-self-contained-observability-stack.md) | Self-contained observability stack (no Grafana, no mandatory OpenTelemetry) | Accepted |
 
 ## Planned
 
