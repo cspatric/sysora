@@ -1,0 +1,265 @@
+# Observers
+
+An observer is anything that watches the series of a host and reports findings. The statistical detectors and the small models are the same kind of thing: they implement one trait, run in one pipeline, and report through the same findings, incidents and sinks. The decision and its trade-offs are in [ADR 0007](adr/0007-models-and-detectors-as-observers.md).
+
+This page is for someone who wants to add a detector, ship a model, or understand what the agent does with them. For the keys that configure the built-in detectors, see [configuration.md](configuration.md).
+
+## Where observers sit in a round
+
+Each round the agent collects samples, stores them, and hands the round to the pipeline. The pipeline runs every observer in a fixed order: the threshold, forecast, anomaly and shift detectors, then the models in manifest order, then any observer added by a program that embeds the agent. The diagram of the whole round is in [architecture.md](architecture.md#the-agent-round).
+
+## The Observer trait
+
+```rust
+pub trait Observer: Send {
+    fn name(&self) -> &str;
+
+    fn observe(&mut self, update: &Update<'_>, output: &mut Output);
+}
+
+pub struct Update<'a> {
+    pub at: Timestamp,
+    pub samples: &'a [Sample],
+    pub store: &'a SeriesStore,
+}
+```
+
+- `name` identifies the observer in the status file and in logs.
+- `observe` runs once per round. The observer is `&mut self`, so it keeps its own state between rounds.
+- `Update::at` is the time of the round. `Update::samples` are the samples collected in this round, including the agent's own vitals. `Update::store` is the whole bounded history, which already contains this round's samples.
+- `Output` is where an observer writes. `output.finding(finding)` reports a finding. `output.sample(sample)` publishes a derived series, as a model does with its score. `output.fault(message)` reports that the observer could not do its work this round, without stopping it.
+
+Samples that an observer writes to `Output` enter the store after the pipeline has run, so observers see them from the next round.
+
+## Adding a detector
+
+There are three ways, from the lightest to the heaviest.
+
+### With a rule
+
+If a threshold, forecast, anomaly or shift detector answers the question, add a rule to the configuration. No code is needed. See [Writing custom rules](configuration.md#writing-custom-rules).
+
+### With an observer in an embedding program
+
+A program that embeds the agent implements `Observer` and registers it with `AgentBuilder::observer`. The observer runs after the built-in ones, and is scheduled, isolated, reported in the status file and grouped into incidents like them. `crates/agent/examples/custom_observer.rs` is a complete program, and it runs with `cargo run -p sysora-agent --example custom_observer -- 80`. The observer in it, from that file:
+
+```rust
+impl Observer for MemoryCeiling {
+    fn name(&self) -> &'static str {
+        "memory-ceiling"
+    }
+
+    fn observe(&mut self, update: &Update<'_>, output: &mut Output) {
+        let Some(sample) = update.samples.iter().find(|sample| sample.metric.name() == METRIC)
+        else {
+            return;
+        };
+        let above = sample.value > self.ceiling;
+        match (above, self.exceeded) {
+            (true, false) => output.finding(self.finding(update, sample.value, Phase::Raised)),
+            (false, true) => output.finding(self.finding(update, sample.value, Phase::Cleared)),
+            _ => {}
+        }
+        self.exceeded = above;
+    }
+}
+```
+
+and the registration:
+
+```rust
+let mut agent =
+    Agent::builder(config).sink(Console).observer(MemoryCeiling::new(ceiling)).build()?;
+```
+
+### As a built-in detector
+
+Add a module to `crates/observers` with the observer and a rule type. The rule type derives `Deserialize` with `deny_unknown_fields` and implements `Rule`, whose `validate` method refuses bad values. Add a section for it to `ObserversConfig` and push the observer in `ObserversConfig::pipeline`. A detector that watches many series should keep its state in an `Episodes`, which gives it the hysteresis described below.
+
+An observer reports a state, not an event. A good observer emits `Raised` when a condition starts, `Updated` when its severity changes, and `Cleared` when it ends, and emits nothing in between. The pipeline remembers the open findings of each observer, which is how it can clear them if the observer is disabled.
+
+## Findings and their lifecycle
+
+A finding says that something about one series needs attention.
+
+| Field | Meaning |
+| --- | --- |
+| `at` | Time of the round, in Unix milliseconds. |
+| `observer` | Which observer produced it: `threshold`, `forecast`, `anomaly`, `shift`, `model` or a custom name. |
+| `rule` | The rule id, or the model id for a model. |
+| `domain` | `memory`, `cpu`, `storage`, `network`, `kernel`, `container`, `agent` or `other`. |
+| `severity` | `info`, `warning` or `critical`. |
+| `phase` | `raised`, `updated` or `cleared`. |
+| `metric`, `labels` | The series the finding is about. |
+| `summary` | One sentence for a person. |
+| `evidence` | Numbers behind the finding, such as `value` and `threshold`, as a map from name to number. |
+
+The identity of a finding is `observer/rule/series`, for example `threshold/storage.filesystem_full/fs.used_percent{device="/dev/vda1",fstype="ext4",mount="/"}`. One rule on a labeled metric keeps one finding per series.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Quiet
+  Quiet --> Active: raised after raise_after rounds
+  Active --> Active: updated when the severity changes
+  Active --> Quiet: cleared after clear_after quiet rounds
+  Active --> Quiet: cleared when the series stops reporting
+```
+
+### Hysteresis counts rounds
+
+A condition has to hold for several rounds before a finding appears, and has to be gone for several rounds before it clears. This keeps one noisy round from raising and clearing an alert. The counts are in rounds, not seconds: with the default interval of 10 seconds, `raise_after = 3` means thirty seconds.
+
+- **Raise.** The condition must hold for `raise_after` consecutive rounds. A quiet round resets the count.
+- **Escalate.** A higher severity is reported at once, as `updated`.
+- **Lower.** A lower severity must hold for `clear_after` consecutive rounds before it is reported, as `updated`.
+- **Clear.** The condition must be absent for `clear_after` consecutive rounds. The `cleared` finding carries the severity that was last reported.
+- **Vanish.** If the series stops reporting and leaves the store, its finding is cleared at once with the summary "stopped reporting".
+
+An example with `raise_after = 3` and `clear_after = 3`:
+
+| Round | Observed | Record |
+| --- | --- | --- |
+| 1 | warning | none, 1 of 3 |
+| 2 | warning | none, 2 of 3 |
+| 3 | warning | `raised`, warning |
+| 4 | critical | `updated`, critical |
+| 5 | warning | none, 1 of 3 |
+| 6 | warning | none, 2 of 3 |
+| 7 | warning | `updated`, warning |
+| 8 | quiet | none, 1 of 3 |
+| 9 | quiet | none, 2 of 3 |
+| 10 | quiet | `cleared`, warning |
+
+A model observer uses fixed counts: raise after 2 rounds and clear after 3.
+
+## Incidents and cooldown
+
+The `IncidentTracker` groups the findings of one domain into one incident, so a node that runs out of memory produces one incident and not one alert per symptom.
+
+- An incident opens when a finding of at least `min_severity` is raised or updated in a domain that has none open. There is at most one open incident per domain.
+- Findings of that domain join the incident as members. The incident's severity is the highest severity among its active members, and `peak_severity` is the highest it ever reached.
+- It is `updated` when a member joins, changes severity or clears.
+- It is `resolved` when every member is cleared and the domain has stayed quiet for `cooldown`. A finding that comes back before that joins the same incident, so a flapping condition does not open a new incident each time.
+- Its id is the domain and the opening time, for example `storage-1760000000000`.
+
+`observers.incidents` in the configuration sets `cooldown`, `min_severity` and `max_members`.
+
+## Records
+
+The agent writes findings and incident changes as JSON lines. Each line has a `record` field, `finding` or `incident`, and a `resource` that says where it came from, so a log pipeline can route by cloud provider, node or pod. `at` is in Unix milliseconds. The values below are examples.
+
+```json
+{"record":"finding","resource":{"host.name":"node-1","service.name":"sysora-agent","service.version":"0.1.0-dev","virtualization":"virtual"},"at":1760000000000,"observer":"threshold","rule":"storage.filesystem_full","domain":"storage","severity":"critical","phase":"raised","metric":"fs.used_percent","labels":{"device":"/dev/vda1","fstype":"ext4","mount":"/"},"summary":"Filesystem is nearly full: fs.used_percent{device=\"/dev/vda1\",fstype=\"ext4\",mount=\"/\"} is 96.2 (above 95)","evidence":{"threshold":95.0,"value":96.2}}
+```
+
+An incident record carries the whole incident with its members. `change` is `opened`, `updated` or `resolved`.
+
+```json
+{"record":"incident","resource":{"host.name":"node-1","service.name":"sysora-agent","service.version":"0.1.0-dev","virtualization":"virtual"},"change":"opened","incident":{"id":"storage-1760000000000","domain":"storage","severity":"critical","peak_severity":"critical","opened_at":1760000000000,"updated_at":1760000000000,"resolved_at":null,"members":[{"finding":"threshold/storage.filesystem_full/fs.used_percent{device=\"/dev/vda1\",fstype=\"ext4\",mount=\"/\"}","rule":"storage.filesystem_full","metric":"fs.used_percent","labels":{"device":"/dev/vda1","fstype":"ext4","mount":"/"},"severity":"critical","summary":"Filesystem is nearly full: fs.used_percent{device=\"/dev/vda1\",fstype=\"ext4\",mount=\"/\"} is 96.2 (above 95)","since":1760000000000,"cleared_at":null}]}}
+```
+
+The `resource` map holds `service.name`, `service.version` and `host.name`, and the keys that environment detection found: `cloud.provider`, `cloud.instance_id`, `orchestrator`, `container.runtime`, `virtualization`, `k8s.namespace` and `k8s.pod`.
+
+## Fault isolation
+
+One faulty observer must not take the agent down, and the host must keep being observed.
+
+- The pipeline runs every observer inside a panic guard. A panic is caught, recorded as a fault with its message, counted in `agent.observer_faults_total` and logged as a warning. The round continues with the other observers.
+- Three panics in a row disable the observer for the rest of the process. Its open findings are cleared with the summary `<rule>: observer disabled after repeated faults`, `agent.observers_disabled` counts it, and the status file shows it as `disabled`. A round in which the observer returns normally resets the count.
+- A soft fault is `output.fault(message)`. It is recorded and counted like a panic but does not count towards the three, and the observer keeps running. A model that returns an error uses it.
+- A default rule on each of these counters raises an `agent` finding, so a faulty observer is visible in the same records as everything else.
+
+What is not isolated: an observer that never returns blocks the single loop. A slow observer lengthens the round, which `agent.tick_duration_seconds` shows and the default rule `agent.slow_rounds` watches, and one that never returns stops the status file from being updated, so `sysora health` starts to fail. Isolation also depends on panics unwinding, so a build with `panic = "abort"` would lose it.
+
+## The model pack
+
+A model reaches the agent only through a **model pack**: a directory with a `manifest.toml` and one `.safetensors` file per model. The agent opens the pack in `models.dir`, checks every model against its SHA-256 digest, loads those that fit in `models.memory_budget_mb`, and adds one observer per loaded model. The format, from [crates/models/README.md](../crates/models/README.md#pack-format):
+
+```toml
+schema = 1
+name = "sysora-nano"
+version = "0.1.0"
+
+[[model]]
+id = "nano-memory"
+tier = "nano"
+domain = "memory"
+file = "nano-memory.safetensors"
+sha256 = "<64 hex characters>"
+architecture = "mlp"
+activations = ["relu", "relu", "sigmoid"]
+license = "Apache-2.0"
+thresholds = { warning = 0.7, critical = 0.9 }
+
+[model.input]
+window = 12
+
+[[model.input.features]]
+series = "mem.used_percent"
+mean = 55.0
+std = 20.0
+
+[[model.input.features]]
+series = "pressure.some_avg10"
+labels = { resource = "memory" }
+mean = 1.0
+std = 3.0
+```
+
+- The weight file is a `safetensors` file with `f32` tensors `layers.{i}.weight` of shape `[outputs, inputs]` and `layers.{i}.bias` of shape `[outputs]`, one pair per entry in `activations`. This is the layout of `torch.nn.Linear`, so a trained network exports directly.
+- The network input is the features in the order listed, each contributing its `window` most recent values from oldest to newest, normalized as `(value - mean) / std` and clipped to plus or minus 10. The input length must equal `window * features`.
+- The network output is a single risk score in `[0, 1]`. `thresholds` turn it into warning and critical findings.
+- `file` must be a plain file name. A manifest naming a path, a parent directory or an absolute path is rejected.
+- Unknown keys are ignored so that newer packs still open on older agents. Unknown architectures are rejected per model, not per pack.
+
+The manifest adds a few details that the format leaves implicit:
+
+- `tier` is `nano`, `predictor`, `embedding` or `verifier`. `domain` is free text. `memory`, `cpu`, `storage` (also `disk` and `filesystem`), `network`, `kernel`, `container` (also `cgroup`) and `agent` map to the domains of findings, and anything else is `other`. `source` is an optional string.
+- A feature names a series exactly: the metric name and the complete set of labels. `series = "pressure.some_avg10"` with `labels = { resource = "memory" }` is one series, and without the labels it would match nothing.
+- Thresholds must satisfy `0 < warning <= critical <= 1`. The score is compared with `>=`.
+- `mean` and `std` must be finite, and `std` above 0.
+- Models load in manifest order, so list the most important first. Megabytes in the budget are MiB, and the budget counts the loaded network, not the buffers that one prediction allocates.
+- Only `architecture = "mlp"` exists. The activations are `relu`, `tanh`, `sigmoid` and `identity`. A network must produce exactly one output.
+
+### What gets rejected
+
+A problem in the manifest rejects the whole pack: a missing or unreadable file, a TOML error, a `schema` other than 1, an empty or duplicate model id, a `file` that is not a plain file name, a malformed digest, an invalid input specification, or thresholds out of range. Anything else rejects only the model concerned, with a reason, and the other models still load.
+
+| Reason for rejecting one model | Meaning |
+| --- | --- |
+| the weight file is missing | The file named by `file` is not in the directory. |
+| the weight file cannot be read | An I/O error other than not found. |
+| the digest does not match | The SHA-256 of the file differs from `sha256`. Checked before any weight is parsed. |
+| architecture is not supported | `architecture` is not `mlp`. |
+| the weights are invalid | The file is not valid safetensors, a tensor is missing, has another dtype than `f32` or has the wrong shape, or the file holds more layers than `activations`. |
+| the network takes N inputs but the manifest describes M | The first layer does not match `window * features`. |
+| the network produces N outputs | A score needs exactly one. |
+| it needs N bytes but only M remain in the memory budget | The model does not fit. |
+
+In every case the agent keeps running on its statistical observers. The outcome is in `sysora models list` and `sysora models verify`, in the status file, in `agent.models_loaded` and `agent.models_rejected`, and in the `agent.models_rejected` default rule, which raises a finding when a model is refused.
+
+No trained weights exist yet. The format, the loader, the verification and the observer are implemented and tested with synthetic weights, and the install ships an empty pack directory.
+
+## The `model.score` series
+
+A loaded model becomes a `ModelObserver`. Each round it gathers the `window` newest points of every feature series. If any feature has fewer than `window` points, it does nothing: it never guesses from partial data. Otherwise it normalizes them, runs the network, and publishes the result.
+
+- The score is the series `model.score`, a gauge with unit `ratio` and the label `model` set to the model id. It is clamped to `[0, 1]`. A network that fails or produces a value that is not finite produces a soft fault and no score.
+- The score is compared with the manifest's `thresholds`: at or above `critical` is critical, at or above `warning` is a warning. It then goes through hysteresis, raise after 2 rounds and clear after 3, like any other series.
+- The finding has `observer` set to `model`, `rule` set to the model id, and the subject `model.score{model="<id>"}`. Its evidence holds `score`, `warning` and `critical`. In the status file the observer is named `model:<id>`.
+- The score is a series like any other, kept in the store. A threshold, forecast, anomaly or shift rule can watch it, as in [Watching a model score](configuration.md#watching-a-model-score).
+
+## How a model is trained and exported
+
+In principle, a model reaches a pack in these steps. Only the last is built.
+
+1. **Frame the question.** One model, one domain, one score in `[0, 1]` for a question such as "is memory behavior abnormal?".
+2. **Collect labeled windows.** Run scenarios in the isolated Lab, record the series the agent produces, and label the windows. The Lab and its datasets are planned for v0.2 in the [roadmap](roadmap.md), and do not exist yet.
+3. **Choose features and normalization.** Pick the series and labels, the `window`, and compute `mean` and `std` of each feature on the training data.
+4. **Train a small network.** A multilayer perceptron with the activations the loader knows, ending in a single output with a sigmoid. Training code is future work.
+5. **Compare with the statistical detectors.** On the same scenarios, a model is shipped only if it beats the threshold, forecast and anomaly baselines. This is the research question in [vision.md](vision.md) and a condition in [ADR 0006](adr/0006-ship-small-models-with-the-install.md).
+6. **Export and verify.** Write the tensors in the layout above, build the manifest with its digests, and check the pack. This step exists in the `sysora-ml` package in [`ml/`](../ml/README.md): it serializes `f32` safetensors deterministically, holds a reference perceptron, builds and verifies packs, and has a contract test that makes the Rust loader and the Python side agree on the same bytes, within `1e-5`.
+
+The Python side is therefore a tool for packs. It has no training code, no framework dependency, no dataset and no trained weights, and it is the only place in the repository where Python is used. `python -m sysora_ml verify <pack>` and `sysora models verify` check the same digests from the two sides.
+
+Installing a pack is described in [deployment.md](deployment.md#installing-a-model-pack).
