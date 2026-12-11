@@ -108,7 +108,8 @@ Conclusion: an LLM must never process this volume continuously. It sees incident
 
 ## Initial targets (to validate, not guarantees)
 
-- Full lightweight daemon ≤ 100 MB RSS.
+- Agent without optional host-side models ≤ 100 MB RSS.
+- Host-side models: up to a further 100 MB of resident memory combined (a ceiling, not a target; see [ADR 0004](adr/0004-host-model-memory-budget.md)). Worst case is therefore about 200 MB, roughly 5% of a 4 GB host.
 - ≤ 1% of one core on average under normal load.
 - Application p95 increase < 1%.
 - Metrics every 10 s; 15-minute ring buffer within a memory budget.
