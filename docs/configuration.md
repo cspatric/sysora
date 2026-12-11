@@ -1,0 +1,666 @@
+# Configuration
+
+The agent reads one TOML file, `sysora.toml`. Every key on this page is read by the agent in v0.1, and every default and limit comes from the code. The reasons for the format are in [ADR 0009](adr/0009-toml-configuration.md).
+
+## How the file is loaded
+
+- `sysora --config <PATH>` or the `SYSORA_CONFIG` environment variable names the file. Without either, `/etc/sysora/sysora.toml` is used when it exists, and the built-in defaults otherwise. An explicit path that cannot be read or parsed is an error.
+- Every key has a default. An empty file, or no file, gives the default configuration. Write only what you change.
+- An unknown key is an error at every level. A misspelled table or key stops the agent with a message that names the key, its position and the valid choices:
+
+```text
+error: invalid configuration: TOML parse error at line 1, column 2
+  |
+1 | [agnet]
+  |  ^^^^^
+unknown field `agnet`, expected one of `agent`, `paths`, `store`, `collectors`, `observers`, `models`, `sinks`, `status`, `logging`
+```
+
+- The agent validates the whole configuration before it starts: an interval under 1 second, a `store.stale_after` under three intervals, `store.max_series = 0`, a file sink with an empty path or a zero `max_bytes`, an empty status path while the status file is enabled, a zero model budget while models are enabled, an unknown log level and any invalid observer rule are all refused.
+- Durations are strings such as `"500ms"`, `"10s"`, `"1m 30s"` or `"2h"`. A bare number is rejected.
+- A list that you set replaces the built-in list. This holds for `collectors.enabled`, for the filter lists of each collector, and for `sinks`. Rules are the exception: custom rules are added to the default rules, as described in [Writing custom rules](#writing-custom-rules).
+- The file is read once, at start. Change it and restart the agent. Reloading on SIGHUP is Conceptual.
+
+`sysora config check` validates a file and exits 1 when it is invalid. `sysora config show` prints the effective configuration, the file merged over the defaults, as TOML. Both are described in [cli.md](cli.md).
+
+| Table | What it controls |
+| --- | --- |
+| [`agent`](#agent) | the interval between rounds |
+| [`paths`](#paths) | where `/proc`, `/sys` and the host root are, for containers that observe their node |
+| [`store`](#store) | history kept per series, the series limit, and when idle series are dropped |
+| [`collectors`](#collectors) | which collectors run, and their filters |
+| [`observers`](#observers) | detector sections, default rules, custom rules and incident grouping |
+| [`models`](#models) | whether to load the installed model pack, where it is, and the memory budget |
+| [`sinks`](#sinks) | where records go |
+| [`status`](#status) | the status file that `sysora status` and `sysora health` read |
+| [`logging`](#logging) | the level and the format of the agent's own logs |
+
+The complete default configuration, as `sysora config show` prints it, is:
+
+```toml
+[agent]
+interval = "10s"
+
+[paths]
+root = "/"
+proc = "/proc"
+sys = "/sys"
+
+[store]
+capacity_per_series = 360
+max_series = 4096
+stale_after = "10m"
+
+[collectors]
+enabled = [
+    "memory",
+    "vmstat",
+    "pressure",
+    "load",
+    "uptime",
+    "cpu",
+    "filesystem",
+    "disk",
+    "network",
+    "tcp",
+    "limits",
+    "cgroup",
+    "process",
+]
+
+[collectors.filesystem]
+mounts_file = "self/mounts"
+include_fstypes = [
+    "ext2",
+    "ext3",
+    "ext4",
+    "xfs",
+    "btrfs",
+    "zfs",
+    "f2fs",
+    "vfat",
+    "exfat",
+    "ntfs",
+    "ntfs3",
+    "nfs",
+    "nfs4",
+    "cifs",
+    "fuseblk",
+    "virtiofs",
+    "overlay",
+]
+exclude_mount_prefixes = [
+    "/proc",
+    "/sys",
+    "/dev",
+    "/run/containerd",
+    "/run/docker",
+    "/var/lib/docker",
+    "/var/lib/containerd",
+    "/var/lib/kubelet/pods",
+    "/var/lib/kubelet/plugins",
+]
+max_mounts = 64
+
+[collectors.disk]
+include_partitions = false
+exclude_prefixes = [
+    "loop",
+    "ram",
+    "fd",
+    "sr",
+]
+max_devices = 32
+
+[collectors.network]
+exclude_names = ["lo"]
+exclude_prefixes = [
+    "veth",
+    "docker",
+    "br-",
+    "cni",
+    "flannel",
+    "cali",
+    "cilium",
+    "lxc",
+    "virbr",
+    "tunl",
+    "kube-",
+    "weave",
+    "vxlan",
+    "nodelocaldns",
+]
+max_interfaces = 32
+
+[collectors.cgroup]
+include_self = true
+paths = []
+max_cgroups = 16
+
+[observers.threshold]
+enabled = true
+defaults = true
+disable = []
+rules = []
+
+[observers.forecast]
+enabled = true
+defaults = true
+disable = []
+rules = []
+
+[observers.anomaly]
+enabled = true
+defaults = true
+disable = []
+rules = []
+
+[observers.shift]
+enabled = true
+defaults = true
+disable = []
+rules = []
+
+[observers.incidents]
+cooldown = "2m"
+min_severity = "warning"
+max_members = 64
+
+[models]
+enabled = true
+dir = "/usr/share/sysora/models"
+memory_budget_mb = 100
+
+[[sinks]]
+kind = "stdout"
+
+[status]
+enabled = true
+path = "/run/sysora/status.json"
+
+[logging]
+level = "info"
+format = "text"
+```
+
+## `agent`
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `interval` | duration | `"10s"` | Time between rounds. At least `"1s"`. Hysteresis counts rounds, so a longer interval slows raising and clearing in wall-clock time. `store.stale_after` must be at least three times this value, and `sysora health` calls the status file stale after three intervals. |
+
+## `paths`
+
+The collectors and the environment detection read every file through these three paths and never through a hard-coded one. On a normal host leave them alone. A container that observes its node points them at the node's mounts, as in [Observing a node from a container](#observing-a-node-from-a-container).
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `root` | path | `"/"` | Prefix for absolute host paths: the mount points that the filesystem collector measures with `statvfs`, and marker files such as `/.dockerenv` that environment detection looks for. |
+| `proc` | path | `"/proc"` | Where procfs is. Collectors read `meminfo`, `stat`, `diskstats`, `net/dev` and the other files here. Environment detection reads `cpuinfo`, the cgroup text and the hostname here. |
+| `sys` | path | `"/sys"` | Where sysfs is. Collectors read `block`, `class/net` and the cgroup v2 hierarchy under `fs/cgroup` here. Environment detection reads the DMI files under `class/dmi/id` here. |
+
+## `store`
+
+The store keeps recent points of every series in bounded ring buffers. Observers read their windows from it.
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `capacity_per_series` | integer, at least 1 | `360` | Points kept per series. At the default interval of 10 seconds, 360 points are one hour. A shift rule needs `baseline + recent` points, and a model needs `window` points per feature, so those rules stay quiet if this is smaller. |
+| `max_series` | integer, above 0 | `4096` | Series kept. A sample for a new series over the limit is rejected and counted in `agent.samples_rejected_total`. |
+| `stale_after` | duration | `"10m"` | A series with no new point for this long is dropped. A finding on a series that stops reporting is cleared with the summary "stopped reporting" when the series leaves the store. At least three times `agent.interval`. |
+
+At the defaults the points of all series take at most 360 × 4096 × 16 bytes, about 22.5 MiB, because a point is 16 bytes. That is an upper bound computed from the type, not a measurement of the agent's resident memory.
+
+## `collectors`
+
+`enabled` lists the collectors that run. Each collector isolates its own failures: one that fails is skipped for a few rounds with a growing back-off, up to 32 rounds, and the others keep running. A collector whose data source is missing on the host or cannot be read, and that has never worked, reports itself unavailable instead of failing.
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `enabled` | array of strings | all 13 collectors | The collectors to run. The order in the file does not matter. An unknown name is an error. |
+
+| Collector | Reads | Metrics |
+| --- | --- | --- |
+| `memory` | `<proc>/meminfo` | `mem.*`, `swap.*` |
+| `vmstat` | `<proc>/vmstat` | `vm.*` |
+| `pressure` | `<proc>/pressure/cpu`, `memory`, `io` | `pressure.*` |
+| `load` | `<proc>/loadavg` | `load.*` |
+| `uptime` | `<proc>/uptime` | `host.uptime_seconds` |
+| `cpu` | `<proc>/stat` | `cpu.*` |
+| `filesystem` | the mounts file under `<proc>`, then `statvfs` under `<root>` | `fs.*` |
+| `disk` | `<proc>/diskstats`, `<sys>/block` | `disk.*` |
+| `network` | `<proc>/net/dev`, `<sys>/class/net/<name>/operstate` | `net.*` per interface |
+| `tcp` | `<proc>/net/snmp` | `net.tcp_*` |
+| `limits` | `<proc>/sys/fs/file-nr`, `<proc>/sys/net/netfilter/nf_conntrack_*`, `<proc>/loadavg`, `<proc>/sys/kernel/pid_max`, `threads-max` | `kernel.*` |
+| `cgroup` | cgroup v2 files under `<sys>/fs/cgroup` | `cgroup.*` |
+| `process` | `<proc>/self/statm`, `stat`, `status`, `fd` | `agent.memory_rss_bytes`, `agent.cpu_percent`, `agent.open_files`, `agent.threads` |
+
+Rates and percentages that depend on the previous round, such as `cpu.usage_percent` and every `*_per_second` metric, appear from the second round. The full list of metrics, with their units and labels, is in [Observability](observability.md#what-the-v01-agent-collects).
+
+### `collectors.filesystem`
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `mounts_file` | string | `"self/mounts"` | The mount table to read, relative to `paths.proc`. Use `"1/mounts"` in a pod with `hostPID`, so that the node's mounts are read and not the pod's. |
+| `include_fstypes` | array of strings | `ext2`, `ext3`, `ext4`, `xfs`, `btrfs`, `zfs`, `f2fs`, `vfat`, `exfat`, `ntfs`, `ntfs3`, `nfs`, `nfs4`, `cifs`, `fuseblk`, `virtiofs`, `overlay` | Only mounts of these filesystem types are measured. |
+| `exclude_mount_prefixes` | array of strings | `/proc`, `/sys`, `/dev`, `/run/containerd`, `/run/docker`, `/var/lib/docker`, `/var/lib/containerd`, `/var/lib/kubelet/pods`, `/var/lib/kubelet/plugins` | Mount points at or below one of these paths are skipped. |
+| `max_mounts` | integer | `64` | At most this many mounts are measured. |
+
+A block device that is mounted in several places is measured once, at its first mount.
+
+### `collectors.disk`
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `include_partitions` | boolean | `false` | When `false`, only whole block devices, those listed under `<sys>/block`, are measured, not their partitions. If `<sys>/block` does not exist, partitions cannot be told apart and every device is kept. |
+| `exclude_prefixes` | array of strings | `loop`, `ram`, `fd`, `sr` | Devices whose name starts with one of these are skipped. |
+| `max_devices` | integer | `32` | At most this many devices are measured. |
+
+### `collectors.network`
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `exclude_names` | array of strings | `lo` | Interfaces with exactly one of these names are skipped. |
+| `exclude_prefixes` | array of strings | `veth`, `docker`, `br-`, `cni`, `flannel`, `cali`, `cilium`, `lxc`, `virbr`, `tunl`, `kube-`, `weave`, `vxlan`, `nodelocaldns` | Interfaces whose name starts with one of these are skipped. The defaults hide the virtual interfaces of containers and overlay networks. |
+| `max_interfaces` | integer | `32` | At most this many interfaces are measured. |
+
+### `collectors.cgroup`
+
+The collector needs cgroup v2. If `<sys>/fs/cgroup/cgroup.controllers` does not exist, it reports itself unavailable and the other collectors continue.
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `include_self` | boolean | `true` | Measure the cgroup that the agent runs in. Its series carry `cgroup="self"`. |
+| `paths` | array of strings | `[]` | More cgroups to measure, as paths below the cgroup v2 root, for example `"system.slice/docker.service"`. Each series carries the path as written in the `cgroup` label. A path with `..` in it is ignored, and so is one that does not exist. |
+| `max_cgroups` | integer | `16` | At most this many cgroups are measured. |
+
+## `observers`
+
+Four detector sections and one incident section. The detectors are described in [observers.md](observers.md).
+
+Each of `observers.threshold`, `observers.forecast`, `observers.anomaly` and `observers.shift` takes the same four keys.
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `enabled` | boolean | `true` | Run this detector. A disabled section is not validated. |
+| `defaults` | boolean | `true` | Use the built-in rules of this detector. The shift detector has none. |
+| `disable` | array of strings | `[]` | Ids of built-in rules to drop. An id that matches no rule is ignored. |
+| `rules` | array of tables | `[]` | Custom rules. See [Writing custom rules](#writing-custom-rules). |
+
+A detector with no rules left is not started, so it does not appear in the status file. With the defaults, three detectors run: `threshold`, `forecast` and `anomaly`.
+
+### `observers.incidents`
+
+Findings of the same domain are grouped into one incident. See [Incidents](observers.md#incidents-and-cooldown).
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `cooldown` | duration | `"2m"` | An incident is resolved when all its findings are cleared and no new finding of its domain has been raised for this long. |
+| `min_severity` | string | `"warning"` | The lowest severity that joins an incident: `"info"`, `"warning"` or `"critical"`. Findings below it are still written as records. |
+| `max_members` | integer | `64` | Findings held by one incident. When it is full, cleared findings are dropped to make room. If every member is still active, a new finding is not added, but it is still written as a record. |
+
+## `models`
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `enabled` | boolean | `true` | Load the model pack at start. `false` skips loading, and the status reports `disabled`. |
+| `dir` | path | `"/usr/share/sysora/models"` | The directory with `manifest.toml` and the `.safetensors` weight files. A missing directory is not an error: the agent runs on its statistical observers and `sysora doctor` warns. A pack that is present but invalid is reported in the status file, and the agent keeps running. |
+| `memory_budget_mb` | integer, above 0 | `100` | Memory that the loaded models may use together, in MiB (1 MiB is 1,048,576 bytes). Models load in manifest order until the budget is used up, and one that does not fit is rejected whole. Must be above 0 while models are enabled. |
+
+No trained model exists yet, and the install ships an empty pack directory. The format and the loader are described in [observers.md](observers.md#the-model-pack).
+
+[ADR 0004](adr/0004-host-model-memory-budget.md) calls this key `models.host_budget_mb`. The implemented name is `memory_budget_mb`.
+
+## `sinks`
+
+`sinks` is an array of tables, one per destination. Every record goes to every sink. A sink that fails drops that round's records and is retried on the next round, and `agent.sink_errors_total` counts the loss.
+
+The default is one `stdout` sink. A `[[sinks]]` entry in your file replaces that default, so list `stdout` again if you still want it. `sinks = []`, written before any table header, discards records. `sysora doctor` warns about that.
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `kind` | string | required | `"stdout"` or `"file"`. |
+
+For `kind = "file"`:
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `path` | path | required | The JSON lines file. The directory is created if it is missing. |
+| `max_bytes` | integer, above 0 | `67108864` (64 MiB) | When a write would take the file past this size, the file is rotated first. |
+| `keep` | integer | `3` | Rotated files kept, named `<path>.1` (newest) to `<path>.<keep>`. The oldest is deleted. With `0`, the file is deleted at rotation and no history is kept. |
+
+`kind = "stdout"` has no other keys.
+
+## `status`
+
+The agent rewrites the status file after every round, and once more when it stops with `running` set to false. The write is atomic: a temporary file, then a rename. `sysora status` prints it, and `sysora health` reads it.
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `enabled` | boolean | `true` | Write the status file. With `false`, `sysora status` has nothing to read and `sysora health` always fails. |
+| `path` | path | `"/run/sysora/status.json"` | Where to write it. The directory is created if the agent may. In a container with a read-only root filesystem, mount a writable volume there. |
+
+## `logging`
+
+The agent's own logs go to stderr and never to stdout, where the records are.
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `level` | string | `"info"` | One of `"error"`, `"warn"`, `"info"`, `"debug"`, `"trace"`. Anything else is refused. |
+| `format` | string | `"text"` | `"text"` or `"json"`. |
+
+## Writing custom rules
+
+A rule watches one metric. If it names no labels, it applies to every series of that metric and keeps separate state for each, so a rule on `fs.used_percent` produces one finding per mount. The metrics that exist are listed in [Observability](observability.md#what-the-v01-agent-collects). A model that is loaded adds `model.score`.
+
+These keys are the same for every kind of rule.
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `id` | string | required for threshold rules, otherwise empty (and refused) | Names the rule. Unique within its detector. A custom rule with the id of a default rule replaces it. |
+| `description` | string | required for threshold rules, otherwise empty | The start of the finding's summary. Always set it. |
+| `metric` | string | required for threshold rules, otherwise empty (and refused) | The exact metric name. |
+| `labels` | table of strings | `{}` | Only series that carry all of these labels, with these values, are watched. |
+| `domain` | string | required for threshold rules, otherwise `"other"` | `"memory"`, `"cpu"`, `"storage"`, `"network"`, `"kernel"`, `"container"`, `"agent"` or `"other"`. Incidents group findings by domain. |
+| `raise_after` | integer, at least 1 | `3` | Consecutive rounds the condition must hold before the finding is raised. |
+| `clear_after` | integer, at least 1 | `3` | Consecutive quiet rounds before the finding is cleared, and before a lower severity replaces a higher one. |
+
+Hysteresis counts rounds, not seconds. At the default interval, `raise_after = 3` means thirty seconds. A rise in severity is reported at once.
+
+A rule that is invalid stops the agent from starting, and the message names the rule:
+
+```text
+error: threshold rule "custom.broken" is invalid: neither a warning nor a critical threshold is set
+```
+
+### Threshold rules
+
+A threshold rule compares the latest value with a limit.
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `comparison` | string | required | `"above"` breaches when the value is greater than the limit. `"below"` breaches when it is smaller. |
+| `warning` | number | none | The warning limit. |
+| `critical` | number | none | The critical limit. |
+| `signal` | string | `"latest"` | `"latest"` compares the newest value. `"delta"` compares the change since the previous round, which suits counters such as `vm.oom_kills_total`. |
+
+Set `warning`, `critical` or both. With both, they must be ordered for the comparison: for `"above"`, `warning` is not above `critical`, and for `"below"`, `warning` is not below `critical`.
+
+```toml
+[[observers.threshold.rules]]
+id = "custom.data_volume_full"
+description = "The data volume is nearly full"
+metric = "fs.used_percent"
+labels = { mount = "/var/lib/data" }
+domain = "storage"
+comparison = "above"
+warning = 80.0
+critical = 92.0
+raise_after = 2
+clear_after = 5
+```
+
+Use `"below"` to watch for a value that drops. `net.link_up` is 1 when an interface is up.
+
+```toml
+[[observers.threshold.rules]]
+id = "custom.uplink_down"
+description = "The uplink interface is down"
+metric = "net.link_up"
+labels = { interface = "eth0" }
+domain = "network"
+comparison = "below"
+critical = 1.0
+raise_after = 2
+clear_after = 2
+```
+
+### Forecast rules
+
+A forecast rule fits a straight line through the newest `window` points and estimates when the series reaches `limit`. It raises a finding when that time is within the horizon.
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `limit` | number | `0.0` | The value the series is heading for. Always set it. |
+| `window` | integer | `120` | Points used for the fit. At least `min_points`. |
+| `min_points` | integer, at least 3 | `30` | Fewer points than this and the rule stays quiet. |
+| `min_r_squared` | number, 0 to 1 | `0.8` | How well the line must fit. A noisy series with a weak trend stays quiet. |
+| `warning_within` | duration | `"24h"` | Warning when the limit is expected within this time. |
+| `critical_within` | duration, above 0 | `"1h"` | Critical when the limit is expected within this time. Not above `warning_within`. |
+
+```toml
+[[observers.forecast.rules]]
+id = "custom.data_volume_forecast"
+description = "The data volume is filling up"
+metric = "fs.avail_bytes"
+labels = { mount = "/var/lib/data" }
+domain = "storage"
+limit = 0.0
+window = 180
+min_points = 60
+min_r_squared = 0.9
+warning_within = "12h"
+critical_within = "2h"
+```
+
+### Anomaly rules
+
+An anomaly rule compares the newest value with the median of the previous `window` points, measured in robust deviations (the median absolute deviation, scaled). A few outliers in the history do not hide the next one.
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `window` | integer | `60` | Points of history behind the baseline. At least `min_points`. |
+| `min_points` | integer, at least 3 | `30` | Less history than this and the rule stays quiet. |
+| `warning_z` | number, above 0 | `6.0` | Deviations for a warning. |
+| `critical_z` | number, above 0 | `12.0` | Deviations for a critical finding. Not below `warning_z`. |
+| `direction` | string | `"up"` | `"up"`, `"down"` or `"both"`: which side of the baseline counts. |
+| `min_scale` | number, above 0 | `1.0` | The smallest deviation worth measuring, in the metric's own unit. A flat series would otherwise turn noise into an alarm. |
+
+```toml
+[[observers.anomaly.rules]]
+id = "custom.context_switch_spike"
+description = "Context switches jumped far above normal"
+metric = "cpu.context_switches_per_second"
+domain = "cpu"
+window = 90
+min_points = 45
+warning_z = 8.0
+critical_z = 16.0
+direction = "up"
+min_scale = 1000.0
+```
+
+### Shift rules
+
+A shift rule finds a level that has moved and stayed moved, using a CUSUM. It takes the median of the `baseline` older points, then sums how far each of the `recent` newest points is from it, less `drift`, never going below zero. It needs `baseline + recent` points of history, so that sum cannot exceed `store.capacity_per_series`. There are no default shift rules.
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `baseline` | integer, at least 10 | `60` | Older points that define the normal level. |
+| `recent` | integer, at least 2 | `12` | Newest points that are tested against it. |
+| `drift` | number, at least 0 | `0.5` | Deviation tolerated at every step before it counts. |
+| `warning_h` | number, above 0 | `8.0` | Sum for a warning. |
+| `critical_h` | number, above 0 | `16.0` | Sum for a critical finding. Not below `warning_h`. |
+| `direction` | string | `"up"` | `"up"`, `"down"` or `"both"`. |
+| `min_scale` | number, above 0 | `1.0` | As for anomaly rules. |
+
+```toml
+[[observers.shift.rules]]
+id = "custom.load_shift"
+description = "The load per core moved to a new level"
+metric = "load.per_core_1m"
+domain = "cpu"
+baseline = 120
+recent = 18
+drift = 0.5
+warning_h = 8.0
+critical_h = 16.0
+direction = "up"
+min_scale = 0.25
+```
+
+The values in these examples show the shape of each rule. They are not tuned recommendations: tune limits against your own hosts.
+
+The anomaly and shift detectors, and threshold rules with `signal = "delta"`, evaluate a series only in a round where it received a point.
+
+### Watching a model score
+
+A loaded model publishes its score as the series `model.score`, labeled with the model's id, once every feature of the model has a full window of points. The model's own thresholds already raise findings from the score. A rule on `model.score` is an extra view of it, for example one that reacts only to a score that stays high:
+
+```toml
+[[observers.threshold.rules]]
+id = "custom.nano_memory_score_high"
+description = "The memory model score stayed high"
+metric = "model.score"
+labels = { model = "nano-memory" }
+domain = "memory"
+comparison = "above"
+warning = 0.8
+raise_after = 6
+clear_after = 6
+```
+
+The rule stays quiet when no model with that id is loaded. The `model.score` series is described in [observers.md](observers.md#the-modelscore-series).
+
+### Disabling default rules
+
+Drop individual default rules by id with `disable`. The ids are in [Default rules](#default-rules).
+
+```toml
+[observers.threshold]
+disable = ["cpu.iowait", "cpu.steal"]
+```
+
+Switch off a whole detector, or keep a detector but only with your own rules:
+
+```toml
+[observers.anomaly]
+enabled = false
+
+[observers.forecast]
+defaults = false
+```
+
+### Replacing a default rule
+
+A custom rule with the id of a default replaces the default whole. Keys you leave out take the rule defaults of the tables above, not the values of the rule you replace, so repeat its `labels` and its `raise_after` and `clear_after` when they matter.
+
+```toml
+[[observers.threshold.rules]]
+id = "memory.high_usage"
+description = "Memory usage is high"
+metric = "mem.used_percent"
+domain = "memory"
+comparison = "above"
+warning = 80.0
+critical = 95.0
+```
+
+Two custom rules of the same detector with the same id are an error.
+
+## Default rules
+
+The agent starts with 47 rules: 39 threshold rules, 4 forecast rules and 4 anomaly rules. The tables are taken from `crates/observers/src/defaults.rs`. Limits are in the unit of the metric. `Notes` shows labels, `increase per round` for rules that watch the change since the last round, and the hysteresis when it is not the default of 3 and 3.
+
+`crates/agent/tests/catalog.rs` fails when a default rule watches a metric that no collector and no agent vital produces, so these names stay valid.
+
+### Default threshold rules
+
+| Rule id | Metric | Domain | Warning | Critical | Notes |
+| --- | --- | --- | --- | --- | --- |
+| `memory.high_usage` | `mem.used_percent` | memory | 90 | 97 |  |
+| `memory.swap_usage` | `swap.used_percent` | memory | 50 | 80 |  |
+| `memory.oom_kill` | `vm.oom_kills_total` | memory | none | 0 | increase per round; raise 1, clear 6 |
+| `memory.reclaim_stalls` | `vm.reclaim_stalls_per_second` | memory | 5 | 50 |  |
+| `memory.pressure` | `pressure.some_avg10` | memory | 10 | 40 | labels `resource=memory` |
+| `memory.pressure_full` | `pressure.full_avg10` | memory | 5 | 20 | labels `resource=memory` |
+| `cpu.pressure` | `pressure.some_avg10` | cpu | 50 | 80 | labels `resource=cpu`; raise 6, clear 3 |
+| `cpu.load` | `load.per_core_1m` | cpu | 2 | 4 | raise 6, clear 3 |
+| `cpu.steal` | `cpu.steal_percent` | cpu | 10 | 25 | raise 6, clear 3 |
+| `cpu.iowait` | `cpu.iowait_percent` | cpu | 30 | 60 | raise 6, clear 3 |
+| `storage.filesystem_full` | `fs.used_percent` | storage | 85 | 95 |  |
+| `storage.inodes_full` | `fs.inodes_used_percent` | storage | 85 | 95 |  |
+| `storage.read_only` | `fs.read_only` | storage | 0 | none |  |
+| `storage.disk_busy` | `disk.busy_percent` | storage | 90 | 99 | raise 6, clear 3 |
+| `storage.read_latency` | `disk.read_latency_seconds` | storage | 0.1 | 0.5 |  |
+| `storage.write_latency` | `disk.write_latency_seconds` | storage | 0.1 | 0.5 |  |
+| `storage.pressure` | `pressure.some_avg10` | storage | 20 | 60 | labels `resource=io` |
+| `network.tcp_retransmits` | `net.tcp_retransmit_percent` | network | 2 | 10 |  |
+| `network.receive_errors` | `net.rx_errors_per_second` | network | 1 | 100 |  |
+| `network.transmit_errors` | `net.tx_errors_per_second` | network | 1 | 100 |  |
+| `network.receive_drops` | `net.rx_dropped_per_second` | network | 10 | 1000 |  |
+| `network.transmit_drops` | `net.tx_dropped_per_second` | network | 10 | 1000 |  |
+| `kernel.file_handles` | `kernel.file_handles_percent` | kernel | 80 | 95 |  |
+| `kernel.conntrack` | `kernel.conntrack_percent` | kernel | 80 | 95 |  |
+| `kernel.tasks` | `kernel.tasks_percent` | kernel | 80 | 95 |  |
+| `container.memory_near_limit` | `cgroup.memory_used_percent` | container | 85 | 95 |  |
+| `container.oom_kill` | `cgroup.memory_oom_kills_total` | container | none | 0 | increase per round; raise 1, clear 6 |
+| `container.cpu_throttled` | `cgroup.cpu_throttled_percent` | container | 25 | 60 | raise 6, clear 3 |
+| `container.pids_near_limit` | `cgroup.pids_used_percent` | container | 80 | 95 |  |
+| `container.memory_pressure` | `cgroup.pressure_some_avg10` | container | 10 | 40 | labels `resource=memory` |
+| `agent.memory` | `agent.memory_rss_bytes` | agent | 150 MiB | 250 MiB |  |
+| `agent.cpu` | `agent.cpu_percent` | agent | 5 | 25 | raise 6, clear 3 |
+| `agent.slow_rounds` | `agent.tick_duration_seconds` | agent | 2 | 5 |  |
+| `agent.collector_errors` | `agent.collector_errors` | agent | 0 | none |  |
+| `agent.dropped_samples` | `agent.samples_rejected_total` | agent | 0 | none | increase per round; raise 2, clear 6 |
+| `agent.sink_errors` | `agent.sink_errors_total` | agent | 0 | none | increase per round; raise 1, clear 3 |
+| `agent.observer_faults` | `agent.observer_faults_total` | agent | 0 | none | increase per round; raise 1, clear 6 |
+| `agent.observers_disabled` | `agent.observers_disabled` | agent | 0 | none | raise 1, clear 1 |
+| `agent.models_rejected` | `agent.models_rejected` | agent | 0 | none | raise 1, clear 1 |
+
+### Default forecast rules
+
+| Rule id | Metric | Domain | Limit | Warning within | Critical within |
+| --- | --- | --- | --- | --- | --- |
+| `storage.filesystem_forecast` | `fs.avail_bytes` | storage | 0 | 24h | 4h |
+| `storage.inodes_forecast` | `fs.inodes_used_percent` | storage | 100 | 24h | 4h |
+| `memory.exhaustion_forecast` | `mem.available_bytes` | memory | 0 | 1h | 15m |
+| `container.memory_forecast` | `cgroup.memory_used_percent` | container | 100 | 1h | 15m |
+
+The other forecast keys keep their defaults: a `window` of 120 points, `min_points` of 30 and `min_r_squared` of 0.8.
+
+### Default anomaly rules
+
+| Rule id | Metric | Domain | `min_scale` |
+| --- | --- | --- | --- |
+| `storage.read_latency_anomaly` | `disk.read_latency_seconds` | storage | 0.005 |
+| `storage.write_latency_anomaly` | `disk.write_latency_seconds` | storage | 0.005 |
+| `network.retransmit_anomaly` | `net.tcp_retransmit_percent` | network | 0.5 |
+| `cpu.load_anomaly` | `load.per_core_1m` | cpu | 0.25 |
+
+The other anomaly keys keep their defaults: a `window` of 60 points, `min_points` of 30, `warning_z` of 6 and `critical_z` of 12, looking `"up"`.
+
+## Observing a node from a container
+
+A container sees its own namespaces. To observe the node it runs on, give it the node's `/proc` view, `/sys` and root filesystem, and point `paths` at them.
+
+```toml
+[paths]
+root = "/host"
+proc = "/proc"
+sys = "/host/sys"
+
+[collectors.filesystem]
+mounts_file = "1/mounts"
+```
+
+What each line stands for:
+
+- `proc = "/proc"` stays as it is. With `hostPID: true` (`--pid=host` in Docker), the container's `/proc` lists the node's processes, and its system-wide files such as `meminfo`, `stat` and `loadavg` describe the node. With `hostNetwork: true` (`--network=host`), `/proc/net` is the node's.
+- `sys = "/host/sys"` is the node's `/sys`, mounted read-only. It gives the block devices, the interface state, the node's cgroup hierarchy and the DMI files that environment detection reads.
+- `root = "/host"` is the node's `/`, mounted read-only. The filesystem collector calls `statvfs` on each mount point of the node below this prefix.
+- `mounts_file = "1/mounts"` lists the mounts of process 1. The default `self/mounts` lists the container's own mounts. With `hostPID`, process 1 is the node's init.
+
+The two mounts are read-only, and the agent never writes to them. They still let anything that runs in the container read the node's files, which is a deliberate exposure. [deployment.md](deployment.md#security-trade-offs-of-host-mounts) lists it, and the example DaemonSet in `deploy/kubernetes/daemonset.yaml` applies this recipe with the configuration in `deploy/kubernetes/sysora.toml`.
+
+Without these settings and mounts the agent still runs, but it describes the container and not the node. [What a container cannot see](deployment.md#what-a-container-cannot-see) lists the differences.
+
+## Checking a configuration
+
+```console
+$ sysora config check --config sysora.toml
+configuration is valid (sysora.toml)
+$ sysora config show --config sysora.toml
+```
+
+`sysora doctor` runs the same validation, and also reports the collectors, the model pack and the status path of the host it runs on.
