@@ -22,8 +22,8 @@ sysora-models = { path = "crates/models" }
 sysora-observers = { path = "crates/observers" }
 sysora-telemetry = { path = "crates/telemetry" }
 
-anyhow = "1.0"
-clap = { version = "4.6", features = ["derive"] }
+clap = { version = "4.6", features = ["derive", "env"] }
+humantime = "2"
 humantime-serde = "1.1"
 rustix = { version = "1.1", default-features = false, features = ["fs", "param", "std"] }
 safetensors = "0.8"
