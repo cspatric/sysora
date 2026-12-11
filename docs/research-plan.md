@@ -12,6 +12,17 @@
 6. **Reproducible.** Seeds, versions, container images and data hashes are recorded. Raw traces are published after a privacy review.
 7. **Isolated lab only.** Faults are injected in virtual machines and containers made for it, never in production.
 
+## Research objectives and where they are tested
+
+| Objective | Tested by | What counts as an answer |
+|---|---|---|
+| Zero-shot generalization to unseen workloads | [E6](#e6-behavioral-encoder-and-zero-shot-anomaly-detection) with its leave-one-environment-out protocol, and [E8](#e8-entity-graph-accuracy-and-relationship-inference) for relationships | Results on the sealed Test split and on the held-out environment, against B0 to B4 |
+| Self-supervised behavioral representation | E6 | An encoder trained without labels, compared with the statistical baselines at equal false alarms per host-day |
+| Temporal graph learning | E8 for the graph that is built without learning, and the research items of v0.8 and later | A learned relationship model is considered only if it beats the non-learned graph in E8 |
+| Active perception and information-gain-driven investigation | [E9](#e9-active-perception-and-investigation) | Diagnostic accuracy against cost, compared with running every tool, a fixed order, random choice, cheapest first and a language model that chooses |
+| TinyML inference | E6, and the runtime choice of milestone M7 | The accuracy cost, size, latency and resident memory of an INT8 and of a distilled variant, next to the FP32 model and inside the budgets |
+| Resource-aware agents | [E1](#e1-overhead-and-budget-enforcement), [E3](#e3-adaptive-scheduling), E9 and [E10](#e10-escalation-and-the-reasoner) | Overhead inside the envelope, and the share of incidents that the local agents resolve without the Reasoner |
+
 ## The benchmark
 
 ### Environments
@@ -151,7 +162,7 @@ Each block gives the question, the setup, the metric, the acceptance criterion, 
 ### E6. Behavioral encoder and zero-shot anomaly detection
 
 - **Question.** Does a compact encoder trained without labels separate normal from abnormal behavior on workloads it never saw?
-- **Setup.** Train on the Train split, select on Validation, report on the sealed Test split. Compare with B0 to B4. A second protocol leaves one environment out.
+- **Setup.** Train on the Train split, select on Validation, report on the sealed Test split. Compare with B0 to B4. A second protocol leaves one environment out. Each trained encoder is also evaluated after INT8 post-training quantization and as a smaller distilled student, so that the accuracy cost is reported next to the gain in size, latency and resident memory.
 - **Metrics.** The detection group, in particular false alarms per host-day at fixed recall, plus model size and inference latency on R2.
 - **Acceptance.** On the Test split, at equal false alarms per host-day, recall is at least 0.10 above the best of B0 to B3, or at equal recall false alarms are at least 50% lower, with intervals that exclude zero. The model is at most 20 MB, takes at most 5 ms per inference on R2 and costs at most 0.2% of one core in service.
 - **On failure.** The encoder track is closed for this release, and the statistical detectors remain. The negative result is published.
