@@ -16,6 +16,7 @@ humantime-serde.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 signal-hook.workspace = true
+sysora-cloud.workspace = true
 sysora-collectors.workspace = true
 sysora-event-engine.workspace = true
 sysora-host.workspace = true
