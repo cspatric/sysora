@@ -15,6 +15,18 @@ Sysora must observe hosts **without depending on OpenTelemetry** and without req
 | HTTP health checks, native metrics | Availability, latency, service-specific signals |
 | OTLP/OpenTelemetry, optional SDKs | Traces, exceptions, spans and business context |
 
+All of these sources are read by Sysora's own collectors. **No exporter, collector sidecar, Prometheus or Grafana is needed**; see [Self-contained by design](architecture.md#self-contained-by-design).
+
+```mermaid
+flowchart LR
+  INIT["Agent init"] --> CAP{"eBPF supported<br/>and permitted?"}
+  CAP -- yes --> EB["Enable selected eBPF probes"]
+  CAP -- no --> FB["Fallback: procfs, cgroups v2, PSI, journald"]
+  EB --> CORE["Common pipeline"]
+  FB --> CORE
+  OTLP["OTLP / SDK input<br/>(optional)"] -. enrich .-> CORE
+```
+
 ## Limits of what can be seen
 
 - There is **no total visibility** into business rules without instrumentation or integration.
@@ -27,10 +39,16 @@ Sysora must observe hosts **without depending on OpenTelemetry** and without req
 
 Rust pipeline:
 
-```text
-async collection -> normalization -> redaction -> window aggregation
-  -> log fingerprints and deduplication -> features
-  -> anomaly detection -> local correlation -> evidence package
+```mermaid
+flowchart LR
+  A["Async collection"] --> B["Normalization"]
+  B --> C["Redaction"]
+  C --> D["Window aggregation"]
+  D --> E["Log fingerprints<br/>and dedup"]
+  E --> F["Features"]
+  F --> G["Anomaly detection"]
+  G --> H["Local correlation"]
+  H --> I["Evidence package"]
 ```
 
 - **Techniques:** approximate histograms/quantiles, rates, derivatives, EWMA, MAD, change-point detection and compact models.
@@ -48,6 +66,21 @@ Collection intensity follows the host's state:
 | `INVESTIGATE` | Specific traces/diagnostics under a budget |
 | `CRITICAL` | Engage the Hub and LLM |
 | `RECOVERY` | Verify, then reduce collection with hysteresis |
+
+The states and their meaning come from the specification. The transitions below are **illustrative** and must be defined and tested during v0.4.
+
+```mermaid
+stateDiagram-v2
+  [*] --> NORMAL
+  NORMAL --> SUSPECT: weak anomaly signal
+  SUSPECT --> NORMAL: signal clears
+  SUSPECT --> INVESTIGATE: anomaly confirmed
+  INVESTIGATE --> CRITICAL: incident declared
+  INVESTIGATE --> RECOVERY: signal gone
+  CRITICAL --> RECOVERY: action verified or incident closed
+  RECOVERY --> NORMAL: stable for the hysteresis period
+  RECOVERY --> SUSPECT: signal returns
+```
 
 Rules that always apply:
 
