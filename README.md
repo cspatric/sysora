@@ -2,11 +2,61 @@
 
 **Autonomous infrastructure intelligence for Linux servers.**
 
-> **Status: proposal.** Sysora is a technical proposal, not an existing implementation. There is no released code, CLI, model or package yet. Every performance figure in this repository is an experimental *target*, not a result. See [docs/roadmap.md](docs/roadmap.md) for what is planned and in what order.
+> **Status: a proposal with one part built.** The per-host observer agent, version `0.1.0-dev`, exists and runs. Nothing else does: there is no Hub, no LLM, no remediation, no trained model and no release. Every performance figure in this repository is an experimental *target*, not a result. See [What works today](#what-works-today) and [docs/roadmap.md](docs/roadmap.md) for what is built, what is planned and in what order.
 
 Sysora is a planned open-source, local-first, cloud-independent platform that turns Linux servers into a network of distributed intelligence. It aims to continuously observe hosts, predict failures, diagnose root causes, propose and (when explicitly authorized) execute remediations, verify the outcome, and communicate incidents — while connecting infrastructure signals to source code without ever changing production arbitrarily.
 
 It is also meant to be a showcase of applied engineering: systems programming, applied ML, model training, big-data pipelines, local inference, security and reproducible research. It is explicitly **not** an LLM wrapper.
+
+## What works today
+
+The v0.1 observer agent is one Rust binary, `sysora`. It only reads the host.
+
+- **Collects.** 13 collectors read procfs, sysfs and cgroup v2, every 10 seconds by default: memory, vmstat, pressure, load, uptime, CPU, filesystems, disks, network interfaces, TCP, kernel limits, cgroups and the agent's own process. They produce 80 metrics, listed in [docs/observability.md](docs/observability.md#what-the-v01-agent-collects).
+- **Detects.** Threshold, forecast, anomaly and shift detectors, with 47 default rules, hysteresis and incidents grouped by domain. The rules are in [docs/configuration.md](docs/configuration.md#default-rules) and can be changed in the configuration file.
+- **Runs small models as observers.** A model pack format, a loader that checks a SHA-256 digest and a memory budget, a pure Rust inference and the model observer exist and are tested with synthetic weights. **No trained model exists yet.** A missing or tampered model is rejected and the agent keeps running ([docs/observers.md](docs/observers.md)).
+- **Reports.** Findings and incidents are JSON lines on stdout and, optionally, in a rotating file. Logs go to stderr. A status file and `sysora health` serve as a container probe.
+- **Knows where it runs.** It detects the cloud provider, the orchestrator, the container runtime and virtualization offline, with no call to a metadata service. A container can observe its node through host mounts.
+- **Is configured by one strict TOML file.** Unknown keys are errors, and every key has a default ([docs/configuration.md](docs/configuration.md)).
+- **Has packaging files.** A `Dockerfile`, a hardened systemd unit and a Kubernetes DaemonSet are in the repository, with CI and release workflows. No release or image has been published, and the manifests have not been run on a cluster ([docs/deployment.md](docs/deployment.md)).
+
+The agent has not been benchmarked. Its memory and CPU targets in [docs/observability.md](docs/observability.md#initial-targets-to-validate-not-guarantees) are unmeasured.
+
+## What does not exist yet
+
+All of this is Conceptual: the Hub, the gRPC and mTLS transport, the Reasoner and any LLM, remediation, the policy engine and the executor, eBPF and journald collection, configuration reload on SIGHUP, the npm package, trained model weights, signed releases, the Console and SDK, and the Lab. [docs/roadmap.md](docs/roadmap.md) has the v0.1 checklist and the milestones after it.
+
+## Quick start
+
+Needs Linux and a Rust toolchain of version 1.88 or newer.
+
+```console
+$ git clone https://github.com/cspatric/sysora
+$ cd sysora
+$ cargo build --release -p sysora-cli
+$ target/release/sysora snapshot --match mem
+$ target/release/sysora doctor
+$ target/release/sysora run
+```
+
+- `sysora snapshot` collects twice, one second apart, and prints what the collectors see. `--match` keeps the metrics whose name starts with a prefix.
+- `sysora doctor` checks the configuration, detects the environment, runs every collector once, and looks at the model pack, the status file and the sinks. It makes no network call.
+- `sysora run` starts the agent and runs until you press Ctrl-C. Records go to stdout and logs to stderr. A healthy host prints no records.
+
+By default the agent writes its status file to `/run/sysora/status.json`. A normal user cannot write there, so `run` warns that health probes will fail, and carries on. To try `sysora status` and `sysora health` as that user, name a file you can write in a configuration file:
+
+```toml
+[status]
+path = "/tmp/sysora-status.json"
+```
+
+Then run `sysora run --config sysora.toml` in one terminal, and `sysora status --config sysora.toml` in another. [docs/cli.md](docs/cli.md) is the command reference.
+
+**Docker.** `make docker` builds `ghcr.io/cspatric/sysora:dev`. [docs/deployment.md](docs/deployment.md#containers-with-docker) shows how to run it read only, and how to observe the host from a container.
+
+**Kubernetes.** `deploy/kubernetes/` holds a DaemonSet that observes each node, with a kustomization. Set an image tag, then `kubectl apply -k deploy/kubernetes`. Read [the security trade-offs of host mounts](docs/deployment.md#security-trade-offs-of-host-mounts) first.
+
+**systemd.** `deploy/systemd/sysora.service` runs `sysora run` with hardening. [docs/deployment.md](docs/deployment.md#bare-metal-or-vm-with-systemd) lists the install steps.
 
 ## Core principles
 
@@ -14,10 +64,11 @@ It is also meant to be a showcase of applied engineering: systems programming, a
 - **Self-contained.** No Grafana, Prometheus, OpenTelemetry Collector, Loki, Kafka or cloud service is required. Sysora collects, stores, detects and shows incidents on its own ([ADR 0003](docs/adr/0003-self-contained-observability-stack.md)).
 - **OpenTelemetry is optional.** Installing Sysora must produce value without instrumenting applications.
 - **No mandatory LLM per host.** A single shared central model (for example a quantized ~4B model), a self-hosted endpoint, or an optional external API. Sysora also works with no LLM at all.
-- **Small models included.** The install ships every small model and works offline from the first start. The only model-related setup is connecting the optional large model ([ADR 0006](docs/adr/0006-ship-small-models-with-the-install.md)).
-- **Lightweight local agent**, including Ubuntu hosts with 4 GB RAM. Applications never depend on the agent to function.
-- **No external data upload by default.**
-- **Progressive autonomy.** Typed actions, least privilege, auditing, and human approval for high-risk actions. Default level is observe-only.
+- **Small models included.** The install ships every small model and works offline from the first start. The only model-related setup is connecting the optional large model ([ADR 0006](docs/adr/0006-ship-small-models-with-the-install.md)). No trained model exists yet, so the install carries an empty model directory.
+- **Lightweight local agent**, including Ubuntu hosts with 4 GB RAM. Applications never depend on the agent to function. The footprint is a target that has not been measured.
+- **Models are observers.** A model implements the same `Observer` trait as the statistical detectors and runs in the same pipeline, so a failing model cannot take the agent down ([ADR 0007](docs/adr/0007-models-and-detectors-as-observers.md)).
+- **No external data upload by default.** The v0.1 agent makes no network call.
+- **Progressive autonomy.** Typed actions, least privilege, auditing, and human approval for high-risk actions. Default level is observe-only, and v0.1 has no action to approve.
 
 ## Architecture at a glance
 
@@ -37,43 +88,78 @@ flowchart TD
   L --> M[Dataset of validated experiences]
 ```
 
-Details in [docs/architecture.md](docs/architecture.md).
+The v0.1 agent implements the part from the host to the structured incident, and writes the incident as a record. The Hub and everything after it are Conceptual. Details in [docs/architecture.md](docs/architecture.md), and the round that the agent runs in [The agent round](docs/architecture.md#the-agent-round).
 
-## Planned CLI (conceptual — does not exist yet)
+## Command line
+
+These commands exist. [docs/cli.md](docs/cli.md) has the options, the output and the exit codes.
+
+| Command | What it does |
+|---|---|
+| `sysora run` | Run the agent until SIGINT or SIGTERM |
+| `sysora snapshot` | Collect twice and print what the collectors see |
+| `sysora status` | Print the status file of a running agent |
+| `sysora health` | Probe for containers and Kubernetes |
+| `sysora doctor` | Check the configuration, the host and the model pack |
+| `sysora config check`, `sysora config show` | Validate the configuration, or print the effective one |
+| `sysora models list`, `sysora models verify` | List the models of the pack, or verify their digests |
+| `sysora version` | Print the version and the build target |
+
+### Planned CLI (conceptual — does not exist yet)
 
 ```bash
 npm install -g sysora
 sysora init
 sysora agent start
-sysora status
 sysora diagnose
 sysora incidents
-sysora models list
 sysora models pull reasoner-4b
 sysora hub start
-sysora doctor
 sysora stop
 ```
+
+## Crate map
+
+| Crate | Path | Role |
+|---|---|---|
+| `sysora-telemetry` | [crates/telemetry](crates/telemetry/README.md) | Samples, metrics, labels, series keys and timestamps |
+| `sysora-event-engine` | [crates/event-engine](crates/event-engine/README.md) | The bounded series store, windows and trends |
+| `sysora-host` | [crates/host](crates/host/README.md) | `HostPaths`, so a container can observe its node |
+| `sysora-cloud` | [crates/cloud](crates/cloud/README.md) | Offline detection of provider, orchestrator, container runtime and virtualization |
+| `sysora-collectors` | [crates/collectors](crates/collectors/README.md) | The 13 collectors and the metric catalog |
+| `sysora-models` | [crates/models](crates/models/README.md) | The model pack format, integrity checks, memory budget and inference |
+| `sysora-observers` | [crates/observers](crates/observers/README.md) | The `Observer` trait, the pipeline, detectors, the model observer, incidents and the default rules |
+| `sysora-agent` | [crates/agent](crates/agent/README.md) | The loop, the configuration, the sinks and the status file |
+| `sysora-cli` | [crates/cli](crates/cli/README.md) | The `sysora` binary |
+| `sysora-ml` | [ml](ml/README.md) | Python tooling that builds and verifies model packs. It has no training code yet |
+
+`deploy/` holds the systemd unit, the example configurations and the Kubernetes manifests.
 
 ## Documentation
 
 | Document | Contents |
 |---|---|
 | [docs/vision.md](docs/vision.md) | Goals, non-goals, principles and the central research question |
-| [docs/architecture.md](docs/architecture.md) | Components, data flow, Hub, scaling and failure behavior |
-| [docs/observability.md](docs/observability.md) | Data sources, the event pipeline and adaptive observability |
+| [docs/architecture.md](docs/architecture.md) | Components, what exists today, the agent round, Hub, scaling and failure behavior |
+| [docs/observability.md](docs/observability.md) | Data sources, the metric catalog of the v0.1 agent, the event pipeline and adaptive observability |
+| [docs/observers.md](docs/observers.md) | How detectors and models plug into the agent, incidents, records and the model pack format |
 | [docs/models.md](docs/models.md) | Micro-agents, model tiers, the 100 MB host budget, training and publication |
 | [docs/third-party-models.md](docs/third-party-models.md) | License review of candidate third-party models, pinned revisions and usage patterns |
+| [docs/configuration.md](docs/configuration.md) | Every key of `sysora.toml`, the default rules and custom rules |
+| [docs/cli.md](docs/cli.md) | The `sysora` commands, their output and exit codes |
+| [docs/deployment.md](docs/deployment.md) | systemd, Docker and Kubernetes, probes, sizing and host-mount trade-offs |
 | [docs/security.md](docs/security.md) | Autonomy levels, remediation safety, threat model and privacy |
-| [docs/distribution.md](docs/distribution.md) | Release channels, npm/binary packaging, license proposal and install safety |
-| [docs/roadmap.md](docs/roadmap.md) | Milestones v0.1 → v0.8+ with delivery criteria |
-| [docs/adr/](docs/adr/) | Architecture Decision Records |
-| [CONTRIBUTING.md](CONTRIBUTING.md) | Commit and documentation conventions |
+| [docs/distribution.md](docs/distribution.md) | Release channels, packaging, license proposal and install safety |
+| [docs/roadmap.md](docs/roadmap.md) | Milestones v0.1 → v0.8+ with delivery criteria and the v0.1 checklist |
+| [docs/adr/](docs/adr/README.md) | Architecture Decision Records |
+| [SECURITY.md](SECURITY.md) | How to report a vulnerability |
+| [CHANGELOG.md](CHANGELOG.md) | What changed |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Development, commit and documentation conventions |
 
 The original (Portuguese) specification that these documents are derived from is kept in [Sysora.md](Sysora.md).
 
 ## Open items
 
 - Availability of the name **Sysora** on package registries, domains and trademarks has **not** been verified.
-- Sysora's own code and documentation are licensed under Apache-2.0 ([LICENSE](LICENSE), [ADR 0005](docs/adr/0005-single-monorepo-under-apache-2-0.md)). Dependency, model and dataset licenses are **not** reviewed yet and must be before a release.
+- Sysora's own code and documentation are licensed under Apache-2.0 ([LICENSE](LICENSE), [ADR 0005](docs/adr/0005-single-monorepo-under-apache-2-0.md)). Dependency, model and dataset licenses are **not** reviewed yet and must be before a release. `deny.toml` checks the licenses of the Rust dependencies in CI.
 - Model candidates and external datasets must have their licenses and current revisions verified before use.
