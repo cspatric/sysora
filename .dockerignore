@@ -1,0 +1,11 @@
+**/target
+.git
+.github
+docs
+ml
+deploy
+**/.env
+**/*.pem
+**/*.key
+**/*.md
+!crates/*/README.md
