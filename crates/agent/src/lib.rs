@@ -5,6 +5,7 @@ mod error;
 mod jsonl;
 mod models;
 mod publisher;
+mod shutdown;
 mod sink;
 
 pub use config::{
@@ -16,3 +17,4 @@ pub use jsonl::{JsonLinesSink, RotatingFile};
 pub use sink::{MemorySink, Record, Resource, Sink};
 pub use models::ModelsStatus;
 pub use publisher::SinkStatus;
+pub use shutdown::Shutdown;
