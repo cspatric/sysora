@@ -1,0 +1,27 @@
+# Architecture Decision Records
+
+An ADR captures one significant decision: the context, the choice, and its consequences. ADRs are how Sysora records hypotheses, limitations and decisions instead of leaving them implicit.
+
+## Conventions
+
+- File name: `NNNN-short-title.md`, numbered sequentially, never renumbered.
+- Use [template.md](template.md).
+- **Status** is one of `Proposed`, `Accepted`, `Rejected`, `Deprecated`, `Superseded by NNNN`.
+- Do not edit an accepted ADR to change its decision. Write a new ADR that supersedes it.
+- Prefer measured evidence (benchmarks, tests) to opinion when evidence is available.
+
+## Index
+
+| ADR | Title | Status |
+|---|---|---|
+| [0001](0001-record-architecture-decisions.md) | Record architecture decisions | Accepted |
+| [0002](0002-rust-as-primary-runtime-language.md) | Rust as the primary runtime language | Proposed |
+
+## Planned
+
+These decisions are expected before or alongside v0.1 (see [roadmap](../roadmap.md)):
+
+- Collection strategy: eBPF with procfs/journald fallback.
+- Wire protocol: gRPC/Protobuf with mTLS.
+- Security model: autonomy levels, policy engine and executor.
+- Distribution model: binaries, npm wrapper and model downloads.
