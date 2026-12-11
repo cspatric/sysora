@@ -1,0 +1,46 @@
+[Unit]
+Description=Sysora observer agent
+Documentation=https://github.com/cspatric/sysora
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/sysora run --config /etc/sysora/sysora.toml
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=15s
+
+DynamicUser=yes
+RuntimeDirectory=sysora
+StateDirectory=sysora
+LogsDirectory=sysora
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+
+MemoryMax=256M
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target

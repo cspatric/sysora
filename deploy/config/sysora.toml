@@ -1,0 +1,24 @@
+[agent]
+interval = "10s"
+
+[models]
+enabled = true
+dir = "/usr/share/sysora/models"
+memory_budget_mb = 100
+
+[[sinks]]
+kind = "stdout"
+
+[[sinks]]
+kind = "file"
+path = "/var/log/sysora/records.jsonl"
+max_bytes = 33554432
+keep = 5
+
+[status]
+enabled = true
+path = "/run/sysora/status.json"
+
+[logging]
+level = "info"
+format = "text"
