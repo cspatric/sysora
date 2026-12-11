@@ -18,6 +18,7 @@ An ADR captures one significant decision: the context, the choice, and its conse
 | [0002](0002-rust-as-primary-runtime-language.md) | Rust for the runtime, Python for AI and models | Accepted |
 | [0003](0003-self-contained-observability-stack.md) | Self-contained observability stack (no Grafana, no mandatory OpenTelemetry) | Accepted |
 | [0004](0004-host-model-memory-budget.md) | Host model memory budget of 100 MB | Accepted |
+| [0005](0005-single-monorepo-under-apache-2-0.md) | One monorepo, licensed under Apache-2.0 | Accepted |
 
 ## Planned
 
