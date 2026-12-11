@@ -1,0 +1,321 @@
+use std::io::{self, Write};
+
+use sysora_agent::{Config, Liveness, SinkConfig, StatusError, StatusFile};
+use sysora_cloud::{Environment, Sources};
+use sysora_collectors::CollectorHealth;
+use sysora_models::{MemoryBudget, ModelPack};
+use sysora_telemetry::{Timestamp, count_as_f64};
+
+use crate::{CliError, Context, Outcome, render};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Level {
+    Pass,
+    Info,
+    Warn,
+    Fail,
+}
+
+impl Level {
+    fn tag(self) -> &'static str {
+        match self {
+            Self::Pass => " ok ",
+            Self::Info => "info",
+            Self::Warn => "warn",
+            Self::Fail => "FAIL",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Check {
+    pub(crate) level: Level,
+    pub(crate) name: String,
+    pub(crate) detail: String,
+}
+
+impl Check {
+    fn new(level: Level, name: impl Into<String>, detail: impl Into<String>) -> Self {
+        Self { level, name: name.into(), detail: detail.into() }
+    }
+}
+
+pub(crate) fn execute(context: &Context, out: &mut dyn Write) -> Result<Outcome, CliError> {
+    let checks = diagnose(context, Timestamp::now());
+    write_report(out, &checks)?;
+    Ok(Outcome::from_success(checks.iter().all(|check| check.level != Level::Fail)))
+}
+
+pub(crate) fn diagnose(context: &Context, at: Timestamp) -> Vec<Check> {
+    let config = &context.config;
+    let environment = Environment::detect(&Sources::from_process(config.paths.clone()));
+    let mut checks = vec![
+        Check::new(Level::Pass, "configuration", format!("valid ({})", context.source)),
+        Check::new(Level::Pass, "environment", environment.summary()),
+    ];
+    checks.extend(collector_checks(config, at));
+    checks.extend(model_checks(config));
+    checks.push(status_check(config, at));
+    checks.push(sink_check(config));
+    checks
+}
+
+fn collector_checks(config: &Config, at: Timestamp) -> Vec<Check> {
+    let mut collectors = config.collectors.build();
+    crate::commands::snapshot::collect(&mut collectors, &config.paths, at);
+    let statuses = collectors.status();
+    let mut checks: Vec<Check> = statuses
+        .iter()
+        .map(|status| {
+            let name = format!("collector {}", status.name);
+            let error = status.last_error.clone().unwrap_or_default();
+            match status.health {
+                CollectorHealth::Healthy if status.last_samples > 0 => {
+                    Check::new(Level::Pass, name, format!("{} samples", status.last_samples))
+                }
+                CollectorHealth::Healthy => {
+                    Check::new(Level::Pass, name, "ready, rates start on the second round")
+                }
+                CollectorHealth::Unavailable => Check::new(Level::Info, name, error),
+                CollectorHealth::Degraded => Check::new(Level::Warn, name, error),
+            }
+        })
+        .collect();
+    let available = statuses.iter().any(|status| status.health != CollectorHealth::Unavailable);
+    if !available {
+        checks.push(Check::new(
+            Level::Fail,
+            "collectors",
+            format!(
+                "no data source is available, is /proc mounted at {}?",
+                config.paths.proc().display()
+            ),
+        ));
+    }
+    checks
+}
+
+fn model_checks(config: &Config) -> Vec<Check> {
+    let models = &config.models;
+    if !models.enabled {
+        return vec![Check::new(Level::Info, "models", "disabled in the configuration")];
+    }
+    let pack = match ModelPack::open(&models.dir) {
+        Ok(pack) => pack,
+        Err(error) if error.is_missing() => {
+            return vec![Check::new(
+                Level::Warn,
+                "models",
+                format!(
+                    "no pack at {}, the agent runs on its statistical observers only",
+                    models.dir.display()
+                ),
+            )];
+        }
+        Err(error) => return vec![Check::new(Level::Fail, "models", error.to_string())],
+    };
+    let report = pack.load(MemoryBudget::from_megabytes(models.memory_budget_mb));
+    let mut checks = vec![Check::new(
+        Level::Pass,
+        "models",
+        format!(
+            "{} loaded, {} rejected, {} of {} in use",
+            report.loaded.len(),
+            report.rejected.len(),
+            render::bytes(count_as_f64(report.used_bytes)),
+            render::bytes(count_as_f64(report.budget_bytes))
+        ),
+    )];
+    for rejected in &report.rejected {
+        checks.push(Check::new(
+            Level::Warn,
+            format!("model {}", rejected.id),
+            rejected.reason.to_string(),
+        ));
+    }
+    checks
+}
+
+fn status_check(config: &Config, at: Timestamp) -> Check {
+    if !config.status.enabled {
+        return Check::new(Level::Info, "status", "the status file is disabled");
+    }
+    let path = &config.status.path;
+    match StatusFile::new(path).read() {
+        Ok(report) => {
+            let age = render::duration(at.duration_since(report.updated_at));
+            match report.liveness(at) {
+                Liveness::Alive => Check::new(
+                    Level::Pass,
+                    "status",
+                    format!("the agent is running, updated {age} ago"),
+                ),
+                Liveness::Stale => {
+                    Check::new(Level::Warn, "status", format!("stale, last updated {age} ago"))
+                }
+                Liveness::Stopped => Check::new(Level::Info, "status", "the agent has stopped"),
+            }
+        }
+        Err(StatusError::Read { source, .. }) if source.kind() == io::ErrorKind::NotFound => {
+            Check::new(
+                Level::Info,
+                "status",
+                format!("no status file at {}, the agent is not running", path.display()),
+            )
+        }
+        Err(error) => Check::new(Level::Warn, "status", error.to_string()),
+    }
+}
+
+fn sink_check(config: &Config) -> Check {
+    if config.sinks.is_empty() {
+        return Check::new(Level::Warn, "sinks", "none configured, records are discarded");
+    }
+    let described: Vec<String> = config
+        .sinks
+        .iter()
+        .map(|sink| match sink {
+            SinkConfig::Stdout {} => "stdout".to_owned(),
+            SinkConfig::File { path, max_bytes, keep } => format!(
+                "file {} ({} per file, {keep} kept)",
+                path.display(),
+                render::bytes(count_as_f64(usize::try_from(*max_bytes).unwrap_or(usize::MAX)))
+            ),
+        })
+        .collect();
+    Check::new(Level::Info, "sinks", described.join(", "))
+}
+
+fn write_report(out: &mut dyn Write, checks: &[Check]) -> io::Result<()> {
+    let width = checks.iter().map(|check| check.name.chars().count()).max().unwrap_or(0);
+    for check in checks {
+        writeln!(out, "[{}] {:<width$}  {}", check.level.tag(), check.name, check.detail)?;
+    }
+    let count = |level| checks.iter().filter(|check| check.level == level).count();
+    writeln!(
+        out,
+        "\n{} passed, {} informational, {} warnings, {} failures",
+        count(Level::Pass),
+        count(Level::Info),
+        count(Level::Warn),
+        count(Level::Fail)
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::Path;
+
+    use sysora_agent::{Config, ModelsConfig, StatusConfig};
+    use sysora_host::HostPaths;
+    use sysora_telemetry::Timestamp;
+
+    use super::{Check, Level, diagnose, execute, write_report};
+    use crate::testing::write_pack;
+    use crate::{ConfigSource, Context, Outcome};
+
+    fn context_for(dir: &Path) -> Context {
+        Context {
+            config: Config {
+                paths: HostPaths::under(dir),
+                status: StatusConfig { enabled: true, path: dir.join("status.json") },
+                models: ModelsConfig { enabled: false, ..ModelsConfig::default() },
+                ..Config::default()
+            },
+            source: ConfigSource::Defaults,
+        }
+    }
+
+    fn with_memory(dir: &Path) {
+        fs::create_dir_all(dir.join("proc")).unwrap();
+        fs::write(
+            dir.join("proc/meminfo"),
+            "MemTotal: 1000 kB\nMemAvailable: 500 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n",
+        )
+        .unwrap();
+    }
+
+    fn find<'a>(checks: &'a [Check], name: &str) -> &'a Check {
+        checks.iter().find(|check| check.name == name).unwrap_or_else(|| panic!("no check {name}"))
+    }
+
+    #[test]
+    fn a_host_with_memory_data_passes_and_skips_what_it_lacks() {
+        let dir = tempfile::tempdir().unwrap();
+        with_memory(dir.path());
+        let checks = diagnose(&context_for(dir.path()), Timestamp::from_unix_millis(1_000));
+        assert_eq!(find(&checks, "configuration").level, Level::Pass);
+        assert_eq!(find(&checks, "collector memory").level, Level::Pass);
+        assert_eq!(find(&checks, "collector pressure").level, Level::Info);
+        assert_eq!(find(&checks, "models").level, Level::Info);
+        assert_eq!(find(&checks, "status").level, Level::Info);
+        assert!(checks.iter().all(|check| check.level != Level::Fail));
+    }
+
+    #[test]
+    fn a_host_without_any_data_source_fails() {
+        let dir = tempfile::tempdir().unwrap();
+        let checks = diagnose(&context_for(dir.path()), Timestamp::from_unix_millis(1_000));
+        assert_eq!(find(&checks, "collectors").level, Level::Fail);
+        let mut out = Vec::new();
+        assert_eq!(execute(&context_for(dir.path()), &mut out).unwrap(), Outcome::Failure);
+    }
+
+    #[test]
+    fn a_missing_pack_is_a_warning_and_a_good_pack_passes() {
+        let dir = tempfile::tempdir().unwrap();
+        with_memory(dir.path());
+        let mut context = context_for(dir.path());
+        context.config.models =
+            ModelsConfig { enabled: true, dir: dir.path().join("models"), memory_budget_mb: 100 };
+        let checks = diagnose(&context, Timestamp::from_unix_millis(1_000));
+        assert_eq!(find(&checks, "models").level, Level::Warn);
+        fs::create_dir_all(dir.path().join("models")).unwrap();
+        write_pack(&dir.path().join("models"), false);
+        let checks = diagnose(&context, Timestamp::from_unix_millis(1_000));
+        assert_eq!(find(&checks, "models").level, Level::Pass);
+        assert!(find(&checks, "models").detail.starts_with("1 loaded, 0 rejected"));
+    }
+
+    #[test]
+    fn a_tampered_model_is_a_warning_naming_the_model() {
+        let dir = tempfile::tempdir().unwrap();
+        with_memory(dir.path());
+        let pack = dir.path().join("models");
+        fs::create_dir_all(&pack).unwrap();
+        write_pack(&pack, true);
+        let mut context = context_for(dir.path());
+        context.config.models = ModelsConfig { enabled: true, dir: pack, memory_budget_mb: 100 };
+        let checks = diagnose(&context, Timestamp::from_unix_millis(1_000));
+        assert_eq!(find(&checks, "model nano-memory").level, Level::Warn);
+    }
+
+    #[test]
+    fn a_broken_manifest_fails_the_check() {
+        let dir = tempfile::tempdir().unwrap();
+        with_memory(dir.path());
+        let pack = dir.path().join("models");
+        fs::create_dir_all(&pack).unwrap();
+        fs::write(pack.join("manifest.toml"), "schema = [").unwrap();
+        let mut context = context_for(dir.path());
+        context.config.models = ModelsConfig { enabled: true, dir: pack, memory_budget_mb: 100 };
+        let checks = diagnose(&context, Timestamp::from_unix_millis(1_000));
+        assert_eq!(find(&checks, "models").level, Level::Fail);
+    }
+
+    #[test]
+    fn the_report_aligns_names_and_counts_levels() {
+        let checks = vec![
+            Check::new(Level::Pass, "configuration", "valid"),
+            Check::new(Level::Warn, "models", "none"),
+            Check::new(Level::Fail, "collectors", "nothing"),
+        ];
+        let mut out = Vec::new();
+        write_report(&mut out, &checks).unwrap();
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            "[ ok ] configuration  valid\n[warn] models         none\n[FAIL] collectors     nothing\n\n1 passed, 0 informational, 1 warnings, 1 failures\n"
+        );
+    }
+}

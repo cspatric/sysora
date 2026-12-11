@@ -1,0 +1,194 @@
+use std::io::Write;
+
+use sysora_agent::Config;
+use sysora_models::{LoadSummary, MemoryBudget, ModelPack, Tier, Verification};
+use sysora_telemetry::count_as_f64;
+
+use crate::render::{self, Table};
+use crate::{CliError, Outcome};
+
+fn open(config: &Config, out: &mut dyn Write) -> Result<Option<ModelPack>, CliError> {
+    match ModelPack::open(&config.models.dir) {
+        Ok(pack) => Ok(Some(pack)),
+        Err(error) if error.is_missing() => {
+            writeln!(out, "no model pack at {}", config.models.dir.display())?;
+            Ok(None)
+        }
+        Err(error) => Err(error.into()),
+    }
+}
+
+pub(crate) fn tier_name(tier: Tier) -> &'static str {
+    match tier {
+        Tier::Nano => "nano",
+        Tier::Predictor => "predictor",
+        Tier::Embedding => "embedding",
+        Tier::Verifier => "verifier",
+    }
+}
+
+pub(crate) fn list(config: &Config, out: &mut dyn Write) -> Result<Outcome, CliError> {
+    let Some(pack) = open(config, out)? else {
+        return Ok(Outcome::Success);
+    };
+    let report = pack.load(MemoryBudget::from_megabytes(config.models.memory_budget_mb));
+    write_listing(out, &pack, &report.summary())?;
+    Ok(Outcome::Success)
+}
+
+fn write_listing(
+    out: &mut dyn Write,
+    pack: &ModelPack,
+    summary: &LoadSummary,
+) -> Result<(), CliError> {
+    let manifest = pack.manifest();
+    writeln!(out, "{} {} ({})", manifest.name, manifest.version, pack.root().display())?;
+    let mut table = Table::new(&["ID", "TIER", "DOMAIN", "PARAMETERS", "MEMORY", "STATE"]);
+    for loaded in &summary.loaded {
+        table.row(vec![
+            loaded.id.clone(),
+            tier_name(loaded.tier).to_owned(),
+            loaded.domain.clone(),
+            loaded.parameters.to_string(),
+            render::bytes(count_as_f64(loaded.memory_bytes)),
+            "loaded".to_owned(),
+        ]);
+    }
+    for rejected in &summary.rejected {
+        let entry = manifest.entry(&rejected.id);
+        table.row(vec![
+            rejected.id.clone(),
+            entry.map_or_else(String::new, |entry| tier_name(entry.tier).to_owned()),
+            entry.map_or_else(String::new, |entry| entry.domain.clone()),
+            String::new(),
+            String::new(),
+            format!("rejected: {}", rejected.reason),
+        ]);
+    }
+    if table.is_empty() {
+        writeln!(out, "the pack lists no models")?;
+    } else {
+        table.write(out, 0)?;
+        writeln!(
+            out,
+            "{} of {} in use",
+            render::bytes(count_as_f64(summary.used_bytes)),
+            render::bytes(count_as_f64(summary.budget_bytes))
+        )?;
+    }
+    Ok(())
+}
+
+pub(crate) fn verify(config: &Config, out: &mut dyn Write) -> Result<Outcome, CliError> {
+    let Some(pack) = open(config, out)? else {
+        return Ok(Outcome::Failure);
+    };
+    let results = pack.verify();
+    for result in &results {
+        match &result.failure {
+            None => writeln!(out, "ok       {}", result.id)?,
+            Some(reason) => writeln!(out, "rejected {}: {reason}", result.id)?,
+        }
+    }
+    if results.is_empty() {
+        writeln!(out, "the pack lists no models")?;
+    }
+    Ok(Outcome::from_success(results.iter().all(Verification::is_verified)))
+}
+
+#[cfg(test)]
+mod tests {
+    use sysora_agent::{Config, ModelsConfig};
+
+    use super::{list, tier_name, verify};
+    use crate::Outcome;
+    use crate::testing::write_pack;
+    use sysora_models::Tier;
+
+    fn config_for(dir: &std::path::Path) -> Config {
+        Config {
+            models: ModelsConfig { enabled: true, dir: dir.to_path_buf(), memory_budget_mb: 100 },
+            ..Config::default()
+        }
+    }
+
+    fn output(bytes: Vec<u8>) -> String {
+        String::from_utf8(bytes).unwrap()
+    }
+
+    #[test]
+    fn a_missing_pack_is_reported_and_listing_still_succeeds() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = config_for(&dir.path().join("absent"));
+        let mut out = Vec::new();
+        assert_eq!(list(&config, &mut out).unwrap(), Outcome::Success);
+        assert!(output(out).starts_with("no model pack at "));
+    }
+
+    #[test]
+    fn verifying_a_missing_pack_fails() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = config_for(&dir.path().join("absent"));
+        let mut out = Vec::new();
+        assert_eq!(verify(&config, &mut out).unwrap(), Outcome::Failure);
+    }
+
+    #[test]
+    fn listing_shows_each_loaded_model() {
+        let dir = tempfile::tempdir().unwrap();
+        write_pack(dir.path(), false);
+        let mut out = Vec::new();
+        assert_eq!(list(&config_for(dir.path()), &mut out).unwrap(), Outcome::Success);
+        let text = output(out);
+        assert!(text.contains("test-pack 0.0.1"), "{text}");
+        assert!(text.contains("nano-memory"), "{text}");
+        assert!(text.contains("nano"), "{text}");
+        assert!(text.contains("memory"), "{text}");
+        assert!(text.contains("loaded"), "{text}");
+        assert!(text.contains(" in use"), "{text}");
+    }
+
+    #[test]
+    fn listing_shows_why_a_model_was_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        write_pack(dir.path(), true);
+        let mut out = Vec::new();
+        list(&config_for(dir.path()), &mut out).unwrap();
+        let text = output(out);
+        assert!(text.contains("rejected: the digest does not match"), "{text}");
+    }
+
+    #[test]
+    fn verification_passes_for_an_intact_pack() {
+        let dir = tempfile::tempdir().unwrap();
+        write_pack(dir.path(), false);
+        let mut out = Vec::new();
+        assert_eq!(verify(&config_for(dir.path()), &mut out).unwrap(), Outcome::Success);
+        assert_eq!(output(out), "ok       nano-memory\n");
+    }
+
+    #[test]
+    fn verification_fails_for_a_tampered_pack() {
+        let dir = tempfile::tempdir().unwrap();
+        write_pack(dir.path(), true);
+        let mut out = Vec::new();
+        assert_eq!(verify(&config_for(dir.path()), &mut out).unwrap(), Outcome::Failure);
+        assert!(output(out).starts_with("rejected nano-memory: the digest does not match"));
+    }
+
+    #[test]
+    fn a_broken_manifest_is_an_error_not_an_empty_listing() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("manifest.toml"), "schema = [").unwrap();
+        let mut out = Vec::new();
+        assert!(list(&config_for(dir.path()), &mut out).is_err());
+    }
+
+    #[test]
+    fn tier_names_are_lowercase() {
+        assert_eq!(tier_name(Tier::Nano), "nano");
+        assert_eq!(tier_name(Tier::Predictor), "predictor");
+        assert_eq!(tier_name(Tier::Embedding), "embedding");
+        assert_eq!(tier_name(Tier::Verifier), "verifier");
+    }
+}

@@ -11,11 +11,19 @@ categories.workspace = true
 publish.workspace = true
 readme = "README.md"
 
+[[bin]]
+name = "sysora"
+path = "src/main.rs"
+
 [dependencies]
 clap.workspace = true
 humantime.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 sysora-agent.workspace = true
+sysora-cloud.workspace = true
+sysora-collectors.workspace = true
+sysora-host.workspace = true
 sysora-models.workspace = true
 sysora-telemetry.workspace = true
 thiserror.workspace = true
@@ -23,6 +31,7 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 
 [dev-dependencies]
+safetensors.workspace = true
 tempfile.workspace = true
 
 [lints]

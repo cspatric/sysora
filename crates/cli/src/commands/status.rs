@@ -1,0 +1,275 @@
+use std::io::{self, Write};
+
+use sysora_agent::{CollectorState, Config, Liveness, ModelsStatus, StatusFile, StatusReport};
+use sysora_telemetry::{Timestamp, count_as_f64};
+
+use crate::args::{Format, FormatArgs};
+use crate::render::{self, Table};
+use crate::{CliError, Outcome};
+
+pub(crate) fn execute(
+    config: &Config,
+    args: &FormatArgs,
+    out: &mut dyn Write,
+) -> Result<Outcome, CliError> {
+    let report = StatusFile::new(&config.status.path).read()?;
+    match args.format {
+        Format::Json => {
+            serde_json::to_writer_pretty(&mut *out, &report)?;
+            writeln!(out)?;
+        }
+        Format::Text => write_text(out, &report, Timestamp::now())?,
+    }
+    Ok(Outcome::Success)
+}
+
+fn state_word(state: CollectorState) -> &'static str {
+    match state {
+        CollectorState::Healthy => "healthy",
+        CollectorState::Degraded => "degraded",
+        CollectorState::Unavailable => "unavailable",
+    }
+}
+
+fn models_line(models: &ModelsStatus) -> String {
+    match models {
+        ModelsStatus::Disabled => "disabled".to_owned(),
+        ModelsStatus::Missing { dir } => format!("no pack at {}", dir.display()),
+        ModelsStatus::Invalid { dir, error } => {
+            format!("invalid pack at {}: {error}", dir.display())
+        }
+        ModelsStatus::Loaded(summary) => format!(
+            "{} loaded, {} rejected, {} of {} in use",
+            summary.loaded.len(),
+            summary.rejected.len(),
+            render::bytes(count_as_f64(summary.used_bytes)),
+            render::bytes(count_as_f64(summary.budget_bytes))
+        ),
+    }
+}
+
+fn liveness_line(report: &StatusReport, now: Timestamp) -> String {
+    let age = render::duration(now.duration_since(report.updated_at));
+    match report.liveness(now) {
+        Liveness::Alive => format!("running, updated {age} ago"),
+        Liveness::Stale => format!("stale, last updated {age} ago"),
+        Liveness::Stopped => format!("stopped, last updated {age} ago"),
+    }
+}
+
+fn write_text(out: &mut dyn Write, report: &StatusReport, now: Timestamp) -> io::Result<()> {
+    writeln!(out, "sysora {}, {}", report.version, liveness_line(report, now))?;
+    write!(out, "rounds       {} every {}", report.ticks, render::duration(report.interval))?;
+    match &report.last_tick {
+        Some(tick) => writeln!(
+            out,
+            " (last: {} samples, {}, {} findings)",
+            tick.samples,
+            render::micros(tick.duration),
+            tick.findings
+        )?,
+        None => writeln!(out)?,
+    }
+    writeln!(out, "environment  {}", report.environment.summary())?;
+    writeln!(out, "models       {}", models_line(&report.models))?;
+    if let ModelsStatus::Loaded(summary) = &report.models {
+        for rejected in &summary.rejected {
+            writeln!(out, "             rejected {}: {}", rejected.id, rejected.reason)?;
+        }
+    }
+    let sinks: Vec<String> = report
+        .sinks
+        .iter()
+        .map(|sink| format!("{} {}", sink.name, if sink.failing { "failing" } else { "ok" }))
+        .collect();
+    writeln!(
+        out,
+        "sinks        {}",
+        if sinks.is_empty() { "none".to_owned() } else { sinks.join(", ") }
+    )?;
+    writeln!(
+        out,
+        "store        {} series, {} samples rejected",
+        report.store.series,
+        report.store.rejected_by_series_limit
+            + report.store.rejected_not_finite
+            + report.store.rejected_out_of_order
+    )?;
+    write_collectors(out, report)?;
+    write_observers(out, report)?;
+    write_incidents(out, report, now)
+}
+
+fn write_collectors(out: &mut dyn Write, report: &StatusReport) -> io::Result<()> {
+    writeln!(out, "\ncollectors")?;
+    let mut table = Table::new(&["NAME", "STATE", "RUNS", "FAILURES", "SAMPLES", "LAST", "ERROR"]);
+    for collector in &report.collectors {
+        table.row(vec![
+            collector.name.clone(),
+            state_word(collector.state).to_owned(),
+            collector.runs.to_string(),
+            collector.failures.to_string(),
+            collector.last_samples.to_string(),
+            render::micros(collector.last_duration),
+            collector.last_error.clone().unwrap_or_default(),
+        ]);
+    }
+    table.write(out, 2)
+}
+
+fn write_observers(out: &mut dyn Write, report: &StatusReport) -> io::Result<()> {
+    writeln!(out, "\nobservers")?;
+    let mut table = Table::new(&["NAME", "RUNS", "FINDINGS", "FAULTS", "LAST", "STATE"]);
+    for observer in &report.observers {
+        table.row(vec![
+            observer.name.clone(),
+            observer.runs.to_string(),
+            observer.findings.to_string(),
+            observer.faults.to_string(),
+            format!("{} us", observer.last_duration_micros),
+            if observer.disabled { "disabled".to_owned() } else { "active".to_owned() },
+        ]);
+    }
+    table.write(out, 2)
+}
+
+fn write_incidents(out: &mut dyn Write, report: &StatusReport, now: Timestamp) -> io::Result<()> {
+    writeln!(out, "\nopen incidents")?;
+    if report.incidents.is_empty() {
+        return writeln!(out, "  none");
+    }
+    let mut table = Table::new(&["ID", "DOMAIN", "SEVERITY", "PEAK", "OPEN FOR", "ACTIVE"]);
+    for incident in &report.incidents {
+        table.row(vec![
+            incident.id.clone(),
+            incident.domain.as_str().to_owned(),
+            incident.severity.as_str().to_owned(),
+            incident.peak_severity.as_str().to_owned(),
+            render::duration(now.duration_since(incident.opened_at)),
+            incident.active_count().to_string(),
+        ]);
+    }
+    table.write(out, 2)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use sysora_agent::{
+        Agent, CollectorReport, CollectorState, Config, ModelsConfig, StatusConfig, StatusReport,
+        StoreReport,
+    };
+    use sysora_host::HostPaths;
+    use sysora_telemetry::Timestamp;
+
+    use super::{execute, write_text};
+    use crate::Outcome;
+    use crate::args::{Format, FormatArgs};
+
+    fn run_agent(dir: &std::path::Path, memory_used_percent: u64) -> (Config, Timestamp) {
+        std::fs::create_dir_all(dir.join("proc")).unwrap();
+        let available = 1_000_000 - 1_000_000 * memory_used_percent / 100;
+        std::fs::write(
+            dir.join("proc/meminfo"),
+            format!("MemTotal: 1000000 kB\nMemAvailable: {available} kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n"),
+        )
+        .unwrap();
+        let config = Config {
+            paths: HostPaths::under(dir),
+            sinks: Vec::new(),
+            status: StatusConfig { enabled: true, path: dir.join("status.json") },
+            models: ModelsConfig { enabled: false, ..ModelsConfig::default() },
+            ..Config::default()
+        };
+        let mut agent = Agent::new(config.clone()).unwrap();
+        let at = Timestamp::from_unix_millis(1_700_000_000_000);
+        for round in 0..5 {
+            agent.tick(at.saturating_add(Duration::from_secs(round * 10)));
+        }
+        (config, at.saturating_add(Duration::from_secs(45)))
+    }
+
+    fn report_of(config: &Config) -> StatusReport {
+        sysora_agent::StatusFile::new(&config.status.path).read().unwrap()
+    }
+
+    #[test]
+    fn the_text_report_summarises_the_whole_agent() {
+        let dir = tempfile::tempdir().unwrap();
+        let (config, now) = run_agent(dir.path(), 95);
+        let mut out = Vec::new();
+        write_text(&mut out, &report_of(&config), now).unwrap();
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.starts_with("sysora "), "{text}");
+        assert!(text.contains("running, updated 5s ago"), "{text}");
+        assert!(text.contains("rounds       5 every 10s"), "{text}");
+        assert!(text.contains("models       disabled"), "{text}");
+        assert!(text.contains("collectors\n"), "{text}");
+        assert!(text.contains("memory"), "{text}");
+        assert!(text.contains("healthy"), "{text}");
+        assert!(text.contains("observers\n"), "{text}");
+        assert!(text.contains("threshold"), "{text}");
+        assert!(text.contains("open incidents\n"), "{text}");
+        assert!(text.contains("memory-"), "{text}");
+    }
+
+    #[test]
+    fn a_calm_host_has_no_open_incidents() {
+        let dir = tempfile::tempdir().unwrap();
+        let (config, now) = run_agent(dir.path(), 30);
+        let mut out = Vec::new();
+        write_text(&mut out, &report_of(&config), now).unwrap();
+        assert!(String::from_utf8(out).unwrap().ends_with("open incidents\n  none\n"));
+    }
+
+    #[test]
+    fn json_output_is_the_status_report_itself() {
+        let dir = tempfile::tempdir().unwrap();
+        let (config, _) = run_agent(dir.path(), 30);
+        let mut out = Vec::new();
+        let outcome = execute(&config, &FormatArgs { format: Format::Json }, &mut out).unwrap();
+        assert_eq!(outcome, Outcome::Success);
+        let parsed: StatusReport = serde_json::from_slice(&out).unwrap();
+        assert_eq!(parsed, report_of(&config));
+        assert_eq!(parsed.ticks, 5);
+    }
+
+    #[test]
+    fn a_missing_status_file_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = Config {
+            status: StatusConfig { enabled: true, path: dir.path().join("none.json") },
+            ..Config::default()
+        };
+        let mut out = Vec::new();
+        assert!(execute(&config, &FormatArgs { format: Format::Text }, &mut out).is_err());
+    }
+
+    #[test]
+    fn failing_collectors_and_stale_reports_are_visible() {
+        let dir = tempfile::tempdir().unwrap();
+        let (config, _) = run_agent(dir.path(), 30);
+        let mut report = report_of(&config);
+        report.collectors.push(CollectorReport {
+            name: "cgroup".to_owned(),
+            state: CollectorState::Degraded,
+            runs: 3,
+            failures: 3,
+            consecutive_failures: 3,
+            last_error: Some("cannot parse memory.max".to_owned()),
+            last_duration: Duration::from_micros(80),
+            last_samples: 0,
+        });
+        report.store =
+            StoreReport { series: 10, rejected_by_series_limit: 2, ..StoreReport::default() };
+        let later = report.updated_at.saturating_add(Duration::from_secs(300));
+        let mut out = Vec::new();
+        write_text(&mut out, &report, later).unwrap();
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.contains("stale, last updated 5m ago"), "{text}");
+        assert!(text.contains("degraded"), "{text}");
+        assert!(text.contains("cannot parse memory.max"), "{text}");
+        assert!(text.contains("10 series, 2 samples rejected"), "{text}");
+    }
+}
