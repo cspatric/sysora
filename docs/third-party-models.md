@@ -31,13 +31,13 @@ Yes, the shortlisted models can be used in an Apache-2.0 open-source library, wi
 | [HuggingFaceTB/SmolLM2-135M-Instruct](https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct) | Apache-2.0 | Not found | HuggingFaceTB/SmolLM2-135M (Apache-2.0) | 134,515,008 | OK. Post-training used public datasets and UltraFeedback (DPO) without license terms in the card. |
 | [HuggingFaceTB/SmolLM3-3B](https://huggingface.co/HuggingFaceTB/SmolLM3-3B) | Apache-2.0 | Not found | HuggingFaceTB/SmolLM3-3B-Base (Apache-2.0) | 3,075,098,624 | OK. |
 | [allenai/OLMo-2-0425-1B](https://huggingface.co/allenai/OLMo-2-0425-1B) | Apache-2.0 | Not found | n/a (this is the base) | 1,484,916,736 | OK. "The code and model are released under Apache 2.0." |
-| [allenai/OLMo-2-0425-1B-Instruct](https://huggingface.co/allenai/OLMo-2-0425-1B-Instruct) | Apache-2.0 | Not found | allenai/OLMo-2-0425-1B-RLVR1 (intermediate, not published as a separate repo) | 1,484,916,736 | **Caution.** The card adds "intended for research and educational use". Use the base model for our own fine-tuning, and clarify before shipping Instruct-derived weights. |
+| [allenai/OLMo-2-0425-1B-Instruct](https://huggingface.co/allenai/OLMo-2-0425-1B-Instruct) | Apache-2.0 | Not found | allenai/OLMo-2-0425-1B-RLVR1 (an intermediate checkpoint named by the card, not checked) | 1,484,916,736 | **Caution.** The card adds "intended for research and educational use". Use the base model for our own fine-tuning, and clarify before shipping Instruct-derived weights. |
 | [ibm-research/ttm-research-r2](https://huggingface.co/ibm-research/ttm-research-r2) | CC-BY-NC-SA-4.0 | Not checked | n/a | n/a | **Do not use.** Research use only, non-commercial. |
 
 Notes on the table:
 
 - "Not found" for the `LICENSE` file means no file with that exact name at the repository root. For the SmolLM and OLMo repos the API file listing confirms it; for MiniLM, Chronos and TTM only that path was tried. In those repos the card metadata is the only license declaration.
-- Parameter counts are the `safetensors.total` values from the Hugging Face API, except for OLMo and SmolLM, which are also stated by the cards.
+- Parameter counts are the exact `safetensors.total` values from the Hugging Face API. The cards state rounded figures (for example "135M", "4.0B").
 - "Not checked" means the upstream repository was not read in this review.
 
 ## Pinned revisions
