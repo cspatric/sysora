@@ -2,20 +2,24 @@
 
 Sysora must observe hosts **without depending on OpenTelemetry** and without requiring application changes. OpenTelemetry/OTLP is supported as an optional enrichment.
 
+> Status. The v0.1 agent implements the procfs, sysfs and cgroup v2 part of this page: thirteen collectors, a bounded in-memory series store, and the detectors that read it. [What the v0.1 agent collects](#what-the-v01-agent-collects) lists every metric it produces. The rest is design intent, and the parts that no code implements are marked Conceptual.
+
 ## Data sources
 
-| Source | Signals |
-|---|---|
-| eBPF (Aya) | Selected events for processes, network, disk, scheduling and latencies |
-| `/proc`, `/sys`, cgroups v2, PSI | CPU, RSS, memory, pressure, I/O, limits and OOM |
-| journald, log files | Errors, restarts and application messages |
-| systemd | Service states and events |
-| Docker/containerd, Kubernetes (optional) | Metadata, lifecycle, resources and events |
-| Git, deployment metadata, Tree-sitter | Commits, diffs, code structure, versions |
-| HTTP health checks, native metrics | Availability, latency, service-specific signals |
-| OTLP/OpenTelemetry, optional SDKs | Traces, exceptions, spans and business context |
+| Source | Signals | In v0.1 |
+|---|---|---|
+| eBPF (Aya) | Selected events for processes, network, disk, scheduling and latencies | Conceptual |
+| `/proc`, `/sys`, cgroups v2, PSI | CPU, RSS, memory, pressure, I/O, limits and OOM | Implemented for the host and for cgroups. The only RSS is the agent's own. There is no per-process data. |
+| journald, log files | Errors, restarts and application messages | Conceptual |
+| systemd | Service states and events | Conceptual |
+| Docker/containerd, Kubernetes (optional) | Metadata, lifecycle, resources and events | Partly. The container runtime, the orchestrator and the pod, namespace and node names are detected offline. Lifecycle and events are Conceptual. |
+| Git, deployment metadata, Tree-sitter | Commits, diffs, code structure, versions | Conceptual |
+| HTTP health checks, native metrics | Availability, latency, service-specific signals | Conceptual |
+| OTLP/OpenTelemetry, optional SDKs | Traces, exceptions, spans and business context | Conceptual |
 
-All of these sources are read by Sysora's own collectors. **No exporter, collector sidecar, Prometheus or Grafana is needed**; see [Self-contained by design](architecture.md#self-contained-by-design).
+The sources in this table are read, or will be read, by Sysora's own collectors. **No exporter, collector sidecar, Prometheus or Grafana is needed**; see [Self-contained by design](architecture.md#self-contained-by-design).
+
+Conceptual: the capability check below does not exist yet. The v0.1 agent has no eBPF and no journald, so it always takes the fallback branch with procfs, cgroups v2 and PSI.
 
 ```mermaid
 flowchart LR
@@ -27,6 +31,125 @@ flowchart LR
   OTLP["OTLP / SDK input<br/>(optional)"] -. enrich .-> CORE
 ```
 
+## What the v0.1 agent collects
+
+Once per `agent.interval`, 10 seconds by default, the agent runs its collectors in a fixed order. Each collector reads its files under `paths.proc`, `paths.sys` and `paths.root` and returns samples: a metric name, a value, a timestamp and labels. The samples go into a bounded series store, and the observers read the store. [The agent round](architecture.md#the-agent-round) shows the whole sequence. [Configuration](configuration.md#collectors) lists the file each collector reads and the keys that limit it.
+
+- A collector that fails does not stop the others. It is retried after skipping 1, then 2, then 4 rounds, and so on up to 32, and `sysora status` shows its state.
+- A collector whose data source is missing or cannot be read, and that has never worked, is shown as `unavailable` and is not counted as an error. One that worked before and then fails is `degraded`.
+- Rates and percentages that need two readings, such as `cpu.usage_percent` and every `*_per_second` metric, appear from the second round.
+- Samples stay in memory. Only findings and incidents leave the agent, as records.
+
+### Collector metrics
+
+Kind is `gauge` for a value that can rise and fall, and `counter` for a total that only grows. Units are those of `sysora-telemetry`. A label column lists the label keys of the series.
+
+| Collector | Metric | Kind | Unit | Labels |
+| --- | --- | --- | --- | --- |
+| memory | `mem.total_bytes` | gauge | `bytes` |  |
+| memory | `mem.available_bytes` | gauge | `bytes` |  |
+| memory | `mem.used_percent` | gauge | `percent` |  |
+| memory | `swap.total_bytes` | gauge | `bytes` |  |
+| memory | `swap.used_bytes` | gauge | `bytes` |  |
+| memory | `swap.used_percent` | gauge | `percent` |  |
+| vmstat | `vm.oom_kills_total` | counter | `count` |  |
+| vmstat | `vm.major_faults_per_second` | gauge | `count_per_second` |  |
+| vmstat | `vm.swap_in_pages_per_second` | gauge | `count_per_second` |  |
+| vmstat | `vm.swap_out_pages_per_second` | gauge | `count_per_second` |  |
+| vmstat | `vm.reclaim_stalls_per_second` | gauge | `count_per_second` |  |
+| pressure | `pressure.some_avg10` | gauge | `percent` | `resource` |
+| pressure | `pressure.some_avg60` | gauge | `percent` | `resource` |
+| pressure | `pressure.some_avg300` | gauge | `percent` | `resource` |
+| pressure | `pressure.full_avg10` | gauge | `percent` | `resource` |
+| pressure | `pressure.full_avg60` | gauge | `percent` | `resource` |
+| pressure | `pressure.full_avg300` | gauge | `percent` | `resource` |
+| load | `load.1m` | gauge | `count` |  |
+| load | `load.5m` | gauge | `count` |  |
+| load | `load.15m` | gauge | `count` |  |
+| load | `load.per_core_1m` | gauge | `count` |  |
+| uptime | `host.uptime_seconds` | gauge | `seconds` |  |
+| cpu | `cpu.cores` | gauge | `cores` |  |
+| cpu | `cpu.usage_percent` | gauge | `percent` |  |
+| cpu | `cpu.user_percent` | gauge | `percent` |  |
+| cpu | `cpu.system_percent` | gauge | `percent` |  |
+| cpu | `cpu.iowait_percent` | gauge | `percent` |  |
+| cpu | `cpu.steal_percent` | gauge | `percent` |  |
+| cpu | `cpu.context_switches_per_second` | gauge | `count_per_second` |  |
+| cpu | `cpu.procs_running` | gauge | `count` |  |
+| cpu | `cpu.procs_blocked` | gauge | `count` |  |
+| filesystem | `fs.size_bytes` | gauge | `bytes` | `device`, `fstype`, `mount` |
+| filesystem | `fs.avail_bytes` | gauge | `bytes` | `device`, `fstype`, `mount` |
+| filesystem | `fs.used_percent` | gauge | `percent` | `device`, `fstype`, `mount` |
+| filesystem | `fs.inodes_used_percent` | gauge | `percent` | `device`, `fstype`, `mount` |
+| filesystem | `fs.read_only` | gauge | `count` | `device`, `fstype`, `mount` |
+| disk | `disk.read_bytes_per_second` | gauge | `bytes_per_second` | `device` |
+| disk | `disk.write_bytes_per_second` | gauge | `bytes_per_second` | `device` |
+| disk | `disk.read_ops_per_second` | gauge | `count_per_second` | `device` |
+| disk | `disk.write_ops_per_second` | gauge | `count_per_second` | `device` |
+| disk | `disk.busy_percent` | gauge | `percent` | `device` |
+| disk | `disk.queue_depth` | gauge | `count` | `device` |
+| disk | `disk.read_latency_seconds` | gauge | `seconds` | `device` |
+| disk | `disk.write_latency_seconds` | gauge | `seconds` | `device` |
+| tcp | `net.tcp_established` | gauge | `count` |  |
+| tcp | `net.tcp_retransmits_per_second` | gauge | `count_per_second` |  |
+| tcp | `net.tcp_resets_per_second` | gauge | `count_per_second` |  |
+| tcp | `net.tcp_errors_per_second` | gauge | `count_per_second` |  |
+| tcp | `net.tcp_retransmit_percent` | gauge | `percent` |  |
+| network | `net.rx_bytes_per_second` | gauge | `bytes_per_second` | `interface` |
+| network | `net.tx_bytes_per_second` | gauge | `bytes_per_second` | `interface` |
+| network | `net.rx_packets_per_second` | gauge | `count_per_second` | `interface` |
+| network | `net.tx_packets_per_second` | gauge | `count_per_second` | `interface` |
+| network | `net.rx_errors_per_second` | gauge | `count_per_second` | `interface` |
+| network | `net.tx_errors_per_second` | gauge | `count_per_second` | `interface` |
+| network | `net.rx_dropped_per_second` | gauge | `count_per_second` | `interface` |
+| network | `net.tx_dropped_per_second` | gauge | `count_per_second` | `interface` |
+| network | `net.link_up` | gauge | `count` | `interface` |
+| limits | `kernel.file_handles_percent` | gauge | `percent` |  |
+| limits | `kernel.conntrack_percent` | gauge | `percent` |  |
+| limits | `kernel.tasks` | gauge | `count` |  |
+| limits | `kernel.tasks_percent` | gauge | `percent` |  |
+| cgroup | `cgroup.memory_current_bytes` | gauge | `bytes` | `cgroup` |
+| cgroup | `cgroup.memory_working_set_bytes` | gauge | `bytes` | `cgroup` |
+| cgroup | `cgroup.memory_limit_bytes` | gauge | `bytes` | `cgroup` |
+| cgroup | `cgroup.memory_used_percent` | gauge | `percent` | `cgroup` |
+| cgroup | `cgroup.memory_oom_kills_total` | counter | `count` | `cgroup` |
+| cgroup | `cgroup.memory_limit_hits_total` | counter | `count` | `cgroup` |
+| cgroup | `cgroup.cpu_usage_cores` | gauge | `cores` | `cgroup` |
+| cgroup | `cgroup.cpu_limit_cores` | gauge | `cores` | `cgroup` |
+| cgroup | `cgroup.cpu_throttled_percent` | gauge | `percent` | `cgroup` |
+| cgroup | `cgroup.pids_current` | gauge | `count` | `cgroup` |
+| cgroup | `cgroup.pids_limit` | gauge | `count` | `cgroup` |
+| cgroup | `cgroup.pids_used_percent` | gauge | `percent` | `cgroup` |
+| cgroup | `cgroup.pressure_some_avg10` | gauge | `percent` | `cgroup`, `resource` |
+| cgroup | `cgroup.pressure_full_avg10` | gauge | `percent` | `cgroup`, `resource` |
+| process | `agent.memory_rss_bytes` | gauge | `bytes` |  |
+| process | `agent.cpu_percent` | gauge | `percent` |  |
+| process | `agent.open_files` | gauge | `count` |  |
+| process | `agent.threads` | gauge | `count` |  |
+
+### Agent vitals
+
+The agent publishes numbers about itself as series, so the same rules that watch the host can watch the agent. The values describe the state at the end of the previous round, and they join the samples of the next one. `agent.tick_duration_seconds` and `agent.collector_errors` start with the second round.
+
+| Metric | Kind | Unit | Meaning |
+| --- | --- | --- | --- |
+| `agent.tick_duration_seconds` | gauge | `seconds` | How long the previous round took. |
+| `agent.collector_errors` | gauge | `count` | Collectors that failed in the previous round. A collector that is unavailable is not counted. |
+| `agent.series` | gauge | `count` | Series held in the store. |
+| `agent.samples_rejected_total` | counter | `count` | Samples the store refused: over the series limit, not finite, or out of order. |
+| `agent.sink_errors_total` | counter | `count` | Failed deliveries to sinks. |
+| `agent.observer_faults_total` | counter | `count` | Observer panics and soft faults. |
+| `agent.observers_disabled` | gauge | `count` | Observers disabled after repeated faults. |
+| `agent.open_incidents` | gauge | `count` | Incidents that are open. |
+| `agent.models_loaded` | gauge | `count` | Models loaded from the model pack. |
+| `agent.models_rejected` | gauge | `count` | Models the loader rejected. |
+
+The process collector adds `agent.memory_rss_bytes`, `agent.cpu_percent`, `agent.open_files` and `agent.threads`, which are in the table above.
+
+### Model scores
+
+A loaded model publishes one series, `model.score`, with the label `model=<id>`. It is a gauge with the unit `ratio`, between 0 and 1. It is not produced by a collector: the model observer adds it after the detectors have run, so rules see it in the next round. See [The `model.score` series](observers.md#the-modelscore-series).
+
 ## Limits of what can be seen
 
 - There is **no total visibility** into business rules without instrumentation or integration.
@@ -34,6 +157,8 @@ flowchart LR
 - The agent must **detect capabilities at init** and fall back to procfs/journald when eBPF is unavailable.
 - Secrets, request bodies and sensitive content are **not collected by default**.
 - Every event identifies PID, cgroup, host, service, deployment and timestamp. The pipeline must cope with **PID reuse** and **divergent clocks**.
+
+In v0.1 the agent sees only what the kernel exports through procfs, sysfs and cgroup v2, and only for the namespaces it runs in. [What a container cannot see](deployment.md#what-a-container-cannot-see) lists what changes in a container. A sample carries a metric name, labels and a timestamp. It carries no PID or deployment, so PID reuse does not arise yet. The store rejects a sample whose timestamp goes backwards, and a clock that moves backwards does not make the agent unhealthy.
 
 ## Event Intelligence Engine
 
@@ -55,6 +180,30 @@ flowchart LR
 - **History:** a bounded circular buffer (for example 15 minutes) plus references to evidence.
 - **Priority:** important events get priority; data loss is counted.
 
+What exists in v0.1:
+
+| Stage | In v0.1 |
+|---|---|
+| Async collection | Implemented as synchronous rounds. The collectors run one after another. |
+| Normalization | Implemented. Every collector returns samples with a metric name, a unit, labels and a timestamp. |
+| Redaction | Not implemented. The agent reads numbers from procfs, sysfs and cgroups, not logs or payloads. |
+| Window aggregation | Implemented in `sysora-event-engine`: a bounded series per metric and label set, with mean, standard deviation, median, MAD, minimum, maximum and a least-squares trend over a window. |
+| Log fingerprints and dedup | Not implemented. There is no log source. |
+| Features | Implemented for models only. A model reads windows of named series as its inputs. |
+| Anomaly detection | Implemented in `sysora-observers`: threshold, forecast, anomaly and shift detectors, and models, all as [observers](observers.md). |
+| Local correlation | Partly. Findings in the same domain join one incident. There is no correlation across domains. |
+| Evidence package | Partly. A finding carries numeric evidence, such as the value and the limit it crossed. Logs, traces and diffs are not attached. |
+
+| Technique | In v0.1 |
+|---|---|
+| Rates and per-round deltas | Implemented: the `*_per_second` metrics, and the `delta` signal of threshold rules. |
+| Median and MAD, change-point detection | Implemented: the anomaly detector uses the median and the MAD, and the shift detector is a CUSUM. |
+| Trend | Implemented: the forecast detector fits a least-squares line and estimates when a limit is reached. |
+| Compact models | Implemented as a loader and an observer. No trained model exists yet. |
+| Approximate histograms and quantiles, EWMA | Conceptual. |
+
+History is a ring buffer per series, 360 points by default. At the default interval that is one hour (`store.capacity_per_series`). References to evidence and event priority are Conceptual. Loss is counted in `agent.samples_rejected_total` and `agent.sink_errors_total`.
+
 ## Adaptive observability
 
 Collection intensity follows the host's state:
@@ -66,6 +215,8 @@ Collection intensity follows the host's state:
 | `INVESTIGATE` | Specific traces/diagnostics under a budget |
 | `CRITICAL` | Engage the Hub and LLM |
 | `RECOVERY` | Verify, then reduce collection with hysteresis |
+
+Conceptual, planned for v0.4. The v0.1 agent has no states. It collects every `agent.interval`, and the interval does not change while it runs.
 
 The states and their meaning come from the specification. The transitions below are **illustrative** and must be defined and tested during v0.4.
 
@@ -106,6 +257,19 @@ Conclusion: an LLM must never process this volume continuously. It sees incident
 - Bound label cardinality.
 - Watchdog, graceful shutdown and a health check for the agent itself.
 
+What exists in v0.1:
+
+| Design intent | In v0.1 |
+|---|---|
+| Tokio, bounded channels, ring buffers and batching | Ring buffers are implemented, one per series, bounded by `store.capacity_per_series` and `store.max_series`. The agent is synchronous. It has no async runtime and no channel between stages, and one extra thread waits for SIGINT and SIGTERM. Records go to the sinks once per round. Tokio, channels and batching are Conceptual. |
+| Backpressure that never blocks applications | No application talks to the agent, so nothing can block one. Sinks are written inside the round, so a sink that never returns stalls the round. Hangs are not isolated. The status file stops updating, and `sysora health` fails. |
+| Adaptive sampling, priorities, TTLs, deduplication, circuit breakers and jitter | Partly. A failing collector backs off, which acts as a circuit breaker. A series that stops reporting expires after `store.stale_after`. Hysteresis and one incident per domain reduce repeats. The schedule has no jitter. Adaptive sampling and priorities are Conceptual. |
+| Bounded disk spool | Not implemented. The file sink is bounded to `keep` + 1 files of at most `max_bytes` each. It is a log, not a spool for delayed delivery. |
+| cgroups, `CPUQuota`, `MemoryMax` and a thread limit | The systemd unit sets `MemoryMax=256M` and `TasksMax=64`, and no `CPUQuota`. The DaemonSet sets a CPU request and a memory limit. See [Resource sizing](deployment.md#resource-sizing). |
+| No continuous syscall tracing | Not applicable until eBPF exists. |
+| Bound label cardinality | Implemented. The store holds at most `store.max_series` series, and each collector caps the mounts, devices, interfaces or cgroups it measures. |
+| Watchdog, graceful shutdown and a health check | Graceful shutdown and the health check are implemented. SIGINT and SIGTERM flush the sinks and write a final status, and `sysora health` reads the status file. There is no watchdog. |
+
 ## Initial targets (to validate, not guarantees)
 
 - Agent without optional host-side models ≤ 100 MB RSS.
@@ -116,3 +280,5 @@ Conclusion: an LLM must never process this volume continuously. It sees incident
 - 20 hosts sharing one Hub.
 
 Validation plan: benchmark on a 4 GB host running a PHP workload, with and without the agent; test saturation, disconnection, full queues, event loss, concurrency and incident storms. Limits should be adapted to the hardware.
+
+These are targets. They stay targets until they are measured and the results are published here. Two bounds in v0.1 come from the code and not from a measurement. The series store holds at most 360 points of 16 bytes for each of 4096 series by default, which is 22.5 MiB, and the models are loaded inside `models.memory_budget_mb`. The default ring buffer is longer than the 15-minute target: one hour at the default interval. Hub-related targets are Conceptual, because there is no Hub.
