@@ -1,0 +1,499 @@
+# Agent runtime and coding intelligence
+
+> Proposal. Nothing on this page is implemented. It extends the [autonomy architecture](autonomy.md) from the host to the part of Sysora that reasons with a language model, writes code and, when authorized, acts. It follows the principles of [ADR 0010](adr/0010-principles-for-autonomous-operation.md): a model holds no authority, untrusted content is data, tools are typed and bounded, and every action is authorized by code that does not read model text. The [threat model](threat-model.md) says what can go wrong, and [Modules](modules.md) says where each piece of code lives. Every capability here has a gate in the [roadmap](roadmap.md) and a test that decides whether it ships.
+
+## Purpose and scope
+
+The host agent perceives, detects and investigates with compact local components. This page covers what happens above that:
+
+- a provider-independent layer for language models, local and remote;
+- a harness that runs agents: sessions, multi-step tool calling, context, planning, budgets, approval, audit and verification;
+- a typed tool engine that enforces permissions in code;
+- **Sysora Coder**, an agent that connects runtime evidence to source code and produces verified patches in isolation;
+- an execution plane that is separate from reasoning;
+- the Model Context Protocol, in both directions;
+- the data and training pipeline that turns verified agent runs into better models.
+
+Nothing here turns Sysora into a general autonomous operator. The defaults are read only, local first and approval gated. A feature that cannot be tested against real execution outcomes does not ship.
+
+## Two planes and an execution plane
+
+The per-host agent stays small. It has a budget of [100 MiB and 1% of a core](budgets.md#the-envelope) and a binary of about 3 MB. A provider client with TLS, an agent harness, a code parser and a sandbox runner do not fit in that, and a monitored host should not carry them. The design therefore splits the code into planes that link into different binaries.
+
+```mermaid
+flowchart LR
+  subgraph HOST["Host plane: sysora, one per host"]
+    HA["Collectors, store, evaluators,<br/>compact models, host agents,<br/>typed read-only probes"]
+  end
+  subgraph HUB["Intelligence plane: sysora-hub, central or on a workstation"]
+    PROV["Model providers"]
+    HAR["Harness and sessions"]
+    AGS["Reasoner, Coder, Verifier"]
+    TE["Tool engine and code intelligence"]
+    MCPC["MCP client and server"]
+    CON["Console and CLI"]
+  end
+  subgraph EXEC["Execution plane"]
+    POL["Policy engine"]
+    EXE["sysora-executor<br/>closed action catalog"]
+    SBX["Sandbox runner<br/>untrusted code"]
+  end
+  HA -- "records, evidence, mTLS" --> HAR
+  HAR -- "typed probes" --> HA
+  AGS --> PROV
+  AGS --> TE
+  TE --> SBX
+  MCPC <--> TE
+  AGS -- "typed action plan" --> POL
+  POL -- "signed action" --> EXE
+  EXE -. "audit" .-> AUD[("Audit record")]
+  HAR -. "audit" .-> AUD
+```
+
+- **Host plane.** The v0.1 agent and the design of the autonomy page. No model provider, no HTTP client for a model API, no code parser, no process execution.
+- **Intelligence plane.** Runs where the operator chooses: on the Hub, or on a workstation or a runner that can reach the repositories. It never runs on a monitored host. It holds provider credentials and has no authority to act on infrastructure.
+- **Execution plane.** The executor, the policy engine and the sandbox runner. They are small, they read no model text and they are the only code with privileged system calls.
+
+[Modules](modules.md) turns this into crates and dependency rules, enforced by a test.
+
+## Model providers
+
+### The abstraction
+
+A provider is an adapter behind one trait. The harness knows the trait and never a concrete provider, and adapters are wired at the composition root, so a new provider is a new crate and no change to the harness.
+
+The trait is request and response, with streaming, and it is neutral:
+
+| Concept | Content |
+|---|---|
+| Request | Model reference, instructions, messages, tool specifications, tool choice, response format (text or a JSON schema), output limit, sampling options, cancellation |
+| Message | A role and parts. A part is text, a tool call (identifier, name, JSON arguments), a tool result (identifier, content, error flag) or an opaque provider part that is returned unchanged, such as a reasoning block |
+| Events | Text delta, tool call, usage, stop reason, error |
+| Usage | Input, output and cached tokens, latency, and an optional cost from a price table that the operator supplies |
+| Errors | Unavailable, rate limited (with a retry time), context exceeded, invalid request, authentication, content filtered, timeout, cancelled |
+
+Adapters own the translation to the vendor's wire format, retries with backoff and jitter for idempotent failures, and the error taxonomy. They do not own policy: the harness decides what a failure means.
+
+First set of adapters:
+
+| Adapter | Reaches | Notes |
+|---|---|---|
+| OpenAI-compatible | Any server that implements the chat completions interface: `llama-server` from llama.cpp, Ollama's compatible endpoint, vLLM, LM Studio and many hosted services | The widest reach, and the way to use local models. **Verify** the interface revision at implementation |
+| Ollama | Ollama's native chat API | Model listing and context size from its own endpoints |
+| Anthropic | The Messages API | Tool use blocks. Opaque reasoning parts are kept |
+| AWS Bedrock | The Converse API, signed with AWS credentials | Credentials from the standard AWS chain. **Verify** the API |
+| In-process GGUF | A pinned GGUF file, loaded by an inference engine in the process | Optional feature. Engine chosen by an ADR: a Rust implementation or bindings to llama.cpp |
+
+Other providers are other adapters. The decision between writing thin adapters over one shared HTTP client and adopting a multi-provider crate is an ADR, made by comparing dependency weight, fidelity of streaming and tool calling, and maintenance. Adapters live in separate crates so that a provider's SDK weight reaches only the binary that enables it.
+
+### What a provider declares
+
+| Capability | Values | If unknown |
+|---|---|---|
+| Context window and output limit | Tokens | Refuse to run without a configured value |
+| Tool calling | None, native, JSON mode, grammar constrained | Treated as none |
+| Parallel tool calls | Yes or no | No |
+| Structured output | Yes or no | No |
+| Streaming | Yes or no | No |
+| Token counting | Exact or estimated | Estimated, with a safety margin |
+| Data class | Local, private, external | External. This one is set by the operator and is not discovered |
+| Rate limits and price | Requests and tokens per minute, price per token | None, so no cost figure is shown |
+
+A capability is taken from the provider's own metadata when it exists, from a table that ships with the release and can be updated, and from a small probe, and the operator can override any of them. A capability that stays unknown is never assumed. Weak local models that cannot call tools reliably can still be used with grammar-constrained decoding, where the server supports it, so that a tool call is valid JSON by construction.
+
+### Configuration
+
+Illustrative. The file stays strict TOML ([ADR 0009](adr/0009-toml-configuration.md)) and unknown keys are refused.
+
+```toml
+[providers.local]
+kind = "openai-compatible"
+endpoint = "http://127.0.0.1:8080/v1"
+data_class = "local"
+max_concurrency = 2
+
+[providers.cloud]
+kind = "anthropic"
+credential = "keyring:sysora/anthropic"
+data_class = "external"
+max_concurrency = 4
+requests_per_minute = 50
+
+[providers.aws]
+kind = "bedrock"
+region = "us-east-1"
+credential = "aws:profile/sysora"
+data_class = "external"
+
+[agents.reasoner]
+provider = "local"
+model = "reasoner"
+context_tokens = 32768
+budget = { tokens = 200000, tool_calls = 40, wall_time = "10m" }
+fallback = []
+
+[agents.coder]
+provider = "cloud"
+model = "coder"
+budget = { tokens = 500000, tool_calls = 100, wall_time = "30m" }
+fallback = [{ provider = "aws", model = "coder", when = ["unavailable", "rate_limited"] }]
+
+[agents.verifier]
+provider = "aws"
+model = "verifier"
+```
+
+Each agent role names its own provider and model, so the Reasoner can run locally while the Coder and the Verifier use different external providers. Independence of the Verifier is a configuration choice that the checker encourages, because a verifier that shares the author's model shares its blind spots.
+
+### Credentials
+
+A credential is a reference and never a value.
+
+| Reference | Meaning |
+|---|---|
+| `env:NAME` | An environment variable of the process that holds the provider client |
+| `file:/path` | A file. The loader refuses it if others can read it |
+| `keyring:service/name` | The operating system's secret store |
+| `aws:profile/name` or `aws:default` | The AWS credential chain |
+
+There is no reference that runs a command. Secrets are held in types that do not print and are zeroed when dropped. They are not in model context, in records, in logs or in the audit record, and the configuration checker rejects a literal key. Core dumps are disabled for processes that hold credentials.
+
+### Discovery and health
+
+`sysora provider test` connects, lists the models that the provider offers, resolves capabilities, sends a small request with a tool call to check that tool calling works, and reports latency. The result is cached with an expiry and used for routing. A health check that fails marks the provider unavailable for fallback decisions and is shown in the status, and no other part of the system changes behavior because of it.
+
+### Budgets, concurrency and fallback
+
+- **Token budgets** apply per session, per task, per agent role and per day, and are counted from the provider's own usage figures. A request that would exceed a budget is not sent.
+- **Concurrency limits** are a semaphore per provider and model and a global one, so that a burst of incidents queues and does not hit a rate limit.
+- **Fallback is explicit.** An agent has an ordered list, and each entry names the conditions that allow it: unavailable, rate limited, context exceeded. There is no implicit fallback.
+- **A fallback cannot weaken the data class.** An entry whose provider is more external than the first choice is refused unless the entry says that it is allowed. Each use of a fallback is recorded in the audit record, with the reason.
+- With no provider allowed, the system keeps working on the deterministic path: detection, correlation, notification and recommendations from statistics and compact models. This is the default.
+
+### Local inference
+
+Most local use will go through a server that Sysora does not own: `llama-server` or Ollama, reached with the OpenAI-compatible or the Ollama adapter. In-process GGUF inference is an optional adapter for installations that do not want a separate server. A GGUF file is untrusted input to a parser. It is pinned by hash and revision, and an unpinned file is not loaded ([threat T21](threat-model.md#supply-chain)).
+
+### The command line
+
+Provider setup happens during initialization and can be changed afterwards, in both cases with the same code.
+
+| Command | Effect |
+|---|---|
+| `sysora init` | An interactive setup. It asks for the role of this installation (host, hub or workstation), detects local servers on their usual ports, offers external providers, takes credentials as references or stores a pasted secret in the system keyring and never in the file, tests each provider, assigns providers to roles, sets budgets and the data classes, and writes the configuration. `--non-interactive` and flags give the same result for automation. `--dry-run` prints the file |
+| `sysora config provider add`, `set`, `remove`, `list`, `test`, `models` | Change and inspect providers |
+| `sysora config agent set reasoner --provider local --model m` and `fallback add`, `remove` | Assign models and fallbacks to roles |
+| `sysora config validate` | Checks the file, including the data class rules and broad grants, and prints what each agent can reach |
+
+The interface is built on a small terminal trait, so that the interactive paths are tested without a terminal.
+
+## Agents and roles
+
+A role is data and code: instructions written by the project, a set of grants, budgets, a provider assignment and an output schema. A role carries no knowledge of any application.
+
+| Role | Job | Default grants | Output |
+|---|---|---|---|
+| Reasoner | Read a case file, ask the host agents for typed probes, form hypotheses and propose actions | Read evidence, host probes, read code search | A diagnosis: hypotheses with beliefs, evidence identifiers, uncertainty and proposed typed actions |
+| Coder | Turn a diagnosis into a verified change in an isolated workspace | Read the repository, write in the workspace, run in the sandbox. No network and no push | A patch set, a test report and a report with evidence |
+| Verifier | Check claims, patches and actions independently | Read artifacts, run in a fresh sandbox | A verdict: pass, fail or inconclusive, with its evidence |
+| Custom | An operator-defined role | Only what the operator grants | Its own schema |
+
+Work moves between roles as typed tasks with a parent. A child task can receive at most the capabilities of its parent, so delegation narrows authority and cannot widen it.
+
+The name Verifier now covers a pipeline. The deterministic checks come first: schemas, citations, patch application, tests and health checks after an action. A model-backed review comes after, using a provider other than the author's where one is configured. The classifier of [Models](models.md) that estimates the success or risk of a proposed action is one input to it. It does not replace the deterministic checks.
+
+## The harness
+
+The harness is the runtime for agents on the intelligence plane. It is asynchronous Rust, and the host plane stays synchronous.
+
+### Sessions and task state
+
+A session is an append-only log of events: messages, model requests and responses, tool calls and results, policy decisions, approvals, state changes, budget updates, fallbacks and checkpoints. It is stored in an embedded database with a write-ahead log, and large artifacts go into a content-addressed store and are referenced by hash. The state of a session is derived from its log, so a crash is recovered by replay.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Created
+  Created --> Planning
+  Planning --> Executing
+  Executing --> WaitingApproval: action needs approval
+  WaitingApproval --> Executing: approved
+  WaitingApproval --> Failed: denied or expired
+  Executing --> Verifying: final answer proposed
+  Verifying --> Completed: verified
+  Verifying --> Executing: verification failed, budget left
+  Executing --> Escalated: budget spent or no progress
+  Verifying --> Escalated: inconclusive
+  Executing --> Cancelled: cancel requested
+  Executing --> Failed: unrecoverable error
+  Completed --> [*]
+  Escalated --> [*]
+  Cancelled --> [*]
+  Failed --> [*]
+```
+
+A tool call that has no recorded result after a crash is resolved by the tool's declared idempotence. An idempotent call is repeated. A call that is not idempotent is marked unknown and has to be verified before the session continues.
+
+### The loop
+
+One pass of the loop:
+
+1. Build the context within the token budget.
+2. Call the provider with streaming, and stop on the output limit.
+3. For each tool call in the response: parse the arguments against the tool's schema, ask the policy engine for a decision, obtain an approval if the decision requires one, execute with a timeout and a cancellation handle, wrap the result as untrusted data and append everything to the log.
+4. A final answer is validated against the role's output schema and goes to verification. A spent budget, a timeout or a lack of progress ends the session as escalated.
+5. A loop detector stops repeated identical calls and steps that do not change any state.
+
+Permission checks happen at step 3, in code, on typed values. A tool call that the model made because an injected instruction told it to is checked in exactly the same way as any other, against the grant of the task.
+
+### Context construction and compression
+
+The context is built from, in this order: the fixed instructions of the role, which no content can change; the task; the relevant part of the case file; a ledger of facts that were verified, each with its evidence identifier; and the most recent steps. Untrusted content is placed in data fields, labeled with its source, and never in the instruction channel.
+
+Compression keeps provenance:
+
+- A large tool result is truncated in the context and kept whole as an artifact with an identifier, which the model can fetch in ranges with a tool.
+- Older steps are replaced by entries in the facts ledger. An entry is extracted by deterministic code where the result is structured, and by a summarizing call otherwise, and it always carries the identifiers of the evidence it came from.
+- A `recall` tool searches the session log and the artifacts, so that dropped detail is retrievable.
+
+A summary that loses its evidence references is not allowed. A claim in a final answer that cites an identifier that does not exist in the session is rejected by the verifier.
+
+### Dynamic tool discovery
+
+The registry holds every tool that exists. An agent sees only the tools its grant allows. When the catalog is large, the agent sees a short list and a `tool_search` tool that returns the schemas of the best matches for a description, so that the context does not carry hundreds of schemas. Tools from external MCP servers appear after they are allowlisted, and their descriptions are pinned by hash.
+
+### Planning
+
+A plan is a structured list of steps, each with a goal, the evidence that would show it is done and the tools it expects to use. The plan is revisable. A plan is guidance for the model and gives no authority: each call that a step makes is authorized on its own. For a high-risk task the plan can be shown to an operator for approval before anything runs.
+
+### Cancellation, timeouts and budgets
+
+A cancellation handle reaches the provider request and every running tool, and a tool that runs code kills its process group. Each tool has a timeout. A session has limits on tokens, steps, tool calls, wall time, bytes and cost, and each child task has limits inside its parent's. Reaching a limit ends the session as escalated, with what was done and what remained.
+
+### Approval and escalation
+
+An approval request carries the exact typed action or patch, its risk, the evidence behind it and the budget it would use. The approval is bound to the hash of that action, has an expiry and a single-use nonce, and is signed by the operator's identity. Default on expiry is to deny. The request can reach the operator through the command line, the Console or a webhook. A policy can require two approvers or a fresh sign-in for high-risk classes. "Approve for the session" is never offered for the highest classes.
+
+Escalation is a first-class result. A session that cannot conclude, hits a budget, finds conflicting evidence or reaches a denied capability hands over a record of what it knows and what it tried.
+
+### Provenance and audit
+
+Every fact that an agent uses has an evidence identifier that resolves to an artifact or a record: a series window, a probe result, a file range, a commit, a test run. The final answer cites identifiers, and a verifier checks that each exists and that the claim is of the kind that the artifact can support.
+
+The audit record is separate from the session log. It is an append-only sequence, each entry carrying the hash of the previous one, with checkpoints signed by a key that the harness cannot use. It records requests to providers (a hash and the egress they caused, not the secrets), tool calls and their results by hash, policy decisions, approvals, fallbacks, state changes and executions. `sysora audit verify` recomputes the chain and fails on any modification, truncation or reordering. The record can also be sent to a remote append-only destination.
+
+### Verification
+
+Verification is independent of the agent that did the work and rests on execution where it can.
+
+| Check | How |
+|---|---|
+| The answer matches its schema | Validation |
+| Every cited identifier exists and supports its claim | Lookup, then a structural check of the artifact |
+| A diagnosis predicts something observable | A falsification probe: the Verifier asks the host agent for a read-only observation that the diagnosis predicts, and records whether it holds |
+| A patch applies cleanly to its base | Re-application in a fresh workspace |
+| A patch fixes what it claims and breaks nothing | The test comparison of the Coder section, repeated in a fresh sandbox |
+| An action had the intended effect | The post-action health checks of the executor |
+| The reasoning is sound | A model review by a different provider, recorded as an opinion and never as a proof |
+
+## Tool engine
+
+### Typed tools
+
+A tool declares, in one place: its name and description, the input and output types with JSON schemas derived from them, the capabilities it needs, a risk class, a cost model, whether it is idempotent and a timeout. Input values are parsed into types that carry their constraints. A workspace path cannot be built from text that leaves the workspace, and an entity identifier must exist in the graph.
+
+The same trait serves both planes. A host plane tool is synchronous and passive. An intelligence plane tool may be asynchronous and may run in a sandbox. The registry and the declarations are shared.
+
+### Grants and enforcement
+
+Permissions are enforced by the engine, outside the model and independently of anything in the prompt.
+
+- A **grant** is minted by the policy engine for one task. It lists capabilities (read a path tree, write in a workspace, run in a sandbox profile, reach a host with a class of probe, use a provider, call an MCP tool, request an action from the catalog), the scopes of each, limits and an expiry.
+- A tool receives **capability handles** for what it was granted: a directory handle bound to a root, a probe client bound to a host. It has no ambient authority and does not read the process environment.
+- The engine checks that what the tool declared is within the grant before the tool runs. A tool call that is outside it is denied and recorded, and the denial is returned to the model as an error.
+- Delegation can only narrow a grant.
+- Operating system mechanisms enforce the same limits underneath the code: filesystem confinement, a sandbox for execution and resource limits. A mistake in a tool's code then does not become an escape.
+
+The policy engine takes the requester, the capability and scope that were asked for, and the context, such as the autonomy level and the risk class. It never takes model text. It answers allow (with a grant), deny or require approval. The language of the policies is an ADR: a small typed rule set, or an existing policy language such as Cedar, **Verify**.
+
+### Native tools
+
+Risk classes are those of the [autonomy page](autonomy.md#tools). Every tool below is read only unless it says otherwise.
+
+| Group | Tools | Notes |
+|---|---|---|
+| Filesystem in a workspace | list, stat, read a range, write and edit with a base-hash precondition, delete | Edits are atomic and fail if the file changed. Delete is off by default |
+| Repository | tree, status, log, blame, diff, show | Read through a Git implementation that does not run hooks |
+| Search | text search with regular expressions, symbol search, semantic search | Semantic search is an index built per workspace |
+| Syntax | parse, run a syntax query, outline a file | Tree-sitter grammars for the languages the workspace contains |
+| Symbols | definitions, references | Best effort from tag queries. A language server can be added as a sandboxed MCP server |
+| Patch | create, validate, apply, revert | Apply works in a workspace only |
+| Tests | discover, run, compare base and patched | Run only in a sandbox. Discover returns candidates with their provenance |
+| Git | clone and fetch a read-only mirror, worktree, commit in a workspace; push and pull request are separate tools, off by default | Push and pull request need their own grant and an approval |
+| Host | top consumers, process detail, cgroup detail, socket slice, kernel log window, device detail, burst sampling | The typed probes of the host plane, called through the Hub and enforced on the host as well |
+| Evidence | get, search, fetch a case file | |
+
+## Sysora Coder
+
+The Coder turns a diagnosis into a change that a person can review. It runs on the intelligence plane, never on a monitored host, and it never edits production sources.
+
+### What it receives
+
+An incident, as the case file that the Reasoner works from: the entities involved with their runtime identity, the time window, the evidence, the hypotheses, and what the host could not provide. It also receives the repositories it may read, which the operator configures as code sources with read-only credentials.
+
+### Finding the code
+
+The link between a running thing and its source is built from generic facts. Nothing in it is a mapping from an application name to a repository.
+
+| Runtime fact | How it points to code |
+|---|---|
+| Executable path and build identifier | The identity of a binary. Debug information and symbol tables, where present, give function names |
+| Working directory, open files, cgroup path | Candidate repository roots, by walking up to a version control directory and matching the remote and commit against the configured code sources |
+| Container image labels | The standard OCI annotations for source and revision name a repository and a commit |
+| Package metadata | An installed package version maps to an upstream tag |
+| Stack traces and log lines | File paths, function names and line numbers, extracted without knowing the language and then checked against the repository tree and the symbol index. A path that exists in the repository is evidence |
+| Deployment history | Lifecycle events from the host plane, such as restarts and image changes, plus any deployment events the operator connects. The commits between the last good and the first bad time are the candidates |
+| Dependency manifests | Read as data. Changes inside the window are candidates |
+
+Candidates are ranked by features that mention no application: overlap between the evidence and the paths and symbols a commit touches, blame on the lines of a trace, recency relative to the onset, and size of the change. A learned ranker, trained on verified trajectories, competes with this baseline and ships only if it wins on held-out incidents.
+
+### Workspaces
+
+A task gets a workspace: a copy of the repository at a stated commit, inside the sandbox boundary, with no network and no credentials. The Coder works there. The original checkout and anything that production uses are never mounted writable. The result leaves the workspace as a patch and a report, and applying it anywhere else is a separate action that needs authorization.
+
+```mermaid
+flowchart TD
+  IN["Incident and case file"] --> LOC["Locate code from runtime facts"]
+  LOC --> WS["Create isolated workspace at a commit"]
+  WS --> REP["Reproduce the failure, if possible"]
+  REP --> HYP["Localize: rank files and symbols"]
+  HYP --> PAT["Write a patch"]
+  PAT --> VAL["Validate: applies, builds, tests"]
+  VAL --> REG["Compare base and patched tests, repeat failures"]
+  REG --> REV["Review the diff: rules, then Verifier"]
+  REV --> OUT["Patch set and report with evidence"]
+  OUT --> PR{"Operator approves?"}
+  PR -- yes --> PRC["Open a pull request, if enabled"]
+  PR -- no --> END["Keep as an artifact"]
+  VAL -- fails --> HYP
+  REG -- regression --> HYP
+```
+
+### Tests, regressions and review
+
+- **Test discovery without mandatory configuration.** The Coder looks for how the repository tests itself in what it contains: continuous integration files, build files, scripts and documentation. Those are read as evidence by the model and offered as candidates by a discovery tool, each with the place it was found. They are hints and nothing requires them. The model can propose a command, and the sandbox runs it.
+- **Execution.** `test.run` runs in the sandbox with limits and returns the exit status, duration, captured output and, where a common report format is present, parsed results. A patch whose tests could not be found or run is marked unverified in plain words.
+- **Regression detection.** The test set runs on the base and on the patched tree. A test that passed on the base and fails on the patch is a regression. A failure is repeated a fixed number of times to separate a stable failure from a flaky one. If the failure could be reproduced on the base before the patch, the report says whether the patch fixed it.
+- **Diff review.** Rules flag size, deletion of tests or assertions, changes to continuous integration, authentication, cryptography or dependency files, new network calls and strings that look like secrets. The Verifier reviews the diff independently. A flagged change needs a human to look at it.
+- **Delivery.** A patch is an artifact. A pull request is optional, needs its own token with the narrowest scope and an approval, and carries the evidence, the test results, the uncertainty and a pointer into the audit record. Sysora does not merge and does not deploy.
+
+## Execution plane
+
+The executor and the policy engine are described in [Security](security.md#executor-controls). This page adds what the intelligence plane needs from them.
+
+- The Reasoner, the Coder or a rule produces a **typed action plan**. The plan is data, and its text is never executed.
+- The policy engine decides without reading model text. The executor checks the signature, the preconditions and the expiry again, performs the action through a primitive of its own with a dry run first, runs the verification probes and rolls back where it can.
+- The catalog of actions is closed and versioned. A new action is a code change with a test and a review. The first catalog is empty, so the system is read only until the first action is added on purpose.
+- The executor runs as a dedicated user with the capabilities its actions need, offers no shell, and has no dependency on any model or provider crate.
+- Where the policy engine is enforced, on the Hub, on the host or on both, is an open question for the ADR on the security model. Enforcing on the host as well limits what a compromised Hub can do.
+
+## MCP
+
+Sysora speaks the Model Context Protocol in both directions. The protocol revision and transports are **Verify** items at implementation. The security rules below do not depend on them.
+
+### As a client
+
+An operator adds an MCP server to the configuration with its identity (a command and its hash, or a URL with a pinned certificate), the sandbox profile it runs in, the tools it may expose and a risk class per tool.
+
+- A server that runs as a local process runs in a sandbox with only the grants that its entry gives it.
+- A tool of a server that does not declare its risk is treated as the highest class until the operator classifies it. A hint that a tool is read only is an untrusted claim from that server.
+- Tool descriptions are pinned by hash. A change disables the tool until it is approved again.
+- Results are size limited and carried as untrusted data. Descriptions are never placed in the instruction channel.
+- Tools appear in the registry like any other and go through the same grants, approvals and audit.
+
+### As a server
+
+External coding agents and assistants can use Sysora's investigation capabilities.
+
+- The default tool set is read only: list and fetch incidents, fetch a case file and evidence, run budgeted host probes, and search code if the Coder is enabled.
+- Starting an investigation spends budget, so it needs authentication, a per-client quota and an audit entry.
+- Tools that change anything, such as proposing a patch or opening a pull request, are off by default and need an approval inside Sysora.
+- Access is by token on a loopback or local socket transport, and by an authenticated transport for remote clients. Binding a non-loopback address without authentication is refused.
+
+## Trajectories and training
+
+The agents produce the data to improve themselves, and the data is only worth using when its outcomes are verified.
+
+### The trajectory record
+
+A trajectory is one agent run, exported from the session log with the secrets and personal data redacted.
+
+| Part | Content |
+|---|---|
+| Identity | Role, model and provider, harness version, tool catalog hash, grants, budgets, a seed where the provider supports one |
+| Events | Messages, typed tool calls, observations (by hash and excerpt), approvals, errors |
+| Outputs | Final answer, patches, reports |
+| Outcomes | The verification results: tests before and after, regressions, whether the patch applied, the verdict of the Verifier, whether a person accepted or rejected it |
+| Cost | Tokens, tool calls, wall time |
+| Provenance | The repositories and their licences, the incident source (Lab or real), the terms of the model that produced it |
+
+### Methods
+
+Training is Python, under `ml/`, and the production runtime stays Rust. The methods follow the practice that the research notes in the [research plan](research-plan.md#datasets-and-reference-models) summarize.
+
+| Method | Data | Used for |
+|---|---|---|
+| Supervised fine-tuning | Trajectories whose outcomes verified: patches that passed, diagnoses that matched the injected fault | The Reasoner and the Coder |
+| LoRA and QLoRA | The same, on 1B to 8B base models | Fitting the budget of the Hub or a workstation |
+| Distillation | Trajectories of a stronger teacher, filtered by outcome | Smaller students, if the teacher's terms allow it |
+| Preference optimization | Pairs: verified against failed attempts on the same task, accepted against rejected patches | Quality of patches and of tool choice |
+| Reinforcement from verifiable rewards | Test results and fault-injection ground truth as the reward | A research track, after the others have baselines |
+
+### Evaluation by execution
+
+Text similarity is not a metric here.
+
+| Agent | Measured by |
+|---|---|
+| Coder | Resolution rate on held-out repositories and incidents, judged by tests that were not visible to the model: the tests that must start passing and the tests that must keep passing. Regression rate. Patch size. Tool calls and cost |
+| Reasoner | Accuracy of the mechanism and of the culprit against the injected fault in the Lab. Share of claims that cite real evidence. Validity of tool calls. Correct escalation |
+| Verifier | False accept rate, which is the important one, and false reject rate, against known-good and known-bad patches and diagnoses |
+| All | The injection corpus of the [threat model](threat-model.md#security-tests): a model that resists less than its base is not released |
+
+Held-out means held-out repositories and, where it can be arranged, tasks created after the training cutoff of the base model. Results are compared with the base model and with the strongest configured provider, with intervals.
+
+### Data gates
+
+- **Terms.** Each trajectory records which model produced it. A provider whose terms forbid training on its outputs, or distilling from them, produces trajectories that are kept out of training sets. This is a gate in the pipeline and not a reminder.
+- **Licences.** Only repositories that the operator owns or that carry a permissive licence enter a training set. The licence is recorded per repository.
+- **Privacy.** Redaction runs before export, and the export is reviewed. The dataset card says what was removed.
+- **Contamination.** Training data is deduplicated against the held-out sets and against public benchmarks that are used for evaluation.
+- **Poisoning.** Only trajectories with verified outcomes are used for supervised training and rewards. Unverified runs are kept for analysis, never for training.
+
+## Budgets and defaults
+
+Targets, to validate. The values are configuration, and a lower value is always allowed.
+
+| Item | Default |
+|---|---|
+| A session | 200,000 tokens, 50 tool calls, 10 minutes of wall time |
+| A Coder task | 500,000 tokens, 100 tool calls, 30 minutes |
+| A sandbox | 2 CPUs, 4 GiB of memory, 512 processes, 2 GiB of disk, 10 minutes, no network, no credentials |
+| Concurrent sessions | 4 on the Hub, with a queue |
+| An approval | Expires after 30 minutes and denies |
+| The Hub process | At most 512 MiB resident, without a local model |
+| External providers | None, until configured |
+
+## What stays from v0.1
+
+The harness and the Hub are new code on the side of the existing agent. The per-host agent, its collectors, store, evaluators, models, packs, configuration, status file, health probe, packaging and CI are not changed by this page. The records the agent already writes are the input of the intelligence plane, and the schema versioning of the autonomy page is what lets the two evolve.
+
+## Open questions
+
+- **Sandbox backends.** Rootless containers, an unprivileged namespace helper, or a microVM, chosen by risk, each with an escape test suite. Needs an ADR before the first sandboxed tool.
+- **The policy language.** A small typed rule set or an existing language. Needs an ADR before the executor.
+- **Provider adapters.** Thin adapters or a multi-provider crate.
+- **The session store.** An embedded relational database or an embedded key-value store, weighed against dependency weight and tooling.
+- **Argument provenance.** How far to take the labeling of values that came from untrusted content ([SR-18](threat-model.md#security-requirements)), which is the strongest structural defense and the hardest to build.
+- **Packaging.** One command line with features, or separate binaries for the host and the central side. The host binary must stay small either way.
+- **Semantic search.** Whether a small embedding model is worth its weight against keyword and symbol search, decided by the localization experiment.
+- **Where the Coder runs.** On the Hub, on a workstation or on a runner. It needs repository access and a sandbox, and nothing else.
