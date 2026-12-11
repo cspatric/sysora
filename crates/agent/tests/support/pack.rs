@@ -1,0 +1,87 @@
+use std::borrow::Cow;
+use std::fs;
+use std::path::Path;
+
+use safetensors::tensor::{Dtype, View, serialize};
+use sysora_models::sha256_hex;
+
+struct Tensor {
+    shape: Vec<usize>,
+    bytes: Vec<u8>,
+}
+
+impl View for Tensor {
+    fn dtype(&self) -> Dtype {
+        Dtype::F32
+    }
+
+    fn shape(&self) -> &[usize] {
+        &self.shape
+    }
+
+    fn data(&self) -> Cow<'_, [u8]> {
+        Cow::Borrowed(&self.bytes)
+    }
+
+    fn data_len(&self) -> usize {
+        self.bytes.len()
+    }
+}
+
+fn weights() -> Vec<u8> {
+    let tensor = |shape: Vec<usize>, values: &[f32]| Tensor {
+        shape,
+        bytes: values.iter().flat_map(|value| value.to_le_bytes()).collect(),
+    };
+    serialize(
+        [
+            ("layers.0.weight".to_owned(), tensor(vec![1, 2], &[0.0, 1.0])),
+            ("layers.0.bias".to_owned(), tensor(vec![1], &[0.0])),
+        ],
+        None,
+    )
+    .unwrap()
+}
+
+pub fn write_pack(dir: &Path, tamper: bool) {
+    let bytes = weights();
+    let digest = sha256_hex(&bytes);
+    let stored = if tamper {
+        let mut altered = bytes;
+        let last = altered.len() - 1;
+        altered[last] ^= 0xff;
+        altered
+    } else {
+        bytes
+    };
+    fs::write(dir.join("nano-memory.safetensors"), stored).unwrap();
+    fs::write(
+        dir.join("manifest.toml"),
+        format!(
+            r#"schema = 1
+name = "test-pack"
+version = "0.0.1"
+
+[[model]]
+id = "nano-memory"
+tier = "nano"
+domain = "memory"
+file = "nano-memory.safetensors"
+sha256 = "{digest}"
+architecture = "mlp"
+activations = ["sigmoid"]
+license = "Apache-2.0"
+thresholds = {{ warning = 0.7, critical = 0.9 }}
+
+[model.input]
+window = 2
+
+[[model.input.features]]
+series = "mem.used_percent"
+mean = 50.0
+std = 10.0
+"#
+        ),
+    )
+    .unwrap();
+}

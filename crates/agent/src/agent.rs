@@ -1,0 +1,331 @@
+use std::fmt;
+use std::time::Instant;
+
+use sysora_cloud::{Environment, Sources};
+use sysora_collectors::{CollectContext, CollectorSet};
+use sysora_event_engine::SeriesStore;
+use sysora_observers::{
+    Finding, Incident, IncidentChange, IncidentEvent, IncidentTracker, Pipeline, Update,
+};
+use sysora_telemetry::Timestamp;
+use tracing::{debug, info, warn};
+
+use crate::metric::{LastTick, Vitals};
+use crate::publisher::Publisher;
+use crate::schedule::Schedule;
+use crate::status::{CollectorReport, StoreReport};
+use crate::{
+    AgentError, Config, ConfigError, ModelsStatus, Record, Resource, Shutdown, Sink, SinkConfig,
+    StatusFile, StatusReport, TickReport, models,
+};
+
+pub struct AgentBuilder {
+    config: Config,
+    environment: Option<Environment>,
+    sinks: Vec<Box<dyn Sink>>,
+}
+
+impl AgentBuilder {
+    pub fn new(config: Config) -> Self {
+        Self { config, environment: None, sinks: Vec::new() }
+    }
+
+    #[must_use]
+    pub fn environment(mut self, environment: Environment) -> Self {
+        self.environment = Some(environment);
+        self
+    }
+
+    #[must_use]
+    pub fn sink(mut self, sink: impl Sink + 'static) -> Self {
+        self.sinks.push(Box::new(sink));
+        self
+    }
+
+    pub fn build(self) -> Result<Agent, AgentError> {
+        let Self { config, environment, sinks: extra } = self;
+        config.validate().map_err(ConfigError::Invalid)?;
+        let environment = environment
+            .unwrap_or_else(|| Environment::detect(&Sources::from_process(config.paths.clone())));
+        let models = models::load(&config.models);
+        let pipeline = config.observers.pipeline(models.loaded)?;
+        let mut sinks =
+            config.sinks.iter().map(SinkConfig::build).collect::<Result<Vec<_>, _>>()?;
+        sinks.extend(extra);
+        let status_file = config.status.enabled.then(|| StatusFile::new(&config.status.path));
+        Ok(Agent {
+            resource: resource_of(&environment),
+            collectors: config.collectors.build(),
+            store: SeriesStore::new(config.store.limits()),
+            incidents: IncidentTracker::new(config.observers.incidents.clone()),
+            publisher: Publisher::new(sinks),
+            models: models.status,
+            status_file,
+            status_failing: false,
+            started_at: Timestamp::now(),
+            ticks: 0,
+            last_tick: None,
+            pipeline,
+            environment,
+            config,
+        })
+    }
+}
+
+impl fmt::Debug for AgentBuilder {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("AgentBuilder")
+            .field("extra_sinks", &self.sinks.len())
+            .field("environment", &self.environment)
+            .finish_non_exhaustive()
+    }
+}
+
+pub struct Agent {
+    config: Config,
+    environment: Environment,
+    resource: Resource,
+    collectors: CollectorSet,
+    store: SeriesStore,
+    pipeline: Pipeline,
+    incidents: IncidentTracker,
+    publisher: Publisher,
+    models: ModelsStatus,
+    status_file: Option<StatusFile>,
+    status_failing: bool,
+    started_at: Timestamp,
+    ticks: u64,
+    last_tick: Option<TickReport>,
+}
+
+impl Agent {
+    pub fn builder(config: Config) -> AgentBuilder {
+        AgentBuilder::new(config)
+    }
+
+    pub fn new(config: Config) -> Result<Self, AgentError> {
+        AgentBuilder::new(config).build()
+    }
+
+    pub fn config(&self) -> &Config {
+        &self.config
+    }
+
+    pub fn environment(&self) -> &Environment {
+        &self.environment
+    }
+
+    pub fn resource(&self) -> &Resource {
+        &self.resource
+    }
+
+    pub fn models(&self) -> &ModelsStatus {
+        &self.models
+    }
+
+    pub fn store(&self) -> &SeriesStore {
+        &self.store
+    }
+
+    pub fn ticks(&self) -> u64 {
+        self.ticks
+    }
+
+    pub fn last_tick(&self) -> Option<&TickReport> {
+        self.last_tick.as_ref()
+    }
+
+    pub fn open_incidents(&self) -> impl Iterator<Item = &Incident> {
+        self.incidents.open_incidents()
+    }
+
+    pub fn status(&self, at: Timestamp) -> StatusReport {
+        self.snapshot(at, true)
+    }
+
+    pub fn tick(&mut self, at: Timestamp) -> TickReport {
+        let started = Instant::now();
+        let collection = self.collectors.collect(&CollectContext { paths: &self.config.paths, at });
+        let mut collector_errors = 0;
+        for failure in collection.failures.iter().filter(|failure| !failure.unavailable) {
+            collector_errors += 1;
+            warn!(collector = failure.collector, message = %failure.message, "a collector failed");
+        }
+        let mut samples = collection.samples;
+        samples.extend(self.vitals().samples(at));
+        self.store.ingest(&samples);
+        let output = self.pipeline.observe(&Update { at, samples: &samples, store: &self.store });
+        self.store.ingest(&output.samples);
+        for fault in &output.faults {
+            warn!(observer = %fault.observer, message = %fault.message, "an observer failed");
+        }
+        let events = self.incidents.record(at, &output.findings);
+        events.iter().for_each(log_incident);
+        let observer_faults = output.faults.len();
+        let findings = output.findings.len();
+        let incident_events = events.len();
+        let records = self.records(output.findings, events);
+        let sink_errors = self.publisher.publish(&records);
+        self.store.evict_stale(at, self.config.store.stale_after);
+        self.ticks += 1;
+        let report = TickReport {
+            at,
+            samples: samples.len(),
+            findings,
+            incident_events,
+            collector_errors,
+            observer_faults,
+            sink_errors,
+            duration: started.elapsed(),
+        };
+        self.last_tick = Some(report);
+        self.write_status(at, true);
+        debug!(
+            samples = report.samples,
+            findings = report.findings,
+            incident_events = report.incident_events,
+            duration_micros = u64::try_from(report.duration.as_micros()).unwrap_or(u64::MAX),
+            "round complete"
+        );
+        report
+    }
+
+    pub fn run(&mut self, shutdown: &Shutdown) {
+        info!(
+            version = env!("CARGO_PKG_VERSION"),
+            interval = ?self.config.agent.interval,
+            environment = %self.environment.summary(),
+            observers = self.pipeline.len(),
+            sinks = self.publisher.len(),
+            "the agent started"
+        );
+        self.write_status(Timestamp::now(), true);
+        let mut schedule = Schedule::new(Instant::now(), self.config.agent.interval);
+        while !shutdown.wait(schedule.due_in(Instant::now())) {
+            self.tick(Timestamp::now());
+            if schedule.advance(Instant::now()) {
+                warn!(interval = ?self.config.agent.interval, "a round took longer than the interval, missed rounds were skipped");
+            }
+        }
+        self.stop();
+    }
+
+    pub fn stop(&mut self) {
+        self.publisher.flush();
+        self.write_status(Timestamp::now(), false);
+        info!(ticks = self.ticks, "the agent stopped");
+    }
+
+    fn vitals(&self) -> Vitals {
+        let stats = self.pipeline.stats();
+        let totals = self.store.totals();
+        Vitals {
+            last_tick: self.last_tick.map(|tick| LastTick {
+                duration: tick.duration,
+                collector_errors: tick.collector_errors,
+            }),
+            series: self.store.len(),
+            samples_rejected: totals
+                .rejected_by_series_limit
+                .saturating_add(totals.rejected_not_finite)
+                .saturating_add(totals.rejected_out_of_order),
+            sink_errors: self.publisher.errors(),
+            observer_faults: stats.iter().map(|observer| observer.faults).sum(),
+            observers_disabled: stats.iter().filter(|observer| observer.disabled).count(),
+            open_incidents: self.incidents.open_count(),
+            models_loaded: self.models.loaded_count(),
+            models_rejected: self.models.rejected_count(),
+        }
+    }
+
+    fn records(&self, findings: Vec<Finding>, events: Vec<IncidentEvent>) -> Vec<Record> {
+        let findings = findings
+            .into_iter()
+            .map(|finding| Record::Finding { resource: self.resource.clone(), finding });
+        let events = events
+            .into_iter()
+            .map(|event| Record::Incident { resource: self.resource.clone(), event });
+        findings.chain(events).collect()
+    }
+
+    fn snapshot(&self, at: Timestamp, running: bool) -> StatusReport {
+        StatusReport {
+            version: env!("CARGO_PKG_VERSION").to_owned(),
+            running,
+            started_at: self.started_at,
+            updated_at: at,
+            interval: self.config.agent.interval,
+            ticks: self.ticks,
+            environment: self.environment.clone(),
+            last_tick: self.last_tick,
+            collectors: self.collectors.status().iter().map(CollectorReport::from).collect(),
+            observers: self.pipeline.stats(),
+            models: self.models.clone(),
+            sinks: self.publisher.statuses(),
+            store: StoreReport::of(&self.store),
+            incidents: self.incidents.open_incidents().cloned().collect(),
+        }
+    }
+
+    fn write_status(&mut self, at: Timestamp, running: bool) {
+        let Some(file) = &self.status_file else {
+            return;
+        };
+        let outcome = file.write(&self.snapshot(at, running));
+        match outcome {
+            Ok(()) if self.status_failing => {
+                info!(path = %self.status_path(), "the status file is writable again");
+                self.status_failing = false;
+            }
+            Err(error) if !self.status_failing => {
+                warn!(%error, "the status file cannot be written, health probes will fail");
+                self.status_failing = true;
+            }
+            _ => {}
+        }
+    }
+
+    fn status_path(&self) -> String {
+        self.status_file.as_ref().map(|file| file.path().display().to_string()).unwrap_or_default()
+    }
+}
+
+impl fmt::Debug for Agent {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Agent")
+            .field("ticks", &self.ticks)
+            .field("environment", &self.environment)
+            .field("pipeline", &self.pipeline)
+            .field("series", &self.store.len())
+            .finish_non_exhaustive()
+    }
+}
+
+fn resource_of(environment: &Environment) -> Resource {
+    let mut resource: Resource = environment
+        .labels()
+        .iter()
+        .map(|label| (label.key().to_owned(), label.value().to_owned()))
+        .collect();
+    resource.insert("service.name".to_owned(), "sysora-agent".to_owned());
+    resource.insert("service.version".to_owned(), env!("CARGO_PKG_VERSION").to_owned());
+    resource
+}
+
+fn log_incident(event: &IncidentEvent) {
+    let incident = &event.incident;
+    let domain = incident.domain.as_str();
+    match event.change {
+        IncidentChange::Opened => {
+            info!(incident = %incident.id, domain, severity = ?incident.severity, "incident opened");
+        }
+        IncidentChange::Updated => {
+            debug!(incident = %incident.id, domain, severity = ?incident.severity, "incident updated");
+        }
+        IncidentChange::Resolved => {
+            info!(incident = %incident.id, domain, peak = ?incident.peak_severity, "incident resolved");
+        }
+    }
+}

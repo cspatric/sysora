@@ -1,0 +1,56 @@
+#![allow(dead_code)]
+
+pub mod pack;
+
+use std::fs;
+use std::path::Path;
+
+use sysora_agent::{Config, ModelsConfig, StatusConfig};
+use sysora_host::HostPaths;
+use sysora_telemetry::Timestamp;
+
+const TOTAL_KIB: u64 = 1_000_000;
+
+pub struct FakeHost {
+    dir: tempfile::TempDir,
+}
+
+impl FakeHost {
+    pub fn new() -> Self {
+        Self { dir: tempfile::tempdir().unwrap() }
+    }
+
+    pub fn root(&self) -> &Path {
+        self.dir.path()
+    }
+
+    pub fn write(&self, relative: &str, content: &str) {
+        let path = self.root().join(relative);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, content).unwrap();
+    }
+
+    pub fn set_memory_used(&self, percent: u64) {
+        let available = TOTAL_KIB - TOTAL_KIB * percent / 100;
+        self.write(
+            "proc/meminfo",
+            &format!(
+                "MemTotal: {TOTAL_KIB} kB\nMemAvailable: {available} kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n"
+            ),
+        );
+    }
+
+    pub fn config(&self) -> Config {
+        Config {
+            paths: HostPaths::under(self.root()),
+            sinks: Vec::new(),
+            status: StatusConfig { enabled: false, ..StatusConfig::default() },
+            models: ModelsConfig { enabled: false, ..ModelsConfig::default() },
+            ..Config::default()
+        }
+    }
+}
+
+pub fn at(round: u64) -> Timestamp {
+    Timestamp::from_unix_millis(1_700_000_000_000 + round * 10_000)
+}
