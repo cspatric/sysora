@@ -1,0 +1,376 @@
+use std::any::Any;
+use std::collections::BTreeMap;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+use sysora_telemetry::{Sample, Timestamp};
+
+use crate::{Finding, Observer, Output, Phase, Update};
+
+const MAX_CONSECUTIVE_FAULTS: u32 = 3;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Fault {
+    pub observer: String,
+    pub message: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ObserverStats {
+    pub name: String,
+    pub runs: u64,
+    pub findings: u64,
+    pub faults: u64,
+    pub last_duration_micros: u64,
+    pub disabled: bool,
+    pub last_fault: Option<String>,
+}
+
+#[derive(Debug, Default)]
+pub struct PipelineOutput {
+    pub findings: Vec<Finding>,
+    pub samples: Vec<Sample>,
+    pub faults: Vec<Fault>,
+}
+
+struct Slot {
+    observer: Box<dyn Observer>,
+    stats: ObserverStats,
+    consecutive_panics: u32,
+    open: BTreeMap<String, Finding>,
+}
+
+#[derive(Default)]
+pub struct Pipeline {
+    slots: Vec<Slot>,
+}
+
+impl std::fmt::Debug for Pipeline {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("Pipeline").field("observers", &self.slots.len()).finish()
+    }
+}
+
+impl Pipeline {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    #[must_use]
+    pub fn with(mut self, observer: impl Observer + 'static) -> Self {
+        self.push(Box::new(observer));
+        self
+    }
+
+    pub fn push(&mut self, observer: Box<dyn Observer>) {
+        let stats = ObserverStats {
+            name: observer.name().to_owned(),
+            runs: 0,
+            findings: 0,
+            faults: 0,
+            last_duration_micros: 0,
+            disabled: false,
+            last_fault: None,
+        };
+        self.slots.push(Slot { observer, stats, consecutive_panics: 0, open: BTreeMap::new() });
+    }
+
+    pub fn len(&self) -> usize {
+        self.slots.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.slots.is_empty()
+    }
+
+    pub fn stats(&self) -> Vec<ObserverStats> {
+        self.slots.iter().map(|slot| slot.stats.clone()).collect()
+    }
+
+    pub fn observe(&mut self, update: &Update<'_>) -> PipelineOutput {
+        let mut result = PipelineOutput::default();
+        for slot in &mut self.slots {
+            if slot.stats.disabled {
+                continue;
+            }
+            let started = Instant::now();
+            let mut output = Output::new();
+            let outcome =
+                catch_unwind(AssertUnwindSafe(|| slot.observer.observe(update, &mut output)));
+            slot.stats.runs += 1;
+            slot.stats.last_duration_micros = micros(started.elapsed());
+            match outcome {
+                Ok(()) => slot.absorb(output, &mut result),
+                Err(payload) => {
+                    slot.panicked(&panic_message(payload.as_ref()), update.at, &mut result);
+                }
+            }
+        }
+        result
+    }
+}
+
+impl Slot {
+    fn absorb(&mut self, output: Output, result: &mut PipelineOutput) {
+        self.consecutive_panics = 0;
+        let (findings, samples, faults) = output.into_parts();
+        self.stats.findings += u64::try_from(findings.len()).unwrap_or(u64::MAX);
+        for finding in findings {
+            match finding.phase {
+                Phase::Raised | Phase::Updated => {
+                    self.open.insert(finding.id(), finding.clone());
+                }
+                Phase::Cleared => {
+                    self.open.remove(&finding.id());
+                }
+            }
+            result.findings.push(finding);
+        }
+        result.samples.extend(samples);
+        for message in faults {
+            self.record_fault(&message);
+            result.faults.push(Fault { observer: self.stats.name.clone(), message });
+        }
+    }
+
+    fn panicked(&mut self, message: &str, at: Timestamp, result: &mut PipelineOutput) {
+        self.record_fault(message);
+        result
+            .faults
+            .push(Fault { observer: self.stats.name.clone(), message: message.to_owned() });
+        self.consecutive_panics += 1;
+        if self.consecutive_panics < MAX_CONSECUTIVE_FAULTS {
+            return;
+        }
+        self.stats.disabled = true;
+        for (_, mut finding) in std::mem::take(&mut self.open) {
+            finding.phase = Phase::Cleared;
+            finding.at = at;
+            finding.summary = format!("{}: observer disabled after repeated faults", finding.rule);
+            result.findings.push(finding);
+        }
+    }
+
+    fn record_fault(&mut self, message: &str) {
+        self.stats.faults += 1;
+        self.stats.last_fault = Some(message.to_owned());
+    }
+}
+
+fn micros(elapsed: Duration) -> u64 {
+    u64::try_from(elapsed.as_micros()).unwrap_or(u64::MAX)
+}
+
+fn panic_message(payload: &(dyn Any + Send)) -> String {
+    payload
+        .downcast_ref::<&str>()
+        .map(|message| (*message).to_owned())
+        .or_else(|| payload.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| "the observer panicked".to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use sysora_telemetry::{Metric, Sample, SeriesKey, Timestamp, Unit};
+
+    use super::Pipeline;
+    use crate::testing::Harness;
+    use crate::{Domain, Finding, Observer, Output, Phase, Severity, Subject, Update};
+
+    struct Scripted {
+        name: &'static str,
+        script: Vec<Vec<Phase>>,
+        round: usize,
+    }
+
+    impl Scripted {
+        fn new(name: &'static str, script: Vec<Vec<Phase>>) -> Self {
+            Self { name, script, round: 0 }
+        }
+    }
+
+    impl Observer for Scripted {
+        fn name(&self) -> &str {
+            self.name
+        }
+
+        fn observe(&mut self, update: &Update<'_>, output: &mut Output) {
+            for phase in self.script.get(self.round).into_iter().flatten() {
+                output.finding(finding(self.name, *phase, update.at));
+            }
+            self.round += 1;
+            let metric = Metric::gauge("scripted.round", Unit::Count);
+            output.sample(Sample::new(&metric, 1.0, update.at));
+        }
+    }
+
+    struct Exploding;
+
+    impl Observer for Exploding {
+        fn name(&self) -> &'static str {
+            "exploding"
+        }
+
+        fn observe(&mut self, _update: &Update<'_>, _output: &mut Output) {
+            panic!("boom");
+        }
+    }
+
+    struct Complaining;
+
+    impl Observer for Complaining {
+        fn name(&self) -> &'static str {
+            "complaining"
+        }
+
+        fn observe(&mut self, _update: &Update<'_>, output: &mut Output) {
+            output.fault("something is off");
+        }
+    }
+
+    fn finding(observer: &str, phase: Phase, at: Timestamp) -> Finding {
+        Finding {
+            at,
+            observer: observer.to_owned(),
+            rule: "rule".to_owned(),
+            domain: Domain::Memory,
+            severity: Severity::Warning,
+            phase,
+            subject: Subject::of(&SeriesKey::bare("a.b")),
+            summary: "summary".to_owned(),
+            evidence: BTreeMap::new(),
+        }
+    }
+
+    fn run(pipeline: &mut Pipeline, harness: &Harness) -> super::PipelineOutput {
+        pipeline.observe(&Update { at: harness.at, samples: &[], store: &harness.store })
+    }
+
+    #[test]
+    fn runs_observers_in_registration_order_and_merges_their_output() {
+        let mut pipeline = Pipeline::new()
+            .with(Scripted::new("first", vec![vec![Phase::Raised]]))
+            .with(Scripted::new("second", vec![vec![Phase::Raised]]));
+        let harness = Harness::new();
+        let result = run(&mut pipeline, &harness);
+        let order: Vec<&str> = result.findings.iter().map(|f| f.observer.as_str()).collect();
+        assert_eq!(order, ["first", "second"]);
+        assert_eq!(result.samples.len(), 2);
+        assert_eq!(pipeline.len(), 2);
+    }
+
+    #[test]
+    fn counts_runs_findings_and_timing_per_observer() {
+        let mut pipeline = Pipeline::new().with(Scripted::new("only", vec![vec![Phase::Raised]]));
+        let harness = Harness::new();
+        run(&mut pipeline, &harness);
+        run(&mut pipeline, &harness);
+        let stats = pipeline.stats();
+        assert_eq!(stats[0].name, "only");
+        assert_eq!(stats[0].runs, 2);
+        assert_eq!(stats[0].findings, 1);
+        assert!(!stats[0].disabled);
+    }
+
+    #[test]
+    fn a_panic_is_contained_and_reported() {
+        let mut pipeline = Pipeline::new()
+            .with(Exploding)
+            .with(Scripted::new("healthy", vec![vec![Phase::Raised]]));
+        let harness = Harness::new();
+        let result = run(&mut pipeline, &harness);
+        assert_eq!(result.faults.len(), 1);
+        assert_eq!(result.faults[0].observer, "exploding");
+        assert_eq!(result.faults[0].message, "boom");
+        assert_eq!(result.findings.len(), 1);
+        assert_eq!(pipeline.stats()[0].faults, 1);
+    }
+
+    #[test]
+    fn repeated_panics_disable_the_observer_and_clear_what_it_had_open() {
+        struct OpensThenExplodes {
+            round: u32,
+        }
+
+        impl Observer for OpensThenExplodes {
+            fn name(&self) -> &'static str {
+                "flaky"
+            }
+
+            fn observe(&mut self, update: &Update<'_>, output: &mut Output) {
+                self.round += 1;
+                if self.round == 1 {
+                    output.finding(finding("flaky", Phase::Raised, update.at));
+                } else {
+                    panic!("again");
+                }
+            }
+        }
+
+        let mut pipeline = Pipeline::new().with(OpensThenExplodes { round: 0 });
+        let harness = Harness::new();
+        run(&mut pipeline, &harness);
+        run(&mut pipeline, &harness);
+        run(&mut pipeline, &harness);
+        let last = run(&mut pipeline, &harness);
+        assert_eq!(last.findings.len(), 1);
+        assert_eq!(last.findings[0].phase, Phase::Cleared);
+        assert!(last.findings[0].summary.contains("disabled after repeated faults"));
+        assert!(pipeline.stats()[0].disabled);
+
+        let after = run(&mut pipeline, &harness);
+        assert_eq!(after.faults, Vec::new());
+        assert_eq!(pipeline.stats()[0].runs, 4);
+    }
+
+    #[test]
+    fn a_successful_round_resets_the_panic_streak() {
+        struct EveryOther {
+            round: u32,
+        }
+
+        impl Observer for EveryOther {
+            fn name(&self) -> &'static str {
+                "every-other"
+            }
+
+            fn observe(&mut self, _update: &Update<'_>, _output: &mut Output) {
+                self.round += 1;
+                assert_eq!(self.round % 2, 0, "odd");
+            }
+        }
+
+        let mut pipeline = Pipeline::new().with(EveryOther { round: 0 });
+        let harness = Harness::new();
+        for _ in 0..10 {
+            run(&mut pipeline, &harness);
+        }
+        assert!(!pipeline.stats()[0].disabled);
+        assert_eq!(pipeline.stats()[0].faults, 5);
+    }
+
+    #[test]
+    fn soft_faults_are_reported_without_disabling() {
+        let mut pipeline = Pipeline::new().with(Complaining);
+        let harness = Harness::new();
+        for _ in 0..5 {
+            let result = run(&mut pipeline, &harness);
+            assert_eq!(result.faults.len(), 1);
+        }
+        let stats = &pipeline.stats()[0];
+        assert!(!stats.disabled);
+        assert_eq!(stats.faults, 5);
+        assert_eq!(stats.last_fault.as_deref(), Some("something is off"));
+    }
+
+    #[test]
+    fn an_empty_pipeline_is_valid() {
+        let mut pipeline = Pipeline::new();
+        assert!(pipeline.is_empty());
+        let result = run(&mut pipeline, &Harness::new());
+        assert_eq!(result.findings, Vec::new());
+    }
+}
