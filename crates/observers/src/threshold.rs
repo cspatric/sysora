@@ -1,0 +1,476 @@
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use sysora_event_engine::Series;
+use sysora_telemetry::Timestamp;
+
+use crate::episodes::{Episodes, Hysteresis};
+use crate::format::number;
+use crate::rule::{
+    Evaluation, Origin, Rule, RuleProblem, Selector, check_finite, check_hysteresis,
+    check_identity, default_clear_after, default_raise_after, run_rule,
+};
+use crate::{Domain, Observer, Output, Severity, Update};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Signal {
+    #[default]
+    Latest,
+    Delta,
+}
+
+impl Signal {
+    fn read(self, series: &Series, now: Timestamp) -> Option<f64> {
+        match self {
+            Self::Latest => series.latest().map(|point| point.value),
+            Self::Delta => {
+                let window = series.window_last(2);
+                let [previous, latest] = window.points() else {
+                    return None;
+                };
+                (latest.at == now).then_some(latest.value - previous.value)
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Comparison {
+    Above,
+    Below,
+}
+
+impl Comparison {
+    fn breached(self, value: f64, limit: f64) -> bool {
+        match self {
+            Self::Above => value > limit,
+            Self::Below => value < limit,
+        }
+    }
+
+    const fn word(self) -> &'static str {
+        match self {
+            Self::Above => "above",
+            Self::Below => "below",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ThresholdRule {
+    pub id: String,
+    pub description: String,
+    pub metric: String,
+    #[serde(default)]
+    pub labels: BTreeMap<String, String>,
+    pub domain: Domain,
+    #[serde(default)]
+    pub signal: Signal,
+    pub comparison: Comparison,
+    #[serde(default)]
+    pub warning: Option<f64>,
+    #[serde(default)]
+    pub critical: Option<f64>,
+    #[serde(default = "default_raise_after")]
+    pub raise_after: u32,
+    #[serde(default = "default_clear_after")]
+    pub clear_after: u32,
+}
+
+impl ThresholdRule {
+    pub fn new(
+        id: impl Into<String>,
+        description: impl Into<String>,
+        metric: impl Into<String>,
+        domain: Domain,
+        comparison: Comparison,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            description: description.into(),
+            metric: metric.into(),
+            labels: BTreeMap::new(),
+            domain,
+            signal: Signal::Latest,
+            comparison,
+            warning: None,
+            critical: None,
+            raise_after: default_raise_after(),
+            clear_after: default_clear_after(),
+        }
+    }
+
+    #[must_use]
+    pub fn warn(mut self, limit: f64) -> Self {
+        self.warning = Some(limit);
+        self
+    }
+
+    #[must_use]
+    pub fn crit(mut self, limit: f64) -> Self {
+        self.critical = Some(limit);
+        self
+    }
+
+    #[must_use]
+    pub fn labeled(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
+        self.labels.insert(key.into(), value.into());
+        self
+    }
+
+    #[must_use]
+    pub fn on_delta(mut self) -> Self {
+        self.signal = Signal::Delta;
+        self
+    }
+
+    #[must_use]
+    pub fn sustain(mut self, raise_after: u32, clear_after: u32) -> Self {
+        self.raise_after = raise_after;
+        self.clear_after = clear_after;
+        self
+    }
+
+    fn severity_for(&self, value: f64) -> Option<Severity> {
+        if self.critical.is_some_and(|limit| self.comparison.breached(value, limit)) {
+            return Some(Severity::Critical);
+        }
+        if self.warning.is_some_and(|limit| self.comparison.breached(value, limit)) {
+            return Some(Severity::Warning);
+        }
+        None
+    }
+
+    fn limit_for(&self, severity: Severity) -> Option<f64> {
+        match severity {
+            Severity::Critical => self.critical.or(self.warning),
+            _ => self.warning.or(self.critical),
+        }
+    }
+
+    fn evaluate(&self, series: &Series, now: Timestamp) -> Evaluation {
+        let Some(value) = self.signal.read(series, now) else {
+            return Evaluation::quiet();
+        };
+        let severity = self.severity_for(value);
+        let limit = severity.and_then(|severity| self.limit_for(severity));
+        match limit {
+            Some(limit) => Evaluation::new(
+                severity,
+                format!("is {} ({} {})", number(value), self.comparison.word(), number(limit)),
+                &[("value", value), ("threshold", limit)],
+            ),
+            None => Evaluation::new(severity, format!("is {}", number(value)), &[("value", value)]),
+        }
+    }
+}
+
+impl Rule for ThresholdRule {
+    fn id(&self) -> &str {
+        &self.id
+    }
+
+    fn validate(&self) -> Result<(), RuleProblem> {
+        check_identity(&self.id, &self.metric)?;
+        check_hysteresis(self.raise_after, self.clear_after)?;
+        match (self.warning, self.critical) {
+            (None, None) => Err(RuleProblem::NoThreshold),
+            (Some(warning), Some(critical)) => {
+                check_finite("warning", warning)?;
+                check_finite("critical", critical)?;
+                let ordered = match self.comparison {
+                    Comparison::Above => warning <= critical,
+                    Comparison::Below => warning >= critical,
+                };
+                if ordered { Ok(()) } else { Err(RuleProblem::ThresholdOrder) }
+            }
+            (Some(limit), None) => check_finite("warning", limit),
+            (None, Some(limit)) => check_finite("critical", limit),
+        }
+    }
+}
+
+#[derive(Debug)]
+struct State {
+    rule: ThresholdRule,
+    episodes: Episodes,
+}
+
+#[derive(Debug)]
+pub struct ThresholdObserver {
+    states: Vec<State>,
+}
+
+impl ThresholdObserver {
+    pub fn new(rules: Vec<ThresholdRule>) -> Self {
+        let states = rules
+            .into_iter()
+            .map(|rule| {
+                let episodes = Episodes::new(Hysteresis::new(rule.raise_after, rule.clear_after));
+                State { rule, episodes }
+            })
+            .collect();
+        Self { states }
+    }
+
+    pub fn rule_count(&self) -> usize {
+        self.states.len()
+    }
+}
+
+impl Observer for ThresholdObserver {
+    fn name(&self) -> &'static str {
+        "threshold"
+    }
+
+    fn observe(&mut self, update: &Update<'_>, output: &mut Output) {
+        for state in &mut self.states {
+            let rule = &state.rule;
+            let origin = Origin {
+                observer: "threshold",
+                rule: &rule.id,
+                description: &rule.description,
+                domain: rule.domain,
+            };
+            let selector = Selector { metric: &rule.metric, labels: &rule.labels };
+            run_rule(&mut state.episodes, &origin, &selector, update, output, |series| {
+                rule.evaluate(series, update.at)
+            });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Comparison, ThresholdObserver, ThresholdRule};
+    use crate::rule::{Rule, RuleProblem};
+    use crate::testing::Harness;
+    use crate::{Domain, Phase, Severity};
+
+    fn memory_rule() -> ThresholdRule {
+        ThresholdRule::new(
+            "memory.high_usage",
+            "Memory usage is high",
+            "mem.used_percent",
+            Domain::Memory,
+            Comparison::Above,
+        )
+        .warn(90.0)
+        .crit(97.0)
+        .sustain(2, 2)
+    }
+
+    fn observer(rule: ThresholdRule) -> ThresholdObserver {
+        ThresholdObserver::new(vec![rule])
+    }
+
+    #[test]
+    fn stays_silent_while_the_value_is_within_limits() {
+        let mut harness = Harness::new();
+        let mut observer = observer(memory_rule());
+        let findings = harness.series(&mut observer, "mem.used_percent", &[50.0, 60.0, 89.0, 90.0]);
+        assert_eq!(findings, Vec::new());
+    }
+
+    #[test]
+    fn raises_after_the_sustain_count_and_names_the_limit() {
+        let mut harness = Harness::new();
+        let mut observer = observer(memory_rule());
+        let findings = harness.series(&mut observer, "mem.used_percent", &[91.0, 92.0]);
+        assert_eq!(findings.len(), 1);
+        let finding = &findings[0];
+        assert_eq!(finding.phase, Phase::Raised);
+        assert_eq!(finding.severity, Severity::Warning);
+        assert_eq!(finding.observer, "threshold");
+        assert_eq!(finding.rule, "memory.high_usage");
+        assert_eq!(finding.summary, "Memory usage is high: mem.used_percent is 92 (above 90)");
+        assert!((finding.evidence["value"] - 92.0).abs() < 1e-9);
+        assert!((finding.evidence["threshold"] - 90.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn escalates_to_critical_and_clears_when_the_value_recovers() {
+        let mut harness = Harness::new();
+        let mut observer = observer(memory_rule());
+        let findings =
+            harness.series(&mut observer, "mem.used_percent", &[91.0, 91.0, 98.0, 40.0, 40.0]);
+        let phases: Vec<(Phase, Severity)> =
+            findings.iter().map(|finding| (finding.phase, finding.severity)).collect();
+        assert_eq!(
+            phases,
+            [
+                (Phase::Raised, Severity::Warning),
+                (Phase::Updated, Severity::Critical),
+                (Phase::Cleared, Severity::Critical),
+            ]
+        );
+        assert!(findings[2].summary.ends_with("is back within limits"));
+    }
+
+    #[test]
+    fn below_comparisons_fire_when_the_value_drops() {
+        let rule = ThresholdRule::new(
+            "storage.low_space",
+            "Free space is low",
+            "fs.avail_bytes",
+            Domain::Storage,
+            Comparison::Below,
+        )
+        .crit(1_000.0)
+        .sustain(1, 1);
+        let mut harness = Harness::new();
+        let mut observer = observer(rule);
+        let findings = harness.series(&mut observer, "fs.avail_bytes", &[5_000.0, 900.0]);
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0].severity, Severity::Critical);
+        assert!(findings[0].summary.contains("below 1000"));
+    }
+
+    #[test]
+    fn label_filters_select_only_matching_series() {
+        let rule = ThresholdRule::new(
+            "memory.pressure",
+            "Memory pressure",
+            "pressure.some_avg10",
+            Domain::Memory,
+            Comparison::Above,
+        )
+        .labeled("resource", "memory")
+        .warn(10.0)
+        .sustain(1, 1);
+        let mut harness = Harness::new();
+        harness.feed("pressure.some_avg10", &[("resource", "cpu")], 90.0);
+        harness.feed("pressure.some_avg10", &[("resource", "memory")], 50.0);
+        let mut observer = observer(rule);
+        let output = harness.observe(&mut observer);
+        assert_eq!(output.findings().len(), 1);
+        assert_eq!(output.findings()[0].subject.labels["resource"], "memory");
+    }
+
+    #[test]
+    fn every_matching_series_has_its_own_episode() {
+        let rule = ThresholdRule::new(
+            "storage.fs_full",
+            "Filesystem is nearly full",
+            "fs.used_percent",
+            Domain::Storage,
+            Comparison::Above,
+        )
+        .warn(85.0)
+        .sustain(1, 1);
+        let mut harness = Harness::new();
+        harness.feed("fs.used_percent", &[("mount", "/")], 95.0);
+        harness.feed("fs.used_percent", &[("mount", "/data")], 10.0);
+        let mut observer = observer(rule);
+        let output = harness.observe(&mut observer);
+        assert_eq!(output.findings().len(), 1);
+        assert_eq!(output.findings()[0].subject.labels["mount"], "/");
+    }
+
+    #[test]
+    fn delta_rules_fire_on_increases_and_stop_when_the_counter_is_flat() {
+        let rule = ThresholdRule::new(
+            "memory.oom_kill",
+            "The kernel killed a process",
+            "vm.oom_kills_total",
+            Domain::Memory,
+            Comparison::Above,
+        )
+        .crit(0.0)
+        .on_delta()
+        .sustain(1, 2);
+        let mut harness = Harness::new();
+        let mut observer = observer(rule);
+        let findings =
+            harness.series(&mut observer, "vm.oom_kills_total", &[3.0, 3.0, 4.0, 4.0, 4.0]);
+        let phases: Vec<Phase> = findings.iter().map(|finding| finding.phase).collect();
+        assert_eq!(phases, [Phase::Raised, Phase::Cleared]);
+        assert!((findings[0].evidence["value"] - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_series_that_disappears_clears_its_finding() {
+        let mut harness = Harness::new();
+        let mut observer = observer(memory_rule().sustain(1, 5));
+        harness.series(&mut observer, "mem.used_percent", &[95.0]);
+        harness.store.evict_stale(
+            sysora_telemetry::Timestamp::from_unix_millis(u64::MAX / 2),
+            std::time::Duration::from_secs(1),
+        );
+        let output = harness.observe(&mut observer);
+        assert_eq!(output.findings().len(), 1);
+        assert_eq!(output.findings()[0].phase, Phase::Cleared);
+        assert!(output.findings()[0].summary.ends_with("stopped reporting"));
+    }
+
+    #[test]
+    fn validation_catches_misconfigured_rules() {
+        let valid = memory_rule();
+        assert!(valid.validate().is_ok());
+
+        let mut rule = valid.clone();
+        rule.warning = None;
+        rule.critical = None;
+        assert_eq!(rule.validate(), Err(RuleProblem::NoThreshold));
+
+        let mut rule = valid.clone();
+        rule.warning = Some(99.0);
+        assert_eq!(rule.validate(), Err(RuleProblem::ThresholdOrder));
+
+        let mut rule = valid.clone();
+        rule.comparison = Comparison::Below;
+        assert_eq!(rule.validate(), Err(RuleProblem::ThresholdOrder));
+
+        let mut rule = valid.clone();
+        rule.critical = Some(f64::NAN);
+        assert_eq!(rule.validate(), Err(RuleProblem::NotFinite { field: "critical" }));
+
+        let mut rule = valid.clone();
+        rule.metric = " ".to_owned();
+        assert_eq!(rule.validate(), Err(RuleProblem::EmptyMetric));
+
+        let mut rule = valid;
+        rule.raise_after = 0;
+        assert_eq!(
+            rule.validate(),
+            Err(RuleProblem::TooSmall { field: "raise_after", minimum: 1 })
+        );
+    }
+
+    #[test]
+    fn rules_parse_from_toml_with_defaults() {
+        let rule: ThresholdRule = toml::from_str(
+            r#"
+id = "custom.disk"
+description = "Disk is busy"
+metric = "disk.busy_percent"
+domain = "storage"
+comparison = "above"
+warning = 90.0
+"#,
+        )
+        .unwrap();
+        assert_eq!(rule.raise_after, 3);
+        assert_eq!(rule.clear_after, 3);
+        assert!(rule.labels.is_empty());
+        assert!(rule.validate().is_ok());
+    }
+
+    #[test]
+    fn unknown_rule_keys_are_rejected() {
+        let result: Result<ThresholdRule, _> = toml::from_str(
+            r#"
+id = "x"
+description = "x"
+metric = "x"
+domain = "memory"
+comparison = "above"
+warn = 1.0
+"#,
+        );
+        assert!(result.is_err());
+    }
+}

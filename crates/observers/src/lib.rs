@@ -1,16 +1,26 @@
 
+mod anomaly;
+mod baseline;
 mod episodes;
 mod finding;
+mod forecast;
 mod format;
 mod observer;
 mod pipeline;
 mod rule;
+mod shift;
+mod threshold;
 
 #[cfg(test)]
 mod testing;
 
+pub use anomaly::{AnomalyObserver, AnomalyRule};
+pub use baseline::Direction;
 pub use episodes::{Episodes, Hysteresis, Transition, Vanished};
 pub use finding::{Domain, Finding, Phase, Severity, Subject};
+pub use forecast::{ForecastObserver, ForecastRule};
 pub use observer::{Observer, Output, Update};
 pub use pipeline::{Fault, ObserverStats, Pipeline, PipelineOutput};
 pub use rule::{Rule, RuleProblem};
+pub use shift::{ShiftObserver, ShiftRule};
+pub use threshold::{Comparison, Signal, ThresholdObserver, ThresholdRule};
