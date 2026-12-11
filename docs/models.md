@@ -88,19 +88,23 @@ Why Sysora's own models for the host by default: no pretrained model exists for 
 
 ### Third-party candidates
 
-License and size facts below were checked against Hugging Face model cards and pages on 2026-12-11. **Re-verify the license and pin an exact revision before use.**
+Licenses were checked against the **official** Hugging Face repositories on 2026-12-11. The full review, the exact revisions checked and the caveats are in [third-party-models.md](third-party-models.md). **Re-verify and pin an exact revision before use.**
 
-| Candidate | Possible role | Size | Fits 100 MB host budget? | License (per model card) | Notes |
+| Candidate | Possible role | Size | Fits 100 MB host budget? | License (official source) | Notes |
 |---|---|---|---|---|---|
-| [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2) | Embed baseline at the Hub; optional host-side log embedder | ~22.7M params; ONNX ≈ 90 MB FP32, ≈ 23 MB INT8 | **INT8 yes** (≈ 23 MB). FP32 leaves almost no room. | Apache-2.0 | General text model. Compare against lexical search and a contrastively fine-tuned variant. |
-| [Chronos-Bolt-Tiny](https://huggingface.co/amazon/chronos-bolt-tiny) | Zero-shot forecaster on hosts and Lab baseline | ~9M params (8.65M F32 ≈ 35 MB) | **Yes** (≈ 35 MB FP32) | Apache-2.0 | Only on hosts if it beats Nano in benchmarks at acceptable CPU cost and runs in a light runtime. ONNX export not verified. |
-| [IBM Granite TTM r2](https://huggingface.co/ibm-granite/granite-timeseries-ttm-r2) | Same as above | ~805k params reported by secondary sources (≈ 3 MB FP32 if correct), **not confirmed** on the model card | **Yes** | Apache-2.0 (Granite line; IBM's separate research releases differ) | Loads through the `granite-tsfm` package. Confirm which release you use. |
-| [SmolLM2-135M-Instruct](https://huggingface.co/unsloth/SmolLM2-135M-Instruct-GGUF/tree/main) (GGUF repackaging) | Smallest practical LLM, for reference | Q4_K_M ≈ 105 MB | **No**: over budget before the KV cache | **Not verified** | Shown only to mark the LLM boundary. Quality for tool calling is untested. |
-| [Qwen3-0.6B](https://huggingface.co/bartowski/Qwen_Qwen3-0.6B-GGUF) (GGUF repackaging) | Small LLM, for reference | Q4_K_M ≈ 460–485 MB | **No** | Apache-2.0 reported (repackagers; confirm on the original card) | Not a host component. |
-| [Qwen3-4B](https://huggingface.co/Qwen/Qwen3-4B), Qwen3-1.7B | Reasoner base | ~1–3 GB at Q4 | No (Hub) | Apache-2.0 (4B confirmed on the card; 1.7B only via secondary sources) | Candidates named in the specification. |
-| SmolLM3-3B, Qwen2.5-Coder-1.5B-Instruct, OLMo 2 1B | Reasoner alternatives | ~1–2 GB at Q4 | No (Hub) | **Not verified** | Check before shortlisting. |
+| [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2) | Embed baseline at the Hub; optional host-side log embedder | 22,713,728 params; ONNX ≈ 90 MB FP32, ≈ 23 MB INT8 (from file listings) | **INT8 yes** (≈ 23 MB). FP32 leaves almost no room. | Apache-2.0 | General text model. Compare against lexical search and a contrastively fine-tuned variant. |
+| [Chronos-Bolt-Tiny](https://huggingface.co/amazon/chronos-bolt-tiny) | Zero-shot forecaster on hosts and Lab baseline | 8,652,672 params (≈ 35 MB FP32) | **Yes** | Apache-2.0 | Only on hosts if it beats Nano in benchmarks at acceptable CPU cost and runs in a light runtime. ONNX export not verified. |
+| [IBM Granite TTM r2](https://huggingface.co/ibm-granite/granite-timeseries-ttm-r2) | Same as above | 805,280 params per Hugging Face metadata (the card says "starting from 1M"); ≈ 3 MB FP32 | **Yes** | Apache-2.0 | **Never** use the separate `ibm-research/ttm-research-r2`: it is CC-BY-NC-SA-4.0, research only. |
+| [SmolLM2-135M-Instruct](https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct) | Smallest practical LLM, for reference | 134,515,008 params; Q4_K_M ≈ 105 MB (GGUF repackagings) | **No**: over budget before the KV cache | Apache-2.0 | Shown only to mark the LLM boundary. Quality for tool calling is untested. |
+| [Qwen3-0.6B](https://huggingface.co/Qwen/Qwen3-0.6B) | Small LLM, for reference | 751,632,384 params; Q4_K_M ≈ 460–485 MB (GGUF repackagings) | **No** | Apache-2.0 | Not a host component. |
+| [Qwen3-4B](https://huggingface.co/Qwen/Qwen3-4B), [Qwen3-1.7B](https://huggingface.co/Qwen/Qwen3-1.7B) | Reasoner base | 4.02B and 2.03B params; ~1–3 GB at Q4 | No (Hub) | Apache-2.0, with a `LICENSE` file; base models also Apache-2.0 | Candidates named in the specification. |
+| [Qwen2.5-Coder-1.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct) | Reasoner alternative (code-oriented) | 1.54B params | No (Hub) | Apache-2.0, with a `LICENSE` file | Named in the specification. |
+| [SmolLM3-3B](https://huggingface.co/HuggingFaceTB/SmolLM3-3B) | Reasoner alternative | 3.08B params | No (Hub) | Apache-2.0 | Named in the specification. |
+| [OLMo 2 1B](https://huggingface.co/allenai/OLMo-2-0425-1B) | Reasoner alternative | 1.48B params | No (Hub) | Apache-2.0 | The Instruct variant's card adds "intended for research and educational use". Fine-tune from the base model and clarify before shipping Instruct-derived weights. |
 
 Time-series foundation models are **comparators first**. They are the kind of strong baseline the research question requires Sysora's compact models to beat or match at lower cost, and they move onto hosts only if the numbers justify it.
+
+Third-party weights are **pulled from the original repository at a pinned revision, not redistributed**, unless a later decision says otherwise (see [usage patterns](third-party-models.md#usage-patterns)).
 
 ## Micro-agents (Sysora Nano)
 
@@ -158,7 +162,7 @@ Techniques to explore **only when there is a measurable hypothesis**: continued 
 
 ## Training the Reasoner
 
-### Base model candidates (verify license and current revision first)
+### Base model candidates (license reviewed, see [third-party-models.md](third-party-models.md))
 
 Qwen3-1.7B/4B, Qwen2.5-Coder-1.5B-Instruct, SmolLM3-3B, OLMo 2 1B. Foundation models: <https://huggingface.co/models>.
 

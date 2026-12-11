@@ -1,0 +1,114 @@
+# Third-party models: license review
+
+This page records what the **official sources** say about the license of each third-party model Sysora might use, which exact revision was checked, and what that means for an open-source library.
+
+> This is an engineering review, **not legal advice**. Have someone qualified review it before the first public release.
+
+- **Checked on:** 2026-12-11.
+- **Sources read:** the official Hugging Face repositories: the model card (YAML front matter and body), the `LICENSE` file when one exists, and the Hugging Face API metadata (`sha`, `lastModified`, license tags, parameter count).
+- **Scope:** each verdict holds **only for the revision listed below**. Licenses can change between revisions, so pin the revision and re-check before every release.
+
+## Bottom line
+
+Yes, the shortlisted models can be used in an Apache-2.0 open-source library, with these conditions:
+
+1. Every shortlisted model declares **Apache-2.0** (the one MIT-licensed model is an upstream base, not a candidate).
+2. **Never use** `ibm-research/ttm-research-r2`. It is `cc-by-nc-sa-4.0`, "research-use only". Use `ibm-granite/granite-timeseries-ttm-r2` instead.
+3. **Prefer pull-on-demand over redistribution.** If Sysora downloads weights from the original repository at a pinned revision, on the user's request, Sysora does not redistribute them and carries far fewer obligations. See [Usage patterns](#usage-patterns).
+4. One open qualifier: the card of `allenai/OLMo-2-0425-1B-Instruct` says the model is "intended for research and educational use" next to its Apache-2.0 statement. Do not ship derivatives of that variant until this is clarified.
+
+## Review results
+
+| Model | Declared license | `LICENSE` file in repo | Upstream base (license) | Parameters | Verdict |
+|---|---|---|---|---|---|
+| [sentence-transformers/all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2) | Apache-2.0 | Not found | nreimers/MiniLM-L6-H384-uncased (MIT) | 22,713,728 | OK. Training data (about 1B sentence pairs) is listed without license terms. |
+| [amazon/chronos-bolt-tiny](https://huggingface.co/amazon/chronos-bolt-tiny) | Apache-2.0 | Not found | google/t5-efficient-tiny (Apache-2.0) | 8,652,672 | OK for the weights. The card says the companion GitHub package is "intended for research purposes": read that package's own license before depending on it. |
+| [ibm-granite/granite-timeseries-ttm-r2](https://huggingface.co/ibm-granite/granite-timeseries-ttm-r2) | Apache-2.0 | Not found | Not stated | 805,280 (the card says "starting from 1M params") | OK. Do **not** confuse with `ibm-research/ttm-research-r2` (CC-BY-NC-SA-4.0). |
+| [Qwen/Qwen3-4B](https://huggingface.co/Qwen/Qwen3-4B) | Apache-2.0 | Yes, standard Apache-2.0 text ("Copyright 2024 Alibaba Cloud") | Qwen/Qwen3-4B-Base (Apache-2.0) | 4,022,468,096 | OK. |
+| [Qwen/Qwen3-1.7B](https://huggingface.co/Qwen/Qwen3-1.7B) | Apache-2.0 | Yes, same text | Qwen/Qwen3-1.7B-Base (Apache-2.0) | 2,031,739,904 | OK. |
+| [Qwen/Qwen3-0.6B](https://huggingface.co/Qwen/Qwen3-0.6B) | Apache-2.0 | Yes, same text | Qwen/Qwen3-0.6B-Base (not checked) | 751,632,384 | OK for the model itself. Reference only, not shortlisted. |
+| [Qwen/Qwen2.5-Coder-1.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct) | Apache-2.0 | Yes, same text | Qwen/Qwen2.5-Coder-1.5B (Apache-2.0), itself based on Qwen/Qwen2.5-1.5B (not checked) | 1,543,714,304 | OK. |
+| [HuggingFaceTB/SmolLM2-135M-Instruct](https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct) | Apache-2.0 | Not found | HuggingFaceTB/SmolLM2-135M (Apache-2.0) | 134,515,008 | OK. Post-training used public datasets and UltraFeedback (DPO) without license terms in the card. |
+| [HuggingFaceTB/SmolLM3-3B](https://huggingface.co/HuggingFaceTB/SmolLM3-3B) | Apache-2.0 | Not found | HuggingFaceTB/SmolLM3-3B-Base (Apache-2.0) | 3,075,098,624 | OK. |
+| [allenai/OLMo-2-0425-1B](https://huggingface.co/allenai/OLMo-2-0425-1B) | Apache-2.0 | Not found | n/a (this is the base) | 1,484,916,736 | OK. "The code and model are released under Apache 2.0." |
+| [allenai/OLMo-2-0425-1B-Instruct](https://huggingface.co/allenai/OLMo-2-0425-1B-Instruct) | Apache-2.0 | Not found | allenai/OLMo-2-0425-1B-RLVR1 (intermediate, not published as a separate repo) | 1,484,916,736 | **Caution.** The card adds "intended for research and educational use". Use the base model for our own fine-tuning, and clarify before shipping Instruct-derived weights. |
+| [ibm-research/ttm-research-r2](https://huggingface.co/ibm-research/ttm-research-r2) | CC-BY-NC-SA-4.0 | Not checked | n/a | n/a | **Do not use.** Research use only, non-commercial. |
+
+Notes on the table:
+
+- "Not found" for the `LICENSE` file means no file with that exact name at the repository root. For the SmolLM and OLMo repos the API file listing confirms it; for MiniLM, Chronos and TTM only that path was tried. In those repos the card metadata is the only license declaration.
+- Parameter counts are the `safetensors.total` values from the Hugging Face API, except for OLMo and SmolLM, which are also stated by the cards.
+- "Not checked" means the upstream repository was not read in this review.
+
+## Pinned revisions
+
+The review applies to these exact commits (from the Hugging Face API on 2026-12-11):
+
+| Repository | Revision (`sha`) | Last modified |
+|---|---|---|
+| sentence-transformers/all-MiniLM-L6-v2 | `1110a243fdf4706b3f48f1d95db1a4f5529b4d41` | 2026-06-01 |
+| amazon/chronos-bolt-tiny | `a0e552de83495b5c28c14c71c374f3e33280b340` | 2025-11-21 |
+| ibm-granite/granite-timeseries-ttm-r2 | `d6a79570cac0f33d526601cd3a0fc7c80a8f9a2f` | 2025-02-26 |
+| Qwen/Qwen3-4B | `1cfa9a7208912126459214e8b04321603b3df60c` | 2025-07-26 |
+| Qwen/Qwen3-1.7B | `70d244cc86ccca08cf5af4e1e306ecf908b1ad5e` | 2025-07-26 |
+| Qwen/Qwen3-0.6B | `c1899de289a04d12100db370d81485cdf75e47ca` | 2025-07-26 |
+| Qwen/Qwen2.5-Coder-1.5B-Instruct | `2e1fd397ee46e1388853d2af2c993145b0f1098a` | 2025-01-12 |
+| HuggingFaceTB/SmolLM2-135M-Instruct | `12fd25f77366fa6b3b4b768ec3050bf629380bac` | 2025-09-22 |
+| HuggingFaceTB/SmolLM3-3B | `a07cc9a04f16550a088caea529712d1d335b0ac1` | 2025-09-10 |
+| allenai/OLMo-2-0425-1B | `a1847dff35000b4271fa70afc5db10fd29fedbdf` | 2025-05-28 |
+| allenai/OLMo-2-0425-1B-Instruct | `48d788eca847d4d7548f375ad03d3c9312f6139e` | 2025-04-30 |
+
+Upstream bases that were checked:
+
+| Repository | License | Revision (`sha`) |
+|---|---|---|
+| nreimers/MiniLM-L6-H384-uncased | MIT | `3276f0fac9d818781d7a1327b3ff818fc4e643c0` |
+| google/t5-efficient-tiny | Apache-2.0 | `3441d7e8bf3f89841f366d39452b95200416e4a9` |
+| Qwen/Qwen3-4B-Base | Apache-2.0 | `906bfd4b4dc7f14ee4320094d8b41684abff8539` |
+| Qwen/Qwen3-1.7B-Base | Apache-2.0 | `ea980cb0a6c2ae4b936e82123acc929f1cec04c1` |
+| Qwen/Qwen2.5-Coder-1.5B | Apache-2.0 | `df3ce67c0e24480f20468b6ef2894622d69eb73b` |
+| HuggingFaceTB/SmolLM2-135M | Apache-2.0 | `93efa2f097d58c2a74874c7e644dbc9b0cee75a2` |
+| HuggingFaceTB/SmolLM3-3B-Base | Apache-2.0 | `d78a42f79198603e614095753484a04c10c2b940` |
+
+## Usage patterns
+
+### Pull on demand (recommended)
+
+`sysora models pull <name>` downloads the weights from the **original repository**, at a **pinned revision**, and verifies their hash (see [distribution.md](distribution.md)). Sysora's own repository then contains only the model identifier, revision, expected hashes and license metadata, and never the weights.
+
+- Sysora does not redistribute the weights, so Apache-2.0 §4 obligations stay with whoever redistributes.
+- `sysora models list` should show each model's license and source so users know what they are running.
+
+### Redistribute (bundle, or publish our own derivatives)
+
+This applies when weights are shipped inside a package, or when we publish fine-tuned adapters, merged weights or GGUF quantizations of a third-party model. Apache-2.0 §4 then requires, at minimum:
+
+- giving recipients a copy of the Apache-2.0 license;
+- keeping the copyright, patent, trademark and attribution notices, and any `NOTICE` content;
+- marking modified files with prominent notices that they were changed.
+
+Also:
+
+- The license grants **no trademark rights** (§6). Do not name a derivative as if it were an official release (for example, as an official Qwen model). Name the base model and revision in the model card as lineage instead.
+- Publish a model card with the base model, exact revision, what was changed, training data and its licenses, and the license of the result. Never claim from-scratch pretraining for a derived model.
+- Ship a `THIRD_PARTY_LICENSES` (or `NOTICE`) file with the package. The Apache-2.0 text can be copied from <https://www.apache.org/licenses/LICENSE-2.0>.
+
+## Residual risks and unknowns
+
+1. **Training-data provenance.** The model license covers the weights. The cards generally do not state the licenses of the data the models were trained on (for example, MiniLM's sentence pairs, SmolLM2's DPO data, the OLMo data mixes). This is a risk the ecosystem broadly accepts, but it is not a guarantee.
+2. **No `LICENSE` file in most non-Qwen repositories.** The metadata and card text are the only declarations. When redistributing, copy the license text and any attribution from the card.
+3. **Cards are silent on derivatives.** None of the cards explicitly addresses fine-tuning, quantization or commercial use. Under Apache-2.0 these are generally permitted, subject to §4, but they are not stated by the authors.
+4. **Revisions move.** The review covers the revisions above only.
+5. **Unchecked upstreams.** Qwen3-0.6B-Base and Qwen2.5-1.5B were not read.
+6. **Our own training data.** If synthetic training data is generated with a proprietary LLM API, check that provider's terms: many restrict using outputs to develop competing models. The Lab's ground truth from controlled fault injection avoids the question and should be the primary source.
+7. **Datasets and benchmarks** listed in [models.md](models.md#datasets-and-references-verify-license-availability-and-fit) have **not** been license-reviewed yet.
+
+## Checklist: adding a model
+
+1. Read the official model card and `LICENSE`. Record the declared license, the revision (`sha`) and the date.
+2. Check the upstream base model's license. Walk up the chain as far as the cards declare it.
+3. Look for research-only or non-commercial variants of the same model, and never use them.
+4. Pin the revision and the file hashes in the model registry.
+5. Decide between pull-on-demand and redistribution. If redistributing, add the notices described above.
+6. Document lineage and modifications in our own model card.
+7. Re-verify before every release.
