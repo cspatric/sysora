@@ -6,6 +6,7 @@ mod jsonl;
 pub mod metric;
 mod models;
 mod publisher;
+mod schedule;
 mod shutdown;
 mod sink;
 
