@@ -78,6 +78,7 @@ Upstream bases that were checked:
 
 - Sysora does not redistribute the weights, so Apache-2.0 §4 obligations stay with whoever redistributes.
 - `sysora models list` should show each model's license and source so users know what they are running.
+- Pull from the **original publisher** or from Sysora's own repository. GGUF files from third-party repackagers (the size figures in [models.md](models.md) come from such repositories) are separate repositories with their own license metadata and no guarantee about how they were produced. Review them separately, or build the GGUF in Sysora's own pipeline from the pinned original.
 
 ### Redistribute (bundle, or publish our own derivatives)
 
