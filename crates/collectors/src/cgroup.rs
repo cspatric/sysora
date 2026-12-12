@@ -3,7 +3,7 @@ use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use sysora_host::HostPaths;
-use sysora_telemetry::{Labels, Sample, lossy_f64};
+use sysora_telemetry::{CapabilityState, Labels, Metric, Reason, ReasonCode, Sample, lossy_f64};
 
 use crate::buffer::SampleBuffer;
 use crate::math::percent_of;
@@ -66,17 +66,38 @@ fn stat_value(path: &Path, key: &str) -> Result<Option<u64>, CollectError> {
     Ok(space_pairs(&text).find(|(name, _)| *name == key).and_then(|(_, value)| value.parse().ok()))
 }
 
-fn memory(scope: &Scope, labels: &Labels, buffer: &mut SampleBuffer) -> Result<(), CollectError> {
+fn note_working_set_unavailable(context: &CollectContext<'_>, metric: &Metric, labels: &Labels) {
+    let reason = Reason::new(
+        ReasonCode::NotPresent,
+        "memory.stat has no inactive_file, so the working set cannot be computed",
+    );
+    context.notes().signal(metric, labels, CapabilityState::Unsupported, reason);
+}
+
+fn memory(
+    context: &CollectContext<'_>,
+    scope: &Scope,
+    labels: &Labels,
+    buffer: &mut SampleBuffer,
+) -> Result<(), CollectError> {
     let directory = &scope.directory;
     if let Some(current) = read_number(&directory.join("memory.current"))? {
         buffer.labeled_count(&CGROUP_MEMORY_CURRENT_BYTES, labels, current);
-        let inactive = stat_value(&directory.join("memory.stat"), "inactive_file")?.unwrap_or(0);
-        let working_set = current.saturating_sub(inactive);
-        buffer.labeled_count(&CGROUP_MEMORY_WORKING_SET_BYTES, labels, working_set);
+        let inactive = stat_value(&directory.join("memory.stat"), "inactive_file")?;
+        let working_set = inactive.map(|inactive| current.saturating_sub(inactive));
+        match working_set {
+            Some(bytes) => buffer.labeled_count(&CGROUP_MEMORY_WORKING_SET_BYTES, labels, bytes),
+            None => note_working_set_unavailable(context, &CGROUP_MEMORY_WORKING_SET_BYTES, labels),
+        }
         if let Some(limit) = read_limit(&directory.join("memory.max"))? {
             buffer.labeled_count(&CGROUP_MEMORY_LIMIT_BYTES, labels, limit);
-            if let Some(percent) = percent_of(working_set, limit) {
-                buffer.labeled(&CGROUP_MEMORY_USED_PERCENT, labels, percent);
+            match working_set {
+                Some(bytes) => {
+                    if let Some(percent) = percent_of(bytes, limit) {
+                        buffer.labeled(&CGROUP_MEMORY_USED_PERCENT, labels, percent);
+                    }
+                }
+                None => note_working_set_unavailable(context, &CGROUP_MEMORY_USED_PERCENT, labels),
             }
         }
     }
@@ -217,7 +238,7 @@ impl CgroupCollector {
     ) -> Result<Vec<Sample>, CollectError> {
         let labels = Labels::single("cgroup", scope.label.clone());
         let mut buffer = SampleBuffer::new(context.at);
-        memory(scope, &labels, &mut buffer)?;
+        memory(context, scope, &labels, &mut buffer)?;
         self.cpu(context, scope, &labels, &mut buffer)?;
         pids(scope, &labels, &mut buffer)?;
         pressure(scope, &labels, &mut buffer);
@@ -258,11 +279,11 @@ impl Collector for CgroupCollector {
 
 #[cfg(test)]
 mod tests {
-    use sysora_telemetry::GapReason;
+    use sysora_telemetry::{CapabilityState, GapReason};
 
     use super::{CgroupCollector, CgroupSettings, cpu_limit_cores, is_contained, self_cgroup_path};
     use crate::Collector;
-    use crate::testing::{FakeHost, assert_close, count, has, interruptions, value_where};
+    use crate::testing::{FakeHost, assert_close, count, has, interruptions, signals, value_where};
 
     const SELF_DIR: &str = "fs/cgroup/system.slice/app.service";
 
@@ -422,13 +443,34 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_memory_stat_means_the_working_set_equals_usage() {
+    fn a_missing_inactive_file_omits_the_working_set_instead_of_using_usage() {
         let host = FakeHost::new();
         host.sys("fs/cgroup/cgroup.controllers", "memory\n")
             .proc("self/cgroup", "0::/slice\n")
-            .sys("fs/cgroup/slice/memory.current", "1000\n");
-        let samples = CgroupCollector::default().collect(&host.context(0)).unwrap();
-        assert_close(own(&samples, "cgroup.memory_working_set_bytes"), 1000.0);
+            .sys("fs/cgroup/slice/memory.current", "1000\n")
+            .sys("fs/cgroup/slice/memory.max", "4000\n")
+            .sys("fs/cgroup/slice/memory.stat", "anon 1\nfile 2\n");
+        let context = host.context(0);
+        let samples = CgroupCollector::default().collect(&context).unwrap();
+        assert_close(own(&samples, "cgroup.memory_current_bytes"), 1000.0);
+        assert_close(own(&samples, "cgroup.memory_limit_bytes"), 4000.0);
+        assert!(!has(&samples, "cgroup.memory_working_set_bytes"));
+        assert!(!has(&samples, "cgroup.memory_used_percent"));
+        assert_eq!(
+            signals(&context),
+            [
+                ("cgroup.memory_working_set_bytes".to_owned(), CapabilityState::Unsupported),
+                ("cgroup.memory_used_percent".to_owned(), CapabilityState::Unsupported),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_working_set_is_reported_without_a_signal_when_the_counter_exists() {
+        let host = host();
+        let context = host.context(0);
+        CgroupCollector::default().collect(&context).unwrap();
+        assert_eq!(signals(&context), []);
     }
 
     #[test]
