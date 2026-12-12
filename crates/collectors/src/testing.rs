@@ -4,7 +4,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use sysora_host::HostPaths;
-use sysora_telemetry::{GapReason, Sample, Timestamp};
+use sysora_telemetry::{CapabilityState, GapReason, Sample, Timestamp};
 use tempfile::TempDir;
 
 use crate::{CollectContext, Note};
@@ -60,6 +60,18 @@ fn write(path: &Path, content: &str) {
         fs::create_dir_all(parent).unwrap();
     }
     fs::write(path, content).unwrap();
+}
+
+pub(crate) fn signals(context: &CollectContext<'_>) -> Vec<(String, CapabilityState)> {
+    context
+        .notes()
+        .take()
+        .into_iter()
+        .filter_map(|note| match note {
+            Note::Signal { key, state, .. } => Some((key.name().to_owned(), state)),
+            Note::Interrupt { .. } | Note::Degrade(_) => None,
+        })
+        .collect()
 }
 
 pub(crate) fn interruptions(context: &CollectContext<'_>) -> Vec<(String, GapReason)> {

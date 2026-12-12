@@ -1,4 +1,4 @@
-use sysora_telemetry::{Labels, Sample};
+use sysora_telemetry::{CapabilityState, Labels, Metric, Reason, ReasonCode, Sample};
 
 use crate::buffer::SampleBuffer;
 use crate::metric::{
@@ -57,6 +57,14 @@ impl Counters {
     }
 }
 
+fn note_missing(context: &CollectContext<'_>, metric: &Metric, labels: &Labels, counter: &str) {
+    let reason = Reason::new(
+        ReasonCode::NotPresent,
+        format!("this kernel does not print {counter} in /proc/vmstat"),
+    );
+    context.notes().signal(metric, labels, CapabilityState::Unsupported, reason);
+}
+
 impl Collector for VmstatCollector {
     fn name(&self) -> &'static str {
         "vmstat"
@@ -80,11 +88,17 @@ impl Collector for VmstatCollector {
         ];
         let unlabeled = Labels::new();
         for (key, value, metric) in rated {
-            let Some(value) = value else { continue };
+            let Some(value) = value else {
+                note_missing(context, metric, &unlabeled, key);
+                continue;
+            };
             let step = self.rates.rate(key, value, context.elapsed);
             if let Some(rate) = context.settle(metric, &unlabeled, step) {
                 buffer.gauge(metric, rate);
             }
+        }
+        if counters.oom_kills.is_none() {
+            note_missing(context, &VM_OOM_KILLS_TOTAL, &unlabeled, "oom_kill");
         }
         Ok(buffer.finish())
     }
@@ -92,11 +106,11 @@ impl Collector for VmstatCollector {
 
 #[cfg(test)]
 mod tests {
-    use sysora_telemetry::GapReason;
+    use sysora_telemetry::{CapabilityState, GapReason};
 
     use super::VmstatCollector;
     use crate::Collector;
-    use crate::testing::{FakeHost, assert_close, has, interruptions, value};
+    use crate::testing::{FakeHost, assert_close, has, interruptions, signals, value};
 
     fn vmstat(faults: u64, swap_in: u64, swap_out: u64, stalls: u64, oom: u64) -> String {
         format!(
@@ -131,11 +145,33 @@ mod tests {
     }
 
     #[test]
-    fn kernels_without_the_oom_counter_skip_it() {
+    fn kernels_without_the_oom_counter_skip_it_and_say_so() {
         let host = FakeHost::new();
-        host.proc("vmstat", "pgmajfault 1\npswpin 0\npswpout 0\n");
-        let samples = VmstatCollector::new().collect(&host.context(0)).unwrap();
+        host.proc("vmstat", "pgmajfault 1\npswpin 0\npswpout 0\nallocstall_normal 0\n");
+        let context = host.context(0);
+        let samples = VmstatCollector::new().collect(&context).unwrap();
         assert!(!has(&samples, "vm.oom_kills_total"));
+        assert_eq!(
+            signals(&context),
+            [("vm.oom_kills_total".to_owned(), CapabilityState::Unsupported)]
+        );
+    }
+
+    #[test]
+    fn counters_the_kernel_does_not_print_are_reported_as_unsupported() {
+        let host = FakeHost::new();
+        host.proc("vmstat", "pgmajfault 1\noom_kill 0\n");
+        let context = host.context(0);
+        VmstatCollector::new().collect(&context).unwrap();
+        let names: Vec<String> = signals(&context).into_iter().map(|(name, _)| name).collect();
+        assert_eq!(
+            names,
+            [
+                "vm.swap_in_pages_per_second",
+                "vm.swap_out_pages_per_second",
+                "vm.reclaim_stalls_per_second"
+            ]
+        );
     }
 
     #[test]
