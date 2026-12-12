@@ -3,7 +3,7 @@ use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use sysora_host::HostPaths;
-use sysora_telemetry::{Labels, Sample, Timestamp, lossy_f64};
+use sysora_telemetry::{Labels, Sample, lossy_f64};
 
 use crate::buffer::SampleBuffer;
 use crate::math::percent_of;
@@ -16,7 +16,7 @@ use crate::metric::{
 };
 use crate::parse::{read_limit, read_number, read_optional, space_pairs};
 use crate::pressure::parse_pressure;
-use crate::{CollectContext, CollectError, Collector, RateTracker};
+use crate::{CollectContext, CollectError, Collector, RateTracker, Step};
 
 const SELF_LABEL: &str = "self";
 const PRESSURE_RESOURCES: [&str; 3] = ["cpu", "memory", "io"];
@@ -163,9 +163,9 @@ impl CgroupCollector {
 
     fn cpu(
         &mut self,
+        context: &CollectContext<'_>,
         scope: &Scope,
         labels: &Labels,
-        at: Timestamp,
         buffer: &mut SampleBuffer,
     ) -> Result<(), CollectError> {
         if let Some(text) = read_optional(&scope.directory.join("cpu.stat"))? {
@@ -181,20 +181,25 @@ impl CgroupCollector {
                     _ => {}
                 }
             }
-            let usage_key = Self::key(scope, "usage_usec");
-            if let Some(rate) = usage.and_then(|total| self.rates.rate(&usage_key, total, at)) {
-                buffer.labeled(&CGROUP_CPU_USAGE_CORES, labels, rate / MICROSECONDS_PER_SECOND);
+            if let Some(total) = usage {
+                let step = self.rates.rate(&Self::key(scope, "usage_usec"), total, context.elapsed);
+                if let Some(rate) = context.settle(&CGROUP_CPU_USAGE_CORES, labels, step) {
+                    buffer.labeled(&CGROUP_CPU_USAGE_CORES, labels, rate / MICROSECONDS_PER_SECOND);
+                }
             }
-            let periods_key = Self::key(scope, "nr_periods");
-            let throttled_key = Self::key(scope, "nr_throttled");
-            let period_delta = periods.and_then(|total| self.rates.delta(&periods_key, total));
-            let throttled_delta =
-                throttled.and_then(|total| self.rates.delta(&throttled_key, total));
-            let percent = period_delta
-                .zip(throttled_delta)
-                .and_then(|(periods, throttled)| percent_of(throttled, periods));
-            if let Some(percent) = percent {
-                buffer.labeled(&CGROUP_CPU_THROTTLED_PERCENT, labels, percent);
+            let periods =
+                periods.map(|total| self.rates.delta(&Self::key(scope, "nr_periods"), total));
+            let throttled =
+                throttled.map(|total| self.rates.delta(&Self::key(scope, "nr_throttled"), total));
+            if let Some((periods, throttled)) = periods.zip(throttled) {
+                let metric = &CGROUP_CPU_THROTTLED_PERCENT;
+                let reset = if periods.is_reset() { periods } else { throttled };
+                context.settle(metric, labels, reset);
+                if let (Step::Value(periods), Step::Value(throttled)) = (periods, throttled)
+                    && let Some(percent) = percent_of(throttled, periods)
+                {
+                    buffer.labeled(metric, labels, percent);
+                }
             }
         }
         if let Some(text) = read_optional(&scope.directory.join("cpu.max"))?
@@ -205,11 +210,15 @@ impl CgroupCollector {
         Ok(())
     }
 
-    fn read_scope(&mut self, scope: &Scope, at: Timestamp) -> Result<Vec<Sample>, CollectError> {
+    fn read_scope(
+        &mut self,
+        context: &CollectContext<'_>,
+        scope: &Scope,
+    ) -> Result<Vec<Sample>, CollectError> {
         let labels = Labels::single("cgroup", scope.label.clone());
-        let mut buffer = SampleBuffer::new(at);
+        let mut buffer = SampleBuffer::new(context.at);
         memory(scope, &labels, &mut buffer)?;
-        self.cpu(scope, &labels, at, &mut buffer)?;
+        self.cpu(context, scope, &labels, &mut buffer)?;
         pids(scope, &labels, &mut buffer)?;
         pressure(scope, &labels, &mut buffer);
         Ok(buffer.finish())
@@ -227,7 +236,7 @@ impl Collector for CgroupCollector {
         let mut first_error = None;
         let mut read_any = false;
         for scope in &scopes {
-            match self.read_scope(scope, context.at) {
+            match self.read_scope(context, scope) {
                 Ok(scope_samples) => {
                     read_any = true;
                     samples.extend(scope_samples);
@@ -249,9 +258,11 @@ impl Collector for CgroupCollector {
 
 #[cfg(test)]
 mod tests {
+    use sysora_telemetry::GapReason;
+
     use super::{CgroupCollector, CgroupSettings, cpu_limit_cores, is_contained, self_cgroup_path};
     use crate::Collector;
-    use crate::testing::{FakeHost, assert_close, count, has, value_where};
+    use crate::testing::{FakeHost, assert_close, count, has, interruptions, value_where};
 
     const SELF_DIR: &str = "fs/cgroup/system.slice/app.service";
 
@@ -347,6 +358,25 @@ mod tests {
         let samples = collector.collect(&host.context(10)).unwrap();
         assert_close(own(&samples, "cgroup.cpu_usage_cores"), 1.0);
         assert_close(own(&samples, "cgroup.cpu_throttled_percent"), 5.0);
+    }
+
+    #[test]
+    fn counter_resets_interrupt_the_usage_and_throttling_series() {
+        let host = host();
+        let mut collector = CgroupCollector::default();
+        collector.collect(&host.context(0)).unwrap();
+        scope_files(&host, SELF_DIR, 5_000_000, 20, 2);
+        let context = host.context(10);
+        let samples = collector.collect(&context).unwrap();
+        assert!(!has(&samples, "cgroup.cpu_usage_cores"));
+        assert!(!has(&samples, "cgroup.cpu_throttled_percent"));
+        assert_eq!(
+            interruptions(&context),
+            [
+                ("cgroup.cpu_usage_cores".to_owned(), GapReason::CounterReset),
+                ("cgroup.cpu_throttled_percent".to_owned(), GapReason::CounterReset),
+            ]
+        );
     }
 
     #[test]

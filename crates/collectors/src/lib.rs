@@ -27,7 +27,7 @@ mod vmstat;
 mod testing;
 
 pub use cgroup::{CgroupCollector, CgroupSettings};
-pub use context::{CollectContext, Collector};
+pub use context::{CollectContext, Collector, Note, Notes};
 pub use cpu::CpuCollector;
 pub use disk::{DiskCollector, DiskSettings};
 pub use error::CollectError;
@@ -39,8 +39,11 @@ pub use metric::catalog;
 pub use network::{NetworkCollector, NetworkSettings};
 pub use pressure::PressureCollector;
 pub use process::ProcessCollector;
-pub use rate::RateTracker;
-pub use set::{CollectionReport, CollectorFailure, CollectorHealth, CollectorSet, CollectorStatus};
+pub use rate::{RateTracker, Step};
+pub use set::{
+    CapabilityChange, CollectionReport, CollectorFailure, CollectorHealth, CollectorSet,
+    CollectorStatus, Discontinuity,
+};
 pub use settings::{CollectorKind, CollectorsSettings};
 pub use tcp::TcpCollector;
 pub use uptime::UptimeCollector;

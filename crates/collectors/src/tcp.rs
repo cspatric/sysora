@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use sysora_telemetry::Sample;
+use sysora_telemetry::{Labels, Metric, Sample};
 
 use crate::buffer::SampleBuffer;
 use crate::metric::{
@@ -74,18 +74,23 @@ impl Collector for TcpCollector {
         if let Some(established) = counters.established {
             buffer.count(&NET_TCP_ESTABLISHED, established);
         }
-        let out_rate = counters.out_segments.and_then(|total| self.rates.rate("out", total, at));
+        let unlabeled = Labels::new();
+        let mut settled = |key: &str, total: Option<u64>, metric: &Metric| {
+            let step = self.rates.rate(key, total?, context.elapsed);
+            context.settle(metric, &unlabeled, step)
+        };
+        let out_rate = settled("out", counters.out_segments, &NET_TCP_RETRANSMIT_PERCENT);
         let retransmit_rate =
-            counters.retransmits.and_then(|total| self.rates.rate("retransmits", total, at));
-        let reset_rate = counters.out_resets.and_then(|total| self.rates.rate("resets", total, at));
-        let error_rate = counters.in_errors.and_then(|total| self.rates.rate("errors", total, at));
-        for (rate, metric) in [
+            settled("retransmits", counters.retransmits, &NET_TCP_RETRANSMITS_PER_SECOND);
+        let reset_rate = settled("resets", counters.out_resets, &NET_TCP_RESETS_PER_SECOND);
+        let error_rate = settled("errors", counters.in_errors, &NET_TCP_ERRORS_PER_SECOND);
+        for (value, metric) in [
             (retransmit_rate, &NET_TCP_RETRANSMITS_PER_SECOND),
             (reset_rate, &NET_TCP_RESETS_PER_SECOND),
             (error_rate, &NET_TCP_ERRORS_PER_SECOND),
         ] {
-            if let Some(rate) = rate {
-                buffer.gauge(metric, rate);
+            if let Some(value) = value {
+                buffer.gauge(metric, value);
             }
         }
         if let (Some(retransmits), Some(sent)) = (retransmit_rate, out_rate)

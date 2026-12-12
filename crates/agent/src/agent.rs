@@ -2,7 +2,7 @@ use std::fmt;
 use std::time::Instant;
 
 use sysora_cloud::{Environment, Sources};
-use sysora_collectors::{CollectContext, CollectorSet};
+use sysora_collectors::CollectorSet;
 use sysora_event_engine::SeriesStore;
 use sysora_observers::{
     Finding, Incident, IncidentChange, IncidentEvent, IncidentTracker, Observer, Pipeline, Update,
@@ -157,7 +157,7 @@ impl Agent {
 
     pub fn tick(&mut self, at: Timestamp) -> TickReport {
         let started = Instant::now();
-        let collection = self.collectors.collect(&CollectContext { paths: &self.config.paths, at });
+        let collection = self.collectors.collect(&self.config.paths, at);
         let mut collector_errors = 0;
         for failure in collection.failures.iter().filter(|failure| !failure.unavailable) {
             collector_errors += 1;

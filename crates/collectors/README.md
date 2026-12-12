@@ -5,7 +5,7 @@ Collectors read Linux kernel interfaces and turn them into `sysora_telemetry::Sa
 They need no root, no network, no external commands and no eBPF: only files under `/proc`, `/sys` and the cgroup v2 tree. Every path goes through `sysora_host::HostPaths`, so the same code observes a bare-metal host, a virtual machine, a container, or a whole Kubernetes node from a `DaemonSet`, and the tests run against fake directory trees.
 
 ```rust
-use sysora_collectors::{CollectContext, CollectorKind, CollectorsSettings};
+use sysora_collectors::{CollectorKind, CollectorsSettings};
 use sysora_host::HostPaths;
 use sysora_telemetry::Timestamp;
 
@@ -13,7 +13,7 @@ let mut collectors = CollectorsSettings::default().build();
 assert_eq!(collectors.len(), CollectorKind::ALL.len());
 
 let paths = HostPaths::system();
-let report = collectors.collect(&CollectContext { paths: &paths, at: Timestamp::now() });
+let report = collectors.collect(&paths, Timestamp::now());
 
 assert!(report.samples.iter().all(|sample| sample.value.is_finite()));
 assert_eq!(collectors.status().len(), collectors.len());
@@ -39,15 +39,28 @@ assert_eq!(collectors.status().len(), collectors.len());
 
 `sysora_collectors::catalog()` lists every metric with its name, unit and kind. Names are dotted lower snake case, the unit follows the suffix (`_bytes`, `_percent`, `_seconds`, `_per_second`), and only counters end in `_total`.
 
-Rates and percentages that need two readings are produced from the second round on. A counter that goes backwards (a reset or a wrap) skips one round instead of producing a negative rate.
+Rates and percentages that need two readings are produced from the second round on. The interval of a rate is measured on a monotonic clock that each collector reads at its own turn, so a wall clock step, forwards or backwards, cannot distort a rate. The wall clock only stamps the samples.
 
-## Failure handling
+A counter that goes backwards (a reset or a wrap) produces no value for that round and is never replaced by a zero. The collector records the interruption, and `CollectionReport::discontinuities` lists it so that the series can start a new segment instead of bridging the gap.
 
-`CollectorSet` runs collectors in order and isolates them: an error or even a panic in one collector never affects the others. After `n` consecutive failures a collector is skipped for `min(2^(n-1), 32)` rounds, then retried, and one success resets the backoff. Each collector reports a health state:
+## Failure handling and capabilities
 
-- `Healthy`: the last round succeeded.
-- `Unavailable`: the source never worked here (no PSI, cgroup v1, no conntrack module). This is normal on some hosts and not an incident.
-- `Degraded`: the source worked before, or failed in an unexpected way.
+`CollectorSet` runs collectors in order and isolates them: an error or even a panic in one collector never affects the others. After `n` consecutive failures a collector is skipped for `min(2^(n-1), 32)` rounds, then retried, and one success resets the backoff.
+
+The set keeps a capability registry that says why a source, or one signal of a source, produces no data:
+
+- `available`: the source works.
+- `degraded`: it works partly, or it worked before and now fails.
+- `unsupported`: this kernel or host does not provide it (no PSI, cgroup v1, a counter the kernel does not print).
+- `denied`: the agent lacks the permission to read it.
+- `disabled`: the configuration turned it off.
+- `stuck`: a read did not finish in time.
+
+Every state carries a reason code and the time since it holds. `CollectorSet::capabilities` exposes the registry, `CollectorSet::status` reports the state of each collector, and `CollectionReport::changes` lists the transitions of a round, so an operator is told once when something changes and not every round.
+
+A collector reports a signal it cannot provide through `CollectContext::notes`, and the set keeps it registered for as long as the collector keeps noting it. Nothing is invented in its place: the sample is absent and the registry says why.
+
+`CollectorHealth` remains as a summary of the capability state: `Healthy` for `available`, `Degraded` for `degraded` and `stuck`, and `Unavailable` for `unsupported`, `denied` and `disabled`.
 
 ## Custom collectors
 
@@ -72,7 +85,7 @@ impl Collector for QueueCollector {
 
 let mut set = CollectorSet::new().with(QueueCollector);
 let paths = HostPaths::system();
-let report = set.collect(&CollectContext { paths: &paths, at: Timestamp::now() });
+let report = set.collect(&paths, Timestamp::now());
 assert_eq!(report.samples.len(), 1);
 ```
 

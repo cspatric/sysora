@@ -3,7 +3,7 @@ use std::thread;
 
 use serde::Serialize;
 use sysora_agent::Config;
-use sysora_collectors::{CollectContext, CollectionReport, CollectorSet};
+use sysora_collectors::{CollectionReport, CollectorSet};
 use sysora_host::HostPaths;
 use sysora_telemetry::{Labels, MetricKind, Sample, Timestamp, Unit};
 
@@ -43,7 +43,7 @@ pub(crate) fn collect(
     paths: &HostPaths,
     at: Timestamp,
 ) -> CollectionReport {
-    collectors.collect(&CollectContext { paths, at })
+    collectors.collect(paths, at)
 }
 
 pub(crate) fn select(mut samples: Vec<Sample>, prefix: Option<&str>) -> Vec<Sample> {

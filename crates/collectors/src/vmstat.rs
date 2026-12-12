@@ -1,4 +1,4 @@
-use sysora_telemetry::Sample;
+use sysora_telemetry::{Labels, Sample};
 
 use crate::buffer::SampleBuffer;
 use crate::metric::{
@@ -78,9 +78,11 @@ impl Collector for VmstatCollector {
             ("pswpout", counters.swap_out, &VM_SWAP_OUT_PAGES_PER_SECOND),
             ("allocstall", counters.reclaim_stalls, &VM_RECLAIM_STALLS_PER_SECOND),
         ];
+        let unlabeled = Labels::new();
         for (key, value, metric) in rated {
-            let rate = value.and_then(|value| self.rates.rate(key, value, context.at));
-            if let Some(rate) = rate {
+            let Some(value) = value else { continue };
+            let step = self.rates.rate(key, value, context.elapsed);
+            if let Some(rate) = context.settle(metric, &unlabeled, step) {
                 buffer.gauge(metric, rate);
             }
         }
@@ -90,9 +92,11 @@ impl Collector for VmstatCollector {
 
 #[cfg(test)]
 mod tests {
+    use sysora_telemetry::GapReason;
+
     use super::VmstatCollector;
     use crate::Collector;
-    use crate::testing::{FakeHost, assert_close, has, value};
+    use crate::testing::{FakeHost, assert_close, has, interruptions, value};
 
     fn vmstat(faults: u64, swap_in: u64, swap_out: u64, stalls: u64, oom: u64) -> String {
         format!(
@@ -132,6 +136,37 @@ mod tests {
         host.proc("vmstat", "pgmajfault 1\npswpin 0\npswpout 0\n");
         let samples = VmstatCollector::new().collect(&host.context(0)).unwrap();
         assert!(!has(&samples, "vm.oom_kills_total"));
+    }
+
+    #[test]
+    fn a_counter_reset_produces_no_rate_and_interrupts_that_series() {
+        let host = FakeHost::new();
+        let mut collector = VmstatCollector::new();
+        host.proc("vmstat", &vmstat(900, 10, 20, 5, 2));
+        collector.collect(&host.context(0)).unwrap();
+        host.proc("vmstat", &vmstat(100, 110, 220, 15, 2));
+        let context = host.context(10);
+        let samples = collector.collect(&context).unwrap();
+        assert!(!has(&samples, "vm.major_faults_per_second"));
+        assert_close(value(&samples, "vm.swap_in_pages_per_second"), 10.0);
+        assert_eq!(
+            interruptions(&context),
+            [("vm.major_faults_per_second".to_owned(), GapReason::CounterReset)]
+        );
+    }
+
+    #[test]
+    fn a_wall_clock_step_does_not_distort_the_rates() {
+        let host = FakeHost::new();
+        let mut collector = VmstatCollector::new();
+        host.proc("vmstat", &vmstat(100, 10, 20, 5, 2));
+        collector.collect(&host.context_at(1_000, 0)).unwrap();
+        host.proc("vmstat", &vmstat(600, 110, 220, 15, 3));
+        let forward = collector.collect(&host.context_at(1_000 + 3_600, 10)).unwrap();
+        assert_close(value(&forward, "vm.major_faults_per_second"), 50.0);
+        host.proc("vmstat", &vmstat(1_100, 210, 420, 25, 3));
+        let backward = collector.collect(&host.context_at(5, 20)).unwrap();
+        assert_close(value(&backward, "vm.major_faults_per_second"), 50.0);
     }
 
     #[test]

@@ -133,7 +133,8 @@ impl Collector for NetworkCollector {
             ];
             for (field, value, metric) in counted {
                 let key = format!("{name}/{field}");
-                if let Some(rate) = self.rates.rate(&key, value, context.at) {
+                let step = self.rates.rate(&key, value, context.elapsed);
+                if let Some(rate) = context.settle(metric, &labels, step) {
                     buffer.labeled(metric, &labels, rate);
                 }
             }
@@ -152,9 +153,11 @@ impl Collector for NetworkCollector {
 
 #[cfg(test)]
 mod tests {
+    use sysora_telemetry::GapReason;
+
     use super::{NetworkCollector, NetworkSettings, parse_line};
     use crate::Collector;
-    use crate::testing::{FakeHost, assert_close, count, has, value_where};
+    use crate::testing::{FakeHost, assert_close, count, has, interruptions, value_where};
 
     fn net_dev(rows: &[(&str, [u64; 8])]) -> String {
         let header = "Inter-|   Receive                                                |  Transmit\n \
@@ -219,6 +222,26 @@ mod tests {
         assert_close(rate("net.rx_dropped_per_second"), 1.0);
         assert_close(rate("net.tx_dropped_per_second"), 2.0);
         assert_close(rate("net.link_up"), 1.0);
+    }
+
+    #[test]
+    fn a_counter_reset_interrupts_only_the_series_that_went_backwards() {
+        let host = FakeHost::new();
+        let mut collector = NetworkCollector::default();
+        host.proc("net/dev", &net_dev(&[("eth0", [9_000, 90, 0, 0, 2_000, 20, 0, 0])]));
+        collector.collect(&host.context(0)).unwrap();
+        host.proc("net/dev", &net_dev(&[("eth0", [100, 95, 0, 0, 12_000, 120, 0, 0])]));
+        let context = host.context(10);
+        let samples = collector.collect(&context).unwrap();
+        assert!(!has(&samples, "net.rx_bytes_per_second"));
+        assert_close(
+            value_where(&samples, "net.tx_bytes_per_second", "interface", "eth0"),
+            1_000.0,
+        );
+        assert_eq!(
+            interruptions(&context),
+            [("net.rx_bytes_per_second".to_owned(), GapReason::CounterReset)]
+        );
     }
 
     #[test]

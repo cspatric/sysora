@@ -1,6 +1,7 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
+use sysora_telemetry::{CapabilityState, ReasonCode};
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -14,12 +15,25 @@ pub enum CollectError {
 }
 
 impl CollectError {
-    pub fn is_unavailable(&self) -> bool {
+    pub fn capability(&self) -> (CapabilityState, ReasonCode) {
         match self {
-            Self::Read { source, .. } => is_absent_kind(source.kind()),
-            Self::Unsupported(_) => true,
-            Self::Parse { .. } => false,
+            Self::Read { source, .. } => match source.kind() {
+                io::ErrorKind::NotFound | io::ErrorKind::Unsupported => {
+                    (CapabilityState::Unsupported, ReasonCode::NotPresent)
+                }
+                io::ErrorKind::PermissionDenied => {
+                    (CapabilityState::Denied, ReasonCode::PermissionDenied)
+                }
+                io::ErrorKind::TimedOut => (CapabilityState::Stuck, ReasonCode::DeadlineExceeded),
+                _ => (CapabilityState::Degraded, ReasonCode::Faulted),
+            },
+            Self::Parse { .. } => (CapabilityState::Degraded, ReasonCode::Malformed),
+            Self::Unsupported(_) => (CapabilityState::Unsupported, ReasonCode::NotPresent),
         }
+    }
+
+    pub fn is_unavailable(&self) -> bool {
+        matches!(self.capability().0, CapabilityState::Unsupported | CapabilityState::Denied)
     }
 
     pub(crate) fn read(path: &Path, source: io::Error) -> Self {
@@ -43,6 +57,8 @@ mod tests {
     use std::io;
     use std::path::Path;
 
+    use sysora_telemetry::{CapabilityState, ReasonCode};
+
     use super::CollectError;
 
     fn read_error(kind: io::ErrorKind) -> CollectError {
@@ -60,6 +76,44 @@ mod tests {
     fn other_failures_are_not_unavailable() {
         assert!(!read_error(io::ErrorKind::InvalidData).is_unavailable());
         assert!(!CollectError::parse(Path::new("/proc/x"), "bad").is_unavailable());
+    }
+
+    #[test]
+    fn failures_map_to_the_capability_state_that_explains_them() {
+        let state = |error: CollectError| error.capability();
+        assert_eq!(
+            state(read_error(io::ErrorKind::NotFound)),
+            (CapabilityState::Unsupported, ReasonCode::NotPresent)
+        );
+        assert_eq!(
+            state(read_error(io::ErrorKind::Unsupported)),
+            (CapabilityState::Unsupported, ReasonCode::NotPresent)
+        );
+        assert_eq!(
+            state(read_error(io::ErrorKind::PermissionDenied)),
+            (CapabilityState::Denied, ReasonCode::PermissionDenied)
+        );
+        assert_eq!(
+            state(read_error(io::ErrorKind::TimedOut)),
+            (CapabilityState::Stuck, ReasonCode::DeadlineExceeded)
+        );
+        assert_eq!(
+            state(read_error(io::ErrorKind::InvalidData)),
+            (CapabilityState::Degraded, ReasonCode::Faulted)
+        );
+        assert_eq!(
+            state(CollectError::parse(Path::new("/proc/x"), "bad")),
+            (CapabilityState::Degraded, ReasonCode::Malformed)
+        );
+        assert_eq!(
+            state(CollectError::Unsupported("cgroup v1".to_owned())),
+            (CapabilityState::Unsupported, ReasonCode::NotPresent)
+        );
+    }
+
+    #[test]
+    fn a_timeout_is_stuck_and_not_unavailable() {
+        assert!(!read_error(io::ErrorKind::TimedOut).is_unavailable());
     }
 
     #[test]

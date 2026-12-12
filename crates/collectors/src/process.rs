@@ -2,7 +2,7 @@ use std::fs;
 use std::path::Path;
 
 use rustix::param::{clock_ticks_per_second, page_size};
-use sysora_telemetry::{Sample, count_as_f64, lossy_f64};
+use sysora_telemetry::{Labels, Sample, count_as_f64, lossy_f64};
 
 use crate::buffer::SampleBuffer;
 use crate::metric::{AGENT_CPU_PERCENT, AGENT_MEMORY_RSS_BYTES, AGENT_OPEN_FILES, AGENT_THREADS};
@@ -61,7 +61,8 @@ impl Collector for ProcessCollector {
         let mut buffer = SampleBuffer::new(context.at);
         buffer.count(&AGENT_MEMORY_RSS_BYTES, rss);
         let ticks_per_second = lossy_f64(clock_ticks_per_second().max(1));
-        if let Some(rate) = self.rates.rate("cpu_ticks", ticks, context.at) {
+        let step = self.rates.rate("cpu_ticks", ticks, context.elapsed);
+        if let Some(rate) = context.settle(&AGENT_CPU_PERCENT, &Labels::new(), step) {
             buffer.gauge(&AGENT_CPU_PERCENT, rate / ticks_per_second * 100.0);
         }
         let status = context.paths.proc_path("self/status");

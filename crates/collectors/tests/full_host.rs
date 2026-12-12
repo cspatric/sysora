@@ -1,5 +1,7 @@
 use std::collections::BTreeSet;
-use sysora_collectors::{CollectContext, CollectorHealth, CollectorsSettings, catalog};
+use std::time::Duration;
+
+use sysora_collectors::{CollectorHealth, CollectorsSettings, catalog};
 use sysora_host::HostPaths;
 use sysora_telemetry::Timestamp;
 
@@ -161,7 +163,8 @@ fn every_collector_runs_against_a_complete_host_and_the_catalog_is_exact() {
     for round in 0..2 {
         fixture::populate(dir.path(), round);
         let at = Timestamp::from_unix_millis(round * 10_000);
-        let report = collectors.collect(&CollectContext { paths: &paths, at });
+        let elapsed = Duration::from_secs(round * 10);
+        let report = collectors.collect_with_elapsed(&paths, at, elapsed);
         assert!(report.failures.is_empty(), "round {round}: {:?}", report.failures);
         assert!(report.samples.iter().all(|sample| sample.value.is_finite()));
         assert!(report.samples.iter().all(|sample| sample.at == at));
@@ -185,7 +188,7 @@ fn an_empty_host_makes_every_collector_unavailable_without_samples() {
     let dir = tempfile::tempdir().unwrap();
     let paths = HostPaths::under(dir.path());
     let mut collectors = CollectorsSettings::default().build();
-    let report = collectors.collect(&CollectContext { paths: &paths, at: Timestamp::EPOCH });
+    let report = collectors.collect(&paths, Timestamp::EPOCH);
     assert_eq!(report.samples, Vec::new());
     assert_eq!(report.failures.len(), collectors.len());
     assert!(report.failures.iter().all(|failure| failure.unavailable));

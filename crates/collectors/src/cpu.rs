@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use sysora_telemetry::{Sample, count_as_f64, lossy_f64};
+use sysora_telemetry::{GapReason, Labels, Metric, Sample, count_as_f64, lossy_f64};
 
 use crate::buffer::SampleBuffer;
 use crate::metric::{
@@ -8,7 +8,7 @@ use crate::metric::{
     CPU_PROCS_RUNNING, CPU_STEAL_PERCENT, CPU_SYSTEM_PERCENT, CPU_USAGE_PERCENT, CPU_USER_PERCENT,
 };
 use crate::parse::{parse_number, read_text};
-use crate::{CollectContext, CollectError, Collector, RateTracker};
+use crate::{CollectContext, CollectError, Collector, RateTracker, Step};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct CpuTimes {
@@ -116,6 +116,14 @@ impl CpuCollector {
     }
 }
 
+const SHARE_METRICS: [&Metric; 5] = [
+    &CPU_USAGE_PERCENT,
+    &CPU_USER_PERCENT,
+    &CPU_SYSTEM_PERCENT,
+    &CPU_IOWAIT_PERCENT,
+    &CPU_STEAL_PERCENT,
+];
+
 fn emit_shares(buffer: &mut SampleBuffer, delta: CpuTimes) {
     let total = delta.total();
     if total == 0 {
@@ -143,15 +151,27 @@ impl Collector for CpuCollector {
         if stat.cores > 0 {
             buffer.gauge(&CPU_CORES, count_as_f64(stat.cores));
         }
-        let delta = self.previous.and_then(|earlier| stat.times.since(earlier));
+        let unlabeled = Labels::new();
+        let step = match self.previous {
+            None => Step::Warming,
+            Some(earlier) => stat.times.since(earlier).map_or(Step::Reset, Step::Value),
+        };
         self.previous = Some(stat.times);
-        if let Some(delta) = delta {
-            emit_shares(&mut buffer, delta);
+        match step {
+            Step::Value(delta) => emit_shares(&mut buffer, delta),
+            Step::Reset => {
+                for metric in SHARE_METRICS {
+                    context.notes().interrupt(metric, &unlabeled, GapReason::CounterReset);
+                }
+            }
+            Step::Warming | Step::Stalled => {}
         }
-        let switches =
-            stat.context_switches.and_then(|total| self.rates.rate("ctxt", total, context.at));
-        if let Some(rate) = switches {
-            buffer.gauge(&CPU_CONTEXT_SWITCHES_PER_SECOND, rate);
+        if let Some(total) = stat.context_switches {
+            let step = self.rates.rate("ctxt", total, context.elapsed);
+            let metric = &CPU_CONTEXT_SWITCHES_PER_SECOND;
+            if let Some(rate) = context.settle(metric, &unlabeled, step) {
+                buffer.gauge(metric, rate);
+            }
         }
         if let Some(running) = stat.procs_running {
             buffer.count(&CPU_PROCS_RUNNING, running);
@@ -165,9 +185,11 @@ impl Collector for CpuCollector {
 
 #[cfg(test)]
 mod tests {
+    use sysora_telemetry::GapReason;
+
     use super::CpuCollector;
     use crate::Collector;
-    use crate::testing::{FakeHost, assert_close, has, value};
+    use crate::testing::{FakeHost, assert_close, has, interruptions, value};
 
     fn stat(cpu: [u64; 8], ctxt: u64) -> String {
         let [user, nice, system, idle, iowait, irq, softirq, steal] = cpu;
@@ -219,17 +241,46 @@ mod tests {
     }
 
     #[test]
-    fn counter_resets_skip_the_percentages_for_one_round() {
+    fn counter_resets_skip_the_percentages_for_one_round_and_interrupt_them() {
         let host = FakeHost::new();
         let mut collector = CpuCollector::new();
         host.proc("stat", &stat([500, 0, 500, 5_000, 0, 0, 0, 0], 10));
         collector.collect(&host.context(0)).unwrap();
         host.proc("stat", &stat([10, 0, 10, 100, 0, 0, 0, 0], 20));
-        let samples = collector.collect(&host.context(10)).unwrap();
+        let context = host.context(10);
+        let samples = collector.collect(&context).unwrap();
         assert!(!has(&samples, "cpu.usage_percent"));
+        let interrupted: Vec<String> =
+            interruptions(&context).into_iter().map(|(name, _)| name).collect();
+        assert_eq!(
+            interrupted,
+            [
+                "cpu.usage_percent",
+                "cpu.user_percent",
+                "cpu.system_percent",
+                "cpu.iowait_percent",
+                "cpu.steal_percent"
+            ]
+        );
         host.proc("stat", &stat([20, 0, 20, 200, 0, 0, 0, 0], 30));
         let samples = collector.collect(&host.context(20)).unwrap();
         assert_close(value(&samples, "cpu.usage_percent"), 100.0 * 20.0 / 120.0);
+    }
+
+    #[test]
+    fn a_context_switch_counter_reset_interrupts_its_series() {
+        let host = FakeHost::new();
+        let mut collector = CpuCollector::new();
+        host.proc("stat", &stat([100, 0, 50, 800, 50, 0, 0, 0], 5_000));
+        collector.collect(&host.context(0)).unwrap();
+        host.proc("stat", &stat([110, 0, 55, 850, 50, 0, 0, 0], 100));
+        let context = host.context(10);
+        let samples = collector.collect(&context).unwrap();
+        assert!(!has(&samples, "cpu.context_switches_per_second"));
+        assert_eq!(
+            interruptions(&context),
+            [("cpu.context_switches_per_second".to_owned(), GapReason::CounterReset)]
+        );
     }
 
     #[test]

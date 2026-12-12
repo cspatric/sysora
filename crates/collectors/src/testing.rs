@@ -1,11 +1,13 @@
 use std::fs;
 use std::path::Path;
 
+use std::time::Duration;
+
 use sysora_host::HostPaths;
-use sysora_telemetry::{Sample, Timestamp};
+use sysora_telemetry::{GapReason, Sample, Timestamp};
 use tempfile::TempDir;
 
-use crate::CollectContext;
+use crate::{CollectContext, Note};
 
 pub(crate) struct FakeHost {
     dir: TempDir,
@@ -24,7 +26,12 @@ impl FakeHost {
     }
 
     pub(crate) fn context(&self, seconds: u64) -> CollectContext<'_> {
-        CollectContext { paths: &self.paths, at: Timestamp::from_unix_millis(seconds * 1_000) }
+        self.context_at(seconds, seconds)
+    }
+
+    pub(crate) fn context_at(&self, wall_seconds: u64, elapsed_seconds: u64) -> CollectContext<'_> {
+        CollectContext::new(&self.paths, Timestamp::from_unix_millis(wall_seconds * 1_000))
+            .elapsed(Duration::from_secs(elapsed_seconds))
     }
 
     pub(crate) fn proc(&self, relative: &str, content: &str) -> &Self {
@@ -53,6 +60,18 @@ fn write(path: &Path, content: &str) {
         fs::create_dir_all(parent).unwrap();
     }
     fs::write(path, content).unwrap();
+}
+
+pub(crate) fn interruptions(context: &CollectContext<'_>) -> Vec<(String, GapReason)> {
+    context
+        .notes()
+        .take()
+        .into_iter()
+        .filter_map(|note| match note {
+            Note::Interrupt { key, reason } => Some((key.name().to_owned(), reason)),
+            Note::Signal { .. } | Note::Degrade(_) => None,
+        })
+        .collect()
 }
 
 pub(crate) fn find<'a>(samples: &'a [Sample], name: &str) -> Option<&'a Sample> {
