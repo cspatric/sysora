@@ -2,9 +2,9 @@ use std::collections::HashMap;
 use std::num::NonZeroUsize;
 use std::time::Duration;
 
-use sysora_telemetry::{Sample, SeriesKey};
+use sysora_telemetry::{Sample, SeriesKey, Timestamp};
 
-use crate::{Point, PushOutcome, Series};
+use crate::{GapReason, Point, PushOutcome, Series};
 
 const DEFAULT_CAPACITY: NonZeroUsize = match NonZeroUsize::new(360) {
     Some(capacity) => capacity,
@@ -42,6 +42,7 @@ pub struct StoreTotals {
     pub rejected_by_series_limit: u64,
     pub rejected_not_finite: u64,
     pub rejected_out_of_order: u64,
+    pub interruptions: u64,
 }
 
 #[derive(Debug)]
@@ -71,7 +72,10 @@ impl SeriesStore {
         let key = sample.key();
         let point = Point { at: sample.at, value: sample.value };
         if let Some(series) = self.series.get_mut(&key) {
-            return record(series.push(point), &mut self.totals);
+            let before = series.interruptions();
+            let outcome = series.push(point);
+            self.totals.interruptions += series.interruptions() - before;
+            return record(outcome, &mut self.totals);
         }
         if self.series.len() >= self.limits.max_series {
             self.totals.rejected_by_series_limit += 1;
@@ -83,6 +87,15 @@ impl SeriesStore {
             self.series.insert(key, series);
         }
         outcome
+    }
+
+    pub fn interrupt(&mut self, key: &SeriesKey, at: Timestamp, reason: GapReason) -> bool {
+        let Some(series) = self.series.get_mut(key) else {
+            return false;
+        };
+        series.interrupt(at, reason);
+        self.totals.interruptions += 1;
+        true
     }
 
     pub fn get(&self, key: &SeriesKey) -> Option<&Series> {
@@ -120,7 +133,7 @@ impl SeriesStore {
         self.limits
     }
 
-    pub fn evict_stale(&mut self, now: sysora_telemetry::Timestamp, ttl: Duration) -> usize {
+    pub fn evict_stale(&mut self, now: Timestamp, ttl: Duration) -> usize {
         let before = self.series.len();
         self.series.retain(|_, series| {
             series.latest().is_none_or(|point| now.duration_since(point.at) <= ttl)
@@ -151,6 +164,7 @@ mod tests {
     use sysora_telemetry::{Labels, Metric, Sample, SeriesKey, Timestamp, Unit};
 
     use super::{IngestOutcome, SeriesStore, StoreLimits};
+    use crate::GapReason;
 
     const FREE: Metric = Metric::gauge("fs.avail_bytes", Unit::Bytes);
 
@@ -176,6 +190,27 @@ mod tests {
         assert_eq!(store.len(), 2);
         assert_eq!(store.get(&key("/")).unwrap().len(), 2);
         assert_eq!(store.latest_value(&key("/var")), Some(20.0));
+    }
+
+    #[test]
+    fn interrupting_a_known_series_is_counted_and_an_unknown_one_is_not() {
+        let mut store = SeriesStore::new(limits(8, 8));
+        store.ingest_one(&sample("/", 1, 1.0));
+        let at = Timestamp::from_unix_millis(2_000);
+        assert!(store.interrupt(&key("/"), at, GapReason::CounterReset));
+        assert!(!store.interrupt(&key("/var"), at, GapReason::CounterReset));
+        assert_eq!(store.totals().interruptions, 1);
+        assert_eq!(store.get(&key("/")).unwrap().interruptions(), 1);
+    }
+
+    #[test]
+    fn a_clock_step_is_accepted_and_counted_as_an_interruption() {
+        let mut store = SeriesStore::new(limits(8, 8));
+        store.ingest_one(&sample("/", 7_200, 1.0));
+        assert_eq!(store.ingest_one(&sample("/", 3_600, 2.0)), IngestOutcome::Accepted);
+        assert_eq!(store.totals().interruptions, 1);
+        assert_eq!(store.totals().rejected_out_of_order, 0);
+        assert_eq!(store.latest_value(&key("/")), Some(2.0));
     }
 
     #[test]
