@@ -60,6 +60,7 @@ pub enum ReasonCode {
     DeadlineExceeded,
     Malformed,
     Limited,
+    Faulted,
 }
 
 impl ReasonCode {
@@ -72,6 +73,7 @@ impl ReasonCode {
             Self::DeadlineExceeded => "deadline_exceeded",
             Self::Malformed => "malformed",
             Self::Limited => "limited",
+            Self::Faulted => "faulted",
         }
     }
 }
@@ -320,6 +322,24 @@ mod tests {
 
     fn at(seconds: u64) -> Timestamp {
         Timestamp::from_unix_millis(seconds * 1_000)
+    }
+
+    #[test]
+    fn every_reason_code_serializes_as_its_name() {
+        let codes = [
+            ReasonCode::NotPresent,
+            ReasonCode::PermissionDenied,
+            ReasonCode::UndefinedByKernel,
+            ReasonCode::DisabledByConfiguration,
+            ReasonCode::DeadlineExceeded,
+            ReasonCode::Malformed,
+            ReasonCode::Limited,
+            ReasonCode::Faulted,
+        ];
+        for code in codes {
+            assert_eq!(serde_json::to_string(&code).unwrap(), format!("\"{}\"", code.as_str()));
+            assert_eq!(code.to_string(), code.as_str());
+        }
     }
 
     fn cpu_full() -> SeriesKey {
