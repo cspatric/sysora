@@ -3,6 +3,7 @@
 mod capability;
 mod convert;
 pub mod duration;
+mod gap;
 mod labels;
 mod metric;
 mod sample;
@@ -15,6 +16,7 @@ pub use capability::{
     DEFAULT_SIGNAL_LIMIT, Reason, ReasonCode,
 };
 pub use convert::{count_as_f64, lossy_f64};
+pub use gap::GapReason;
 pub use labels::{Label, Labels};
 pub use metric::{Metric, MetricKind};
 pub use sample::Sample;

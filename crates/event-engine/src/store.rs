@@ -2,9 +2,9 @@ use std::collections::HashMap;
 use std::num::NonZeroUsize;
 use std::time::Duration;
 
-use sysora_telemetry::{Sample, SeriesKey, Timestamp};
+use sysora_telemetry::{GapReason, Sample, SeriesKey, Timestamp};
 
-use crate::{GapReason, Point, PushOutcome, Series};
+use crate::{Point, PushOutcome, Series};
 
 const DEFAULT_CAPACITY: NonZeroUsize = match NonZeroUsize::new(360) {
     Some(capacity) => capacity,
@@ -161,10 +161,9 @@ mod tests {
     use std::num::NonZeroUsize;
     use std::time::Duration;
 
-    use sysora_telemetry::{Labels, Metric, Sample, SeriesKey, Timestamp, Unit};
+    use sysora_telemetry::{GapReason, Labels, Metric, Sample, SeriesKey, Timestamp, Unit};
 
     use super::{IngestOutcome, SeriesStore, StoreLimits};
-    use crate::GapReason;
 
     const FREE: Metric = Metric::gauge("fs.avail_bytes", Unit::Bytes);
 

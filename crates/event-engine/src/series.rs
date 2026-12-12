@@ -2,7 +2,7 @@ use std::num::NonZeroUsize;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use sysora_telemetry::Timestamp;
+use sysora_telemetry::{GapReason, Timestamp};
 
 use crate::{Freshness, Observed, RingBuffer, Unavailable, Window};
 
@@ -19,22 +19,6 @@ pub enum PushOutcome {
     Accepted,
     NotFinite,
     OutOfOrder,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum GapReason {
-    CounterReset,
-    ClockStep,
-}
-
-impl GapReason {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::CounterReset => "counter_reset",
-            Self::ClockStep => "clock_step",
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -173,9 +157,9 @@ mod tests {
 
     use std::time::Duration;
 
-    use sysora_telemetry::Timestamp;
+    use sysora_telemetry::{GapReason, Timestamp};
 
-    use super::{GapReason, Point, PushOutcome, Series, SeriesState};
+    use super::{Point, PushOutcome, Series, SeriesState};
     use crate::{Freshness, Observed, Unavailable};
 
     fn fresh(now_seconds: u64) -> Freshness {
