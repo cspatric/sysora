@@ -55,8 +55,8 @@ impl CpuTimes {
             user: self.user.checked_sub(earlier.user)?,
             nice: self.nice.checked_sub(earlier.nice)?,
             system: self.system.checked_sub(earlier.system)?,
-            idle: self.idle.checked_sub(earlier.idle)?,
-            iowait: self.iowait.checked_sub(earlier.iowait)?,
+            idle: self.idle.saturating_sub(earlier.idle),
+            iowait: self.iowait.saturating_sub(earlier.iowait),
             irq: self.irq.checked_sub(earlier.irq)?,
             softirq: self.softirq.checked_sub(earlier.softirq)?,
             steal: self.steal.checked_sub(earlier.steal)?,
@@ -265,6 +265,20 @@ mod tests {
         host.proc("stat", &stat([20, 0, 20, 200, 0, 0, 0, 0], 30));
         let samples = collector.collect(&host.context(20)).unwrap();
         assert_close(value(&samples, "cpu.usage_percent"), 100.0 * 20.0 / 120.0);
+    }
+
+    #[test]
+    fn idle_and_iowait_may_go_backwards_without_losing_the_round() {
+        let host = FakeHost::new();
+        let mut collector = CpuCollector::new();
+        host.proc("stat", &stat([100, 0, 50, 800, 50, 0, 0, 0], 1_000));
+        collector.collect(&host.context(0)).unwrap();
+        host.proc("stat", &stat([140, 0, 60, 790, 40, 0, 0, 0], 2_000));
+        let context = host.context(10);
+        let samples = collector.collect(&context).unwrap();
+        assert_close(value(&samples, "cpu.usage_percent"), 100.0);
+        assert_close(value(&samples, "cpu.iowait_percent"), 0.0);
+        assert_eq!(interruptions(&context), []);
     }
 
     #[test]
