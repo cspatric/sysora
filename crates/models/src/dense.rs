@@ -114,9 +114,8 @@ impl DenseNetwork {
                 }
             }
             let &[outputs, inputs] = weight.shape() else {
-                return Err(WeightsError::Shape {
+                return Err(WeightsError::NotMatrix {
                     name: weight_name,
-                    expected: vec![0, 0],
                     found: weight.shape().to_vec(),
                 });
             };
@@ -299,6 +298,19 @@ mod tests {
         ]);
         let error = DenseNetwork::from_safetensors(&bytes, &[Activation::Relu]).unwrap_err();
         assert!(matches!(error, WeightsError::Shape { .. }));
+    }
+
+    #[test]
+    fn safetensors_loading_says_that_a_weight_must_be_a_matrix() {
+        let bytes = safetensors_bytes(&[
+            ("layers.0.weight", vec![4], vec![1.0; 4]),
+            ("layers.0.bias", vec![4], vec![0.0; 4]),
+        ]);
+        let error = DenseNetwork::from_safetensors(&bytes, &[Activation::Relu]).unwrap_err();
+        assert!(
+            matches!(error, WeightsError::NotMatrix { ref found, .. } if found.as_slice() == [4])
+        );
+        assert!(error.to_string().contains("[outputs, inputs]"));
     }
 
     #[test]

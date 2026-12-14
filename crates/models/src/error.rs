@@ -41,6 +41,8 @@ pub enum WeightsError {
     Dtype { name: String, found: String },
     #[error("tensor {name:?} has shape {found:?} but {expected:?} is required")]
     Shape { name: String, expected: Vec<usize>, found: Vec<usize> },
+    #[error("tensor {name:?} has shape {found:?} but a weight needs [outputs, inputs]")]
+    NotMatrix { name: String, found: Vec<usize> },
     #[error("the file holds layer {index} but the manifest lists only {activations} activations")]
     UnexpectedLayer { index: usize, activations: usize },
     #[error("the manifest lists no activations")]
