@@ -6,7 +6,7 @@ use sysora_collectors::CollectorHealth;
 use sysora_models::{MemoryBudget, ModelPack};
 use sysora_telemetry::{Timestamp, count_as_f64};
 
-use crate::{CliError, Context, Outcome, render};
+use crate::{CliError, ConfigSource, Context, Outcome, render};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Level {
@@ -50,7 +50,7 @@ pub(crate) fn diagnose(context: &Context, at: Timestamp) -> Vec<Check> {
     let config = &context.config;
     let environment = Environment::detect(&Sources::from_process(config.paths.clone()));
     let mut checks = vec![
-        Check::new(Level::Pass, "configuration", format!("valid ({})", context.source)),
+        configuration_check(&context.source),
         Check::new(Level::Pass, "environment", environment.summary()),
     ];
     checks.extend(collector_checks(config, at));
@@ -58,6 +58,19 @@ pub(crate) fn diagnose(context: &Context, at: Timestamp) -> Vec<Check> {
     checks.push(status_check(config, at));
     checks.push(sink_check(config));
     checks
+}
+
+fn configuration_check(source: &ConfigSource) -> Check {
+    match source {
+        ConfigSource::File(_) => {
+            Check::new(Level::Pass, "configuration", format!("valid ({source})"))
+        }
+        ConfigSource::Defaults => Check::new(
+            Level::Info,
+            "configuration",
+            "built-in defaults, no file found, `sysora init` creates one",
+        ),
+    }
 }
 
 fn collector_checks(config: &Config, at: Timestamp) -> Vec<Check> {
@@ -256,12 +269,28 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         with_memory(dir.path());
         let checks = diagnose(&context_for(dir.path()), Timestamp::from_unix_millis(1_000));
-        assert_eq!(find(&checks, "configuration").level, Level::Pass);
+        assert_eq!(find(&checks, "configuration").level, Level::Info);
         assert_eq!(find(&checks, "collector memory").level, Level::Pass);
         assert_eq!(find(&checks, "collector pressure").level, Level::Info);
         assert_eq!(find(&checks, "models").level, Level::Info);
         assert_eq!(find(&checks, "status").level, Level::Info);
         assert!(checks.iter().all(|check| check.level != Level::Fail));
+    }
+
+    #[test]
+    fn a_missing_file_points_to_the_setup_and_a_loaded_file_is_simply_valid() {
+        let dir = tempfile::tempdir().unwrap();
+        with_memory(dir.path());
+        let mut context = context_for(dir.path());
+        let checks = diagnose(&context, Timestamp::from_unix_millis(1_000));
+        let defaults = find(&checks, "configuration");
+        assert_eq!(defaults.level, Level::Info);
+        assert!(defaults.detail.contains("sysora init"), "{}", defaults.detail);
+        context.source = ConfigSource::File(dir.path().join("sysora.toml"));
+        let checks = diagnose(&context, Timestamp::from_unix_millis(1_000));
+        let loaded = find(&checks, "configuration");
+        assert_eq!(loaded.level, Level::Pass);
+        assert_eq!(loaded.detail, format!("valid ({})", dir.path().join("sysora.toml").display()));
     }
 
     #[test]
