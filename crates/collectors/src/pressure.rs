@@ -58,11 +58,30 @@ fn parse_averages<'a>(
             "avg300" => &mut avg300,
             _ => continue,
         };
-        *slot = Some(parse_number::<f64>(path, key, value)?);
+        let average = parse_number::<f64>(path, key, value)?;
+        if !(0.0..=100.0).contains(&average) {
+            return Err(CollectError::parse(path, format!("{key} is not a percentage: {value}")));
+        }
+        *slot = Some(average);
     }
     match (avg10, avg60, avg300) {
         (Some(avg10), Some(avg60), Some(avg300)) => Ok(PressureAverages { avg10, avg60, avg300 }),
         _ => Err(CollectError::parse(path, "a line lacks avg10, avg60 or avg300")),
+    }
+}
+
+fn note_unreadable(context: &CollectContext<'_>, labels: &Labels, error: &CollectError) {
+    let (state, code) = error.capability();
+    let reason = Reason::new(code, error.to_string());
+    for metric in [
+        &PRESSURE_SOME_AVG10,
+        &PRESSURE_SOME_AVG60,
+        &PRESSURE_SOME_AVG300,
+        &PRESSURE_FULL_AVG10,
+        &PRESSURE_FULL_AVG60,
+        &PRESSURE_FULL_AVG300,
+    ] {
+        context.notes().signal(metric, labels, state, reason.clone());
     }
 }
 
@@ -97,17 +116,17 @@ impl Collector for PressureCollector {
         let mut first_error = None;
         for resource in RESOURCES {
             let path = context.paths.proc_path(format!("pressure/{resource}"));
-            let text = match read_text(&path) {
-                Ok(text) => text,
-                Err(error) if error.is_unavailable() => {
+            let labels = Labels::single("resource", resource);
+            let parsed = read_text(&path).and_then(|text| parse_pressure(&path, &text));
+            let pressure = match parsed {
+                Ok(pressure) => pressure,
+                Err(error) => {
+                    note_unreadable(context, &labels, &error);
                     first_error.get_or_insert(error);
                     continue;
                 }
-                Err(error) => return Err(error),
             };
-            let pressure = parse_pressure(&path, &text)?;
             readable += 1;
-            let labels = Labels::single("resource", resource);
             if let Some(some) = pressure.some {
                 buffer.labeled(&PRESSURE_SOME_AVG10, &labels, some.avg10);
                 buffer.labeled(&PRESSURE_SOME_AVG60, &labels, some.avg60);
@@ -188,10 +207,11 @@ full avg10=0.50 avg60=0.20 avg300=0.10 total=9876
             "some avg10=12.00 avg60=8.00 avg300=4.00 total=555\n\
              full avg10=0.00 avg60=0.00 avg300=0.00 total=0\n",
         )
-        .proc("pressure/memory", MEMORY);
+        .proc("pressure/memory", MEMORY)
+        .proc("pressure/io", MEMORY);
         let context = host.context(0);
         let samples = PressureCollector::new().collect(&context).unwrap();
-        assert_eq!(count(&samples, "pressure.full_avg10"), 1);
+        assert_eq!(count(&samples, "pressure.full_avg10"), 2);
         assert_close(value_where(&samples, "pressure.full_avg10", "resource", "memory"), 0.5);
         assert!(!samples.iter().any(|sample| sample.metric.name().starts_with("pressure.full")
             && sample.labels.get("resource") == Some("cpu")));
@@ -222,10 +242,52 @@ full avg10=0.50 avg60=0.20 avg300=0.10 total=9876
     }
 
     #[test]
-    fn a_malformed_file_fails_the_collection() {
+    fn a_malformed_file_does_not_hide_the_other_resources() {
         let host = FakeHost::new();
         host.proc("pressure/cpu", CPU).proc("pressure/memory", "garbage\n");
+        let context = host.context(0);
+        let samples = PressureCollector::new().collect(&context).unwrap();
+        assert_close(value_where(&samples, "pressure.some_avg10", "resource", "cpu"), 12.0);
+        assert_eq!(count(&samples, "pressure.some_avg10"), 1);
+        let states: Vec<CapabilityState> =
+            signals(&context).into_iter().map(|(_, state)| state).collect();
+        assert_eq!(states.iter().filter(|state| **state == CapabilityState::Degraded).count(), 6);
+    }
+
+    #[test]
+    fn missing_resources_are_noted_as_unsupported_signals() {
+        let host = FakeHost::new();
+        host.proc("pressure/cpu", CPU);
+        let context = host.context(0);
+        PressureCollector::new().collect(&context).unwrap();
+        let unsupported = signals(&context)
+            .into_iter()
+            .filter(|(_, state)| *state == CapabilityState::Unsupported)
+            .count();
+        assert_eq!(unsupported, 3 + 12);
+    }
+
+    #[test]
+    fn when_every_file_is_malformed_the_error_surfaces() {
+        let host = FakeHost::new();
+        host.proc("pressure/cpu", "garbage\n")
+            .proc("pressure/memory", "garbage\n")
+            .proc("pressure/io", "garbage\n");
         let error = PressureCollector::new().collect(&host.context(0)).unwrap_err();
         assert!(!error.is_unavailable());
+    }
+
+    #[test]
+    fn averages_outside_zero_to_one_hundred_are_rejected() {
+        let path = Path::new("/proc/pressure/io");
+        for line in [
+            "some avg10=100.01 avg60=0 avg300=0 total=0",
+            "some avg10=-0.5 avg60=0 avg300=0 total=0",
+            "some avg10=NaN avg60=0 avg300=0 total=0",
+            "some avg10=inf avg60=0 avg300=0 total=0",
+        ] {
+            assert!(parse_pressure(path, line).is_err(), "{line}");
+        }
+        assert!(parse_pressure(path, "some avg10=100.00 avg60=0.00 avg300=0 total=0").is_ok());
     }
 }
