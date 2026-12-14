@@ -64,7 +64,7 @@ jobs:
           name="sysora-${TAG}-${TARGET}"
           mkdir -p "dist/${name}"
           cp "target/${TARGET}/release/sysora" LICENSE README.md deploy/systemd/sysora.service deploy/config/sysora.toml "dist/${name}/"
-          tar -C dist -czf "dist/${name}.tar.gz" "${name}"
+          tar --owner=0 --group=0 --numeric-owner -C dist -czf "dist/${name}.tar.gz" "${name}"
           rm -r "dist/${name}"
           (cd dist && sha256sum "${name}.tar.gz" > "${name}.tar.gz.sha256")
       - uses: actions/upload-artifact@v7
