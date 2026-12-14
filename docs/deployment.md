@@ -10,7 +10,7 @@ The v0.1 agent runs as a systemd service on a host or VM, as a container, and as
 | A container | `Dockerfile` | The container, or the host if you give it host mounts. |
 | A Kubernetes node | `deploy/kubernetes/` | The node, through host mounts. |
 
-The agent only reads the host. It writes its own status file and, if you configure them, record files. It opens no port, makes no network call and needs no capability. The reasons are in [ADR 0008](adr/0008-cloud-native-agent-contract.md).
+The agent only reads the host. It writes its own status file and, if you configure them, record files. It opens no port, makes no network call and needs no capability. The reasons are in [ADR 0008](adr/0008-cloud-native-agent-contract.md). The one optional exception is [Container names](#container-names): when you turn them on, the agent sends a read request to the container runtime's Unix socket.
 
 ## Bare metal or VM with systemd
 
@@ -62,7 +62,7 @@ The unit is hardened:
 | `NoNewPrivileges=yes`, empty `CapabilityBoundingSet` and `AmbientCapabilities` | No privilege and no capability. |
 | `ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp=yes`, `PrivateDevices=yes` | The file system is read-only except the directories above. |
 | `ProtectKernelTunables`, `ProtectKernelModules`, `ProtectKernelLogs`, `ProtectControlGroups`, `ProtectClock`, `ProtectHostname` | The kernel interfaces are read-only or hidden. |
-| `RestrictAddressFamilies=AF_UNIX`, `IPAddressDeny=any` | No network. The agent makes no network call. |
+| `RestrictAddressFamilies=AF_UNIX`, `IPAddressDeny=any` | No network. The agent makes no network call. `AF_UNIX` stays allowed, which the optional container name lookup needs. **Verify** it with this unit, see [Container names](#container-names). |
 | `RestrictNamespaces`, `RestrictRealtime`, `RestrictSUIDSGID`, `LockPersonality`, `MemoryDenyWriteExecute` | Further restrictions on what the process may do. |
 | `SystemCallFilter=@system-service` without `@privileged` and `@resources` | Only the calls an ordinary service needs. |
 | `MemoryMax=256M`, `TasksMax=64` | Resource ceilings. See [Resource sizing](#resource-sizing). |
@@ -119,7 +119,7 @@ $ ~/sysora/bin/sysora --config ~/sysora/sysora.toml status
 
 To stop it, run `pkill -u "$USER" -x sysora`, and `rm -rf ~/sysora` removes everything it wrote.
 
-To watch containers, list their cgroups under `[collectors.cgroup]`. With Docker and the systemd cgroup driver, a container is the path `system.slice/docker-<id>.scope` below the cgroup root, and the `cgroup` label of its series is that path, as written. The agent does not translate it to a container name, so keep a note of which identifier is which container. The cgroup files are readable by any user, so this needs no privilege.
+To watch containers, list their cgroups under `[collectors.cgroup]`. With Docker and the systemd cgroup driver, a container is the path `system.slice/docker-<id>.scope` below the cgroup root, and the `cgroup` label of its series is that path. A container gets a new identifier whenever it is recreated, so a path with the old one is reported as not found on every round. Use `system.slice/docker-*.scope` instead, which follows the containers that exist, see [Wildcards in cgroup paths](configuration.md#wildcards-in-cgroup-paths). By default the agent does not translate the identifier to a container name. [Container names](#container-names) turns that on, at the price of letting the agent's user open the Docker socket. The cgroup files are readable by any user, so measuring them needs no privilege.
 
 What this gives up, compared with the unit above:
 
@@ -272,7 +272,58 @@ $ kubectl -n sysora exec daemonset/sysora-agent -- /usr/local/bin/sysora doctor
 
 The configuration is `deploy/kubernetes/sysora.toml`: a 10 second interval, `paths.root = "/host"`, `paths.proc = "/proc"`, `paths.sys = "/host/sys"`, `mounts_file = "1/mounts"`, records on stdout only, logs in JSON, and the status file in the memory volume.
 
-The cgroup collector measures the agent's own cgroup by default. To measure other cgroups on the node, list their paths in `collectors.cgroup.paths`, at most `max_cgroups` of them.
+The cgroup collector measures the agent's own cgroup by default. To measure other cgroups on the node, list their paths in `collectors.cgroup.paths`, at most `max_cgroups` of them. A path may contain `*`, see [Wildcards in cgroup paths](configuration.md#wildcards-in-cgroup-paths). The scopes of a node's containers keep the cgroup path as their only label, see [Container names](#container-names).
+
+## Container names
+
+By default the series of a container carry only the cgroup path, which holds the container's identifier. With `[collectors.cgroup.names]` enabled, the agent also reads the container's name from the runtime and the series gain a `container` label. The settings and the rules are in [configuration.md](configuration.md#collectorscgroupnames).
+
+### Access to the socket is equivalent to root
+
+The agent asks the runtime for the list of containers over its Unix socket, `/var/run/docker.sock` by default, and that is the only request it sends. But whoever can connect to the Docker socket can ask Docker for anything, including a new container that mounts the host's root filesystem. **Access to the Docker socket is equivalent to root on the host.** That is why the setting is off by default, and why you should turn it on only where you accept that the agent's user holds that permission. It also weakens the hardening of the unit above: `NoNewPrivileges` and an empty capability set limit what the agent process does itself, and they do not limit what a runtime that it can reach does on its behalf.
+
+Where it is available, prefer a read-only filtering proxy in front of the socket: a small service that exposes `GET /containers/json` and refuses every other request. Give the agent access to the proxy's socket and not to the runtime's, and point `socket` at it. The agent needs nothing else from the runtime. This page names no product, and the agent was not tested with a proxy.
+
+### A systemd service
+
+The socket belongs to a group, `docker` by default. Find it, and add that group to the service with a drop-in, which leaves the installed unit untouched:
+
+```console
+$ stat -c '%G' /var/run/docker.sock
+docker
+$ sudo systemctl edit sysora
+```
+
+In the editor, write:
+
+```ini
+[Service]
+SupplementaryGroups=docker
+```
+
+Turn the setting on in `/etc/sysora/sysora.toml`, then run `sudo systemctl restart sysora`:
+
+```toml
+[collectors.cgroup]
+paths = ["system.slice/docker-*.scope"]
+
+[collectors.cgroup.names]
+enabled = true
+```
+
+`sysora status` shows what the service saw: a missing socket is reported as `not_present` and a refused connection as `permission_denied`, in the note of the `cgroup` source. `sysora doctor` runs as the user who types it, so it tells you whether that user can open the socket and not whether the service can.
+
+The lookup was run on a development host, as an ordinary user in the `docker` group, against Docker with the systemd cgroup driver. `SupplementaryGroups=` together with `DynamicUser=yes`, and the connection through the hardened unit (`ProtectSystem=strict`, `RestrictAddressFamilies=AF_UNIX`), were not run, because they need root on a test host. **Verify** both. To remove the setting, delete the drop-in and set `enabled = false`.
+
+### Without root access
+
+The user-level install can use names too. Your user must be allowed to open the socket, which usually means being in the `docker` group, and that is the same root-equivalent permission. A user who is not in the group sees `permission_denied` in the note of the `cgroup` source, the series stay unnamed, and the other series are not affected.
+
+### Podman, containers and Kubernetes
+
+- **Podman.** The Podman API service offers a Docker compatible socket. Set `socket` to its path. The agent strips the leading `/` of Docker's names and accepts Podman's without one, but this was tested against a fake server and not against Podman, rootful or rootless. **Verify**.
+- **The agent in a container.** The socket has to be mounted into the container, which gives the container the same root-equivalent permission, and `socket` is the path inside the container and is not moved below `paths.root`. The commands and the manifests on this page do not do this. **Verify** before you use it.
+- **Kubernetes.** Nodes run CRI runtimes. Their scopes are named like `cri-containerd-<id>.scope`, which the agent does not look up, and it does not speak the CRI. Labels stay the cgroup path. A wildcard still selects cgroups, but the layout under `kubepods.slice` depends on the Kubernetes version and on the cgroup driver, so check the paths on your node. **Verify**.
 
 ## Installing a model pack
 
@@ -379,6 +430,6 @@ Read the [changelog](../CHANGELOG.md) before you upgrade.
 
 Sysora installs no package, no kernel module and no user account, and writes only to the paths in its configuration.
 
-- **systemd.** Run `sudo systemctl disable --now sysora`. Remove `/etc/systemd/system/sysora.service`, `/usr/bin/sysora` and `/etc/sysora`, then `sudo systemctl daemon-reload`. systemd removes `/run/sysora` when the service stops. Remove `/var/log/sysora` if you do not need the records, and `/var/lib/sysora`, which the agent does not write. systemd keeps both directories on after the service stops. With `DynamicUser` it may store them under `/var/log/private/sysora` and `/var/lib/private/sysora`, with the paths above as links to them. **Verify** on your systemd version.
+- **systemd.** Run `sudo systemctl disable --now sysora`. Remove `/etc/systemd/system/sysora.service`, `/usr/bin/sysora` and `/etc/sysora`, and `/etc/systemd/system/sysora.service.d` if you added a drop-in, then `sudo systemctl daemon-reload`. systemd removes `/run/sysora` when the service stops. Remove `/var/log/sysora` if you do not need the records, and `/var/lib/sysora`, which the agent does not write. systemd keeps both directories on after the service stops. With `DynamicUser` it may store them under `/var/log/private/sysora` and `/var/lib/private/sysora`, with the paths above as links to them. **Verify** on your systemd version.
 - **Docker.** `docker rm -f sysora`, then `docker rmi` for the image.
 - **Kubernetes.** `kubectl delete -k deploy/kubernetes` removes the namespace and everything in it, including the ConfigMap. The agent leaves nothing on the nodes, because its only writable volume is in memory.
