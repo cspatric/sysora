@@ -77,7 +77,9 @@ rounds         61 from 2026-12-14 13:31:32Z to 2026-12-14 13:32:32Z
 series         130
 values         7736
 interruptions  0
+resource       host.name = node-1
 resource       service.name = sysora-agent
+resource       service.version = 0.1.0-dev
 ```
 
 From Rust, `sysora_agent::replay(config, reader, sink)` does the same, and `Agent::replay` feeds one round at a time.
@@ -93,11 +95,11 @@ The guarantee holds because the analysis depends only on the samples, the times 
 A trace is JSON lines. There are three kinds of line, told apart by the `trace` field.
 
 ```json
-{"trace":"header","schema":1,"version":"0.1.0-dev","boot_id":"1a274c05aad-1eedf-0","started_at":1797255092910,"interval_ms":1000,"resource":{"host.name":"node-1","service.name":"sysora-agent"}}
+{"trace":"header","schema":1,"version":"0.1.0-dev","boot_id":"1a274c05aad-1eedf-0","started_at":1797255092910,"interval_ms":1000,"resource":{"host.name":"node-1","service.name":"sysora-agent","service.version":"0.1.0-dev"}}
 {"trace":"series","id":0,"metric":"mem.used_percent","unit":"percent","kind":"gauge","labels":{}}
 {"trace":"series","id":1,"metric":"fs.used_percent","unit":"percent","kind":"gauge","labels":{"device":"/dev/sda1","fstype":"ext4","mount":"/"}}
 {"trace":"tick","at":1797255092910,"values":[[0,41.5],[1,97.35]]}
-{"trace":"tick","at":1797255093910,"values":[[0,41.6],[1,97.35]],"interruptions":[{"metric":"net.rx_bytes_per_second","labels":{"device":"eth0"},"reason":"counter_reset"}]}
+{"trace":"tick","at":1797255093910,"values":[[0,41.6],[1,97.35]],"interruptions":[{"metric":"net.rx_bytes_per_second","labels":{"interface":"eth0"},"reason":"counter_reset"}]}
 ```
 
 - **Header.** The first line of every file: the schema version, the version of the agent, the boot identifier, the start time in Unix milliseconds, the interval in milliseconds and the resource.
