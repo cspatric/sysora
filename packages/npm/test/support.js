@@ -66,11 +66,12 @@ function makeArtifacts(directory, version, { contents = {}, skip = [] } = {}) {
     const staging = fs.mkdtempSync(path.join(directory, '.pack-'));
     const inner = path.join(staging, name);
     fs.mkdirSync(inner);
-    fs.writeFileSync(
-      path.join(inner, 'sysora'),
-      contents[key] ?? fakeBinary(target.elfMachine),
-      { mode: 0o755 },
-    );
+    const content = contents[key] ?? fakeBinary(target.elfMachine);
+    if (content.symlinkTo !== undefined) {
+      fs.symlinkSync(content.symlinkTo, path.join(inner, 'sysora'));
+    } else {
+      fs.writeFileSync(path.join(inner, 'sysora'), content, { mode: 0o755 });
+    }
     fs.writeFileSync(path.join(inner, 'LICENSE'), 'license\n');
     const tarball = path.join(directory, `${name}.tar.gz`);
     const packed = spawnSync('tar', ['-czf', tarball, '-C', staging, name]);

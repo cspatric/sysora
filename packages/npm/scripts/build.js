@@ -143,6 +143,7 @@ function platformManifest({ entry, version, template }) {
     os: [entry.os],
     cpu: [entry.cpu],
     files: ['bin'],
+    preferUnplugged: true,
     publishConfig: { access: 'public' },
   };
 }
@@ -160,8 +161,12 @@ function stagePlatform({ key, version, artifacts, workDir, outDir, template }) {
   const unpacked = path.join(workDir, key);
   extract(tarball, unpacked);
   const binary = path.join(unpacked, name, BINARY_NAME);
-  if (!fs.existsSync(binary)) {
+  const info = fs.lstatSync(binary, { throwIfNoEntry: false });
+  if (info === undefined) {
     throw new BuildError(`${tarball} does not contain ${name}/${BINARY_NAME}`);
+  }
+  if (!info.isFile()) {
+    throw new BuildError(`${name}/${BINARY_NAME} in ${tarball} is not a regular file`);
   }
   checkElf(binary, target.elfMachine);
   const directory = path.join(outDir, 'packages', `cli-${key}`);

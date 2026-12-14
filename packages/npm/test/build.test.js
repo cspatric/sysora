@@ -61,6 +61,7 @@ test('a platform package holds only the binary and describes its platform', (t) 
     assert.deepEqual(manifest.os, [entry.os]);
     assert.deepEqual(manifest.cpu, [entry.cpu]);
     assert.deepEqual(manifest.files, ['bin']);
+    assert.equal(manifest.preferUnplugged, true);
     assert.deepEqual(manifest.publishConfig, { access: 'public' });
     assert.equal(manifest.license, 'Apache-2.0');
     assert.equal(manifest.repository.url, 'git+https://github.com/cspatric/sysora.git');
@@ -133,6 +134,12 @@ test('a file that is not an executable is refused', (t) => {
   const { artifacts, out } = workspace(t);
   makeArtifacts(artifacts, VERSION, { contents: { 'linux-x64': 'not a binary at all, just text' } });
   buildFails({ version: VERSION, artifacts, out }, /not an ELF executable/);
+});
+
+test('a binary that is a link to another file is refused', (t) => {
+  const { artifacts, out } = workspace(t);
+  makeArtifacts(artifacts, VERSION, { contents: { 'linux-x64': { symlinkTo: '/bin/sh' } } });
+  buildFails({ version: VERSION, artifacts, out }, /is not a regular file/);
 });
 
 test('only 64-bit little-endian executables are accepted', (t) => {
