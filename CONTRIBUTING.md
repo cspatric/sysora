@@ -83,7 +83,7 @@ No lint checks these, so a reviewer will.
 - **Library-grade structure.** Each crate has a README that explains it, with an example that runs. Public items are small and typed. Errors are enums with `thiserror`.
 - **Tests build fake directory trees** with `HostPaths::under`, as `FakeHost` in `crates/collectors/src/testing.rs` does, so that they give the same result on any host. Do not make a test depend on the machine's own `/proc`.
 - **Configuration is strict.** A new key has a default, a validation rule when it can be wrong, and an entry in [docs/configuration.md](docs/configuration.md). Unknown keys stay errors ([ADR 0009](docs/adr/0009-toml-configuration.md)).
-- **The agent only reads.** A change that writes outside the status file, the sinks and the logs, or that opens a network connection, needs an ADR first ([ADR 0008](docs/adr/0008-cloud-native-agent-contract.md)).
+- **The agent only reads.** A change that writes outside the status file, the sinks and the logs, or that opens a network connection or a socket to another process, needs an ADR first ([ADR 0008](docs/adr/0008-cloud-native-agent-contract.md), [ADR 0017](docs/adr/0017-container-names-from-the-runtime-socket.md)).
 
 ### Adding a collector
 
