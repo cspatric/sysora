@@ -2,6 +2,7 @@
 
 mod buffer;
 mod cgroup;
+mod container;
 mod context;
 mod cpu;
 mod disk;
@@ -28,6 +29,7 @@ mod vmstat;
 mod testing;
 
 pub use cgroup::{CgroupCollector, CgroupSettings};
+pub use container::ContainerNamesSettings;
 pub use context::{CollectContext, Collector, Note, Notes};
 pub use cpu::CpuCollector;
 pub use disk::{DiskCollector, DiskSettings};

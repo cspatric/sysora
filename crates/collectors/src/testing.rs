@@ -1,7 +1,11 @@
 use std::fs;
+use std::io::{Read, Write};
 use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
-
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use sysora_host::HostPaths;
@@ -138,4 +142,129 @@ pub(crate) fn count(samples: &[Sample], name: &str) -> usize {
 
 pub(crate) fn assert_close(actual: f64, expected: f64) {
     assert!((actual - expected).abs() < 1e-6, "expected {expected}, got {actual}");
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum Reply {
+    Raw(Vec<u8>),
+    Silent,
+}
+
+pub(crate) fn answer(status: u16, body: &str) -> Reply {
+    Reply::Raw(
+        format!("HTTP/1.0 {status} Answer\r\nContent-Type: application/json\r\n\r\n{body}")
+            .into_bytes(),
+    )
+}
+
+pub(crate) fn listing(entries: &[(&str, &[&str])]) -> Reply {
+    let items: Vec<String> = entries
+        .iter()
+        .map(|(id, names)| {
+            let names: Vec<String> = names.iter().map(|name| format!("\"{name}\"")).collect();
+            format!(
+                "{{\"Id\":\"{id}\",\"Image\":\"image\",\"Labels\":{{}},\"Names\":[{}]}}",
+                names.join(",")
+            )
+        })
+        .collect();
+    answer(200, &format!("[{}]", items.join(",")))
+}
+
+pub(crate) struct FakeRuntime {
+    dir: TempDir,
+    reply: Arc<Mutex<Reply>>,
+    accepted: Arc<AtomicUsize>,
+    requests: Arc<Mutex<Vec<Vec<u8>>>>,
+    stop: Arc<AtomicBool>,
+    handle: Option<JoinHandle<()>>,
+}
+
+impl FakeRuntime {
+    pub(crate) fn start(reply: Reply) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let listener = UnixListener::bind(dir.path().join("docker.sock")).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let reply = Arc::new(Mutex::new(reply));
+        let accepted = Arc::new(AtomicUsize::new(0));
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let stop = Arc::new(AtomicBool::new(false));
+        let serving = Serving {
+            reply: Arc::clone(&reply),
+            accepted: Arc::clone(&accepted),
+            requests: Arc::clone(&requests),
+            stop: Arc::clone(&stop),
+        };
+        let handle = thread::spawn(move || serving.run(&listener));
+        Self { dir, reply, accepted, requests, stop, handle: Some(handle) }
+    }
+
+    pub(crate) fn socket(&self) -> PathBuf {
+        self.dir.path().join("docker.sock")
+    }
+
+    pub(crate) fn reply(&self, reply: Reply) {
+        *self.reply.lock().unwrap() = reply;
+    }
+
+    pub(crate) fn accepted(&self) -> usize {
+        self.accepted.load(Ordering::SeqCst)
+    }
+
+    pub(crate) fn requests(&self) -> Vec<Vec<u8>> {
+        self.requests.lock().unwrap().clone()
+    }
+}
+
+impl Drop for FakeRuntime {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+struct Serving {
+    reply: Arc<Mutex<Reply>>,
+    accepted: Arc<AtomicUsize>,
+    requests: Arc<Mutex<Vec<Vec<u8>>>>,
+    stop: Arc<AtomicBool>,
+}
+
+impl Serving {
+    fn run(&self, listener: &UnixListener) {
+        while !self.stop.load(Ordering::SeqCst) {
+            match listener.accept() {
+                Ok((stream, _)) => self.serve(stream),
+                Err(_) => thread::sleep(Duration::from_millis(2)),
+            }
+        }
+    }
+
+    fn serve(&self, mut stream: UnixStream) {
+        self.accepted.fetch_add(1, Ordering::SeqCst);
+        let _ = stream.set_nonblocking(false);
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+        let mut request = Vec::new();
+        let mut byte = [0_u8; 1];
+        while !request.ends_with(b"\r\n\r\n") {
+            if !matches!(stream.read(&mut byte), Ok(1)) {
+                break;
+            }
+            request.push(byte[0]);
+        }
+        self.requests.lock().unwrap().push(request);
+        let reply = self.reply.lock().unwrap().clone();
+        match reply {
+            Reply::Raw(bytes) => {
+                let _ = stream.write_all(&bytes);
+            }
+            Reply::Silent => {
+                while !self.stop.load(Ordering::SeqCst) {
+                    thread::sleep(Duration::from_millis(5));
+                }
+            }
+        }
+    }
 }

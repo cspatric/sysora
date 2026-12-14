@@ -7,6 +7,7 @@ use sysora_host::HostPaths;
 use sysora_telemetry::{CapabilityState, Labels, Metric, Reason, ReasonCode, Sample, lossy_f64};
 
 use crate::buffer::SampleBuffer;
+use crate::container::{ContainerNames, ContainerNamesSettings};
 use crate::glob;
 use crate::math::percent_of;
 use crate::metric::{
@@ -31,11 +32,17 @@ pub struct CgroupSettings {
     pub include_self: bool,
     pub paths: Vec<String>,
     pub max_cgroups: usize,
+    pub names: ContainerNamesSettings,
 }
 
 impl Default for CgroupSettings {
     fn default() -> Self {
-        Self { include_self: true, paths: Vec::new(), max_cgroups: 16 }
+        Self {
+            include_self: true,
+            paths: Vec::new(),
+            max_cgroups: 16,
+            names: ContainerNamesSettings::default(),
+        }
     }
 }
 
@@ -87,6 +94,10 @@ struct Findings {
 impl Findings {
     fn add(&mut self, code: ReasonCode, detail: impl Into<String>) {
         self.reasons.push(Reason::new(code, detail));
+    }
+
+    fn push(&mut self, reason: Reason) {
+        self.reasons.push(reason);
     }
 
     fn append(&mut self, other: Self) {
@@ -202,15 +213,17 @@ fn pressure(
     }
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Debug, Default)]
 pub struct CgroupCollector {
     settings: CgroupSettings,
     rates: RateTracker,
+    names: Option<ContainerNames>,
 }
 
 impl CgroupCollector {
     pub fn new(settings: CgroupSettings) -> Self {
-        Self { settings, rates: RateTracker::new() }
+        let names = settings.names.enabled.then(|| ContainerNames::new(settings.names.clone()));
+        Self { settings, rates: RateTracker::new(), names }
     }
 
     fn select(&self, paths: &HostPaths) -> Result<Selection, CollectError> {
@@ -369,8 +382,12 @@ impl CgroupCollector {
         &mut self,
         context: &CollectContext<'_>,
         scope: &Scope,
+        container: Option<&str>,
     ) -> (Vec<Sample>, Option<CollectError>) {
-        let labels = Labels::single("cgroup", scope.label.clone());
+        let mut labels = Labels::single("cgroup", scope.label.clone());
+        if let Some(name) = container {
+            labels = labels.with("container", name.to_owned());
+        }
         let mut buffer = SampleBuffer::new(context.at);
         let mut failure = None;
         for outcome in [
@@ -394,11 +411,19 @@ impl Collector for CgroupCollector {
 
     fn collect(&mut self, context: &CollectContext<'_>) -> Result<Vec<Sample>, CollectError> {
         let Selection { scopes, findings: selection } = self.select(context.paths)?;
+        let names_reason = self.names.as_mut().and_then(|names| {
+            names.refresh(context.elapsed, scopes.iter().map(|scope| scope.label.as_str()))
+        });
         let mut samples = Vec::new();
         let mut first_failure = None;
         let mut read_any = false;
         for scope in &scopes {
-            let (scope_samples, failure) = self.read_scope(context, scope);
+            let container = self
+                .names
+                .as_ref()
+                .and_then(|names| names.name_of(&scope.label))
+                .map(str::to_owned);
+            let (scope_samples, failure) = self.read_scope(context, scope, container.as_deref());
             read_any |= failure.is_none() || !scope_samples.is_empty();
             samples.extend(scope_samples);
             if let Some(error) = failure {
@@ -418,6 +443,9 @@ impl Collector for CgroupCollector {
             None => {}
         }
         findings.append(selection);
+        if let Some(reason) = names_reason {
+            findings.push(reason);
+        }
         if let Some(reason) = findings.into_reason() {
             context.notes().degrade(reason);
         }
@@ -429,12 +457,18 @@ impl Collector for CgroupCollector {
 mod tests {
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
+    use std::path::Path;
+    use std::time::{Duration, Instant};
 
     use sysora_telemetry::{CapabilityState, GapReason, ReasonCode};
 
-    use super::{CgroupCollector, CgroupSettings, cpu_limit_cores, is_contained, self_cgroup_path};
+    use super::{
+        CgroupCollector, CgroupSettings, ContainerNamesSettings, cpu_limit_cores, is_contained,
+        self_cgroup_path,
+    };
     use crate::testing::{
-        FakeHost, assert_close, count, degradations, has, interruptions, signals, value_where,
+        FakeHost, FakeRuntime, Reply, answer, assert_close, count, degradations, has,
+        interruptions, listing, signals, value_where,
     };
     use crate::{CollectContext, Collector};
 
@@ -708,6 +742,7 @@ mod tests {
             include_self: false,
             paths: vec!["kubepods.slice/pod1".to_owned(), "kubepods.slice/pod1".to_owned()],
             max_cgroups: 16,
+            ..CgroupSettings::default()
         };
         let samples = CgroupCollector::new(settings).collect(&host.context(0)).unwrap();
         assert_close(
@@ -722,6 +757,7 @@ mod tests {
             include_self: false,
             paths: paths.iter().map(|path| (*path).to_owned()).collect(),
             max_cgroups,
+            ..CgroupSettings::default()
         }
     }
 
@@ -948,8 +984,12 @@ mod tests {
     fn the_cgroup_cap_keeps_the_first_scopes_and_says_what_it_left_out() {
         let host = host();
         scope_files(&host, "fs/cgroup/other", 1, 1, 0);
-        let settings =
-            CgroupSettings { include_self: true, paths: vec!["other".to_owned()], max_cgroups: 1 };
+        let settings = CgroupSettings {
+            include_self: true,
+            paths: vec!["other".to_owned()],
+            max_cgroups: 1,
+            ..CgroupSettings::default()
+        };
         let context = host.context(0);
         let samples = CgroupCollector::new(settings).collect(&context).unwrap();
         assert_eq!(count(&samples, "cgroup.pids_current"), 1);
@@ -1033,6 +1073,7 @@ mod tests {
             include_self: true,
             paths: vec!["broken".to_owned(), "gone".to_owned()],
             max_cgroups: 16,
+            ..CgroupSettings::default()
         };
         let context = host.context(0);
         CgroupCollector::new(settings).collect(&context).unwrap();
@@ -1098,6 +1139,7 @@ mod tests {
             include_self: true,
             paths: vec!["broken".to_owned()],
             max_cgroups: 16,
+            ..CgroupSettings::default()
         };
         let samples = CgroupCollector::new(settings).collect(&host.context(0)).unwrap();
         assert!(has(&samples, "cgroup.pids_current"));
@@ -1131,8 +1173,263 @@ mod tests {
         let settings = CgroupSettings::default();
         assert!(settings.include_self);
         assert_eq!(settings.paths, Vec::<String>::new());
+        assert_eq!(settings.names, ContainerNamesSettings::default());
+        assert!(!settings.names.enabled);
         let parsed: CgroupSettings = toml::from_str("paths = [\"system.slice\"]").unwrap();
         assert_eq!(parsed.paths, ["system.slice"]);
         assert!(toml::from_str::<CgroupSettings>("include-self = false").is_err());
+    }
+
+    #[test]
+    fn the_names_table_nests_under_the_cgroup_table_and_is_strict() {
+        let parsed: CgroupSettings = toml::from_str(
+            "paths = [\"system.slice/docker-*.scope\"]\n[names]\nenabled = true\n\
+             socket = \"/run/podman/podman.sock\"\n",
+        )
+        .unwrap();
+        assert_eq!(parsed.paths, ["system.slice/docker-*.scope"]);
+        assert!(parsed.names.enabled);
+        assert_eq!(parsed.names.socket, Path::new("/run/podman/podman.sock"));
+        assert_eq!(parsed.names.timeout, Duration::from_millis(500));
+        assert_eq!(parsed.names.retry, Duration::from_secs(30));
+        assert!(toml::from_str::<CgroupSettings>("[names]\nbogus = 1\n").is_err());
+        let text = toml::to_string(&parsed).unwrap();
+        assert_eq!(toml::from_str::<CgroupSettings>(&text).unwrap(), parsed);
+    }
+
+    fn hex(digit: char) -> String {
+        digit.to_string().repeat(64)
+    }
+
+    fn docker_host(ids: &[&str]) -> FakeHost {
+        let host = host();
+        for id in ids {
+            scope_files(&host, &format!("fs/cgroup/system.slice/docker-{id}.scope"), 1, 1, 0);
+        }
+        host
+    }
+
+    fn naming(socket: &Path, paths: &[&str]) -> CgroupSettings {
+        let names = ContainerNamesSettings {
+            enabled: true,
+            socket: socket.to_path_buf(),
+            timeout: Duration::from_millis(400),
+            retry: Duration::from_secs(30),
+        };
+        CgroupSettings { names, ..only(paths, 16) }
+    }
+
+    fn series_of<'a>(
+        samples: &'a [sysora_telemetry::Sample],
+        scope: &str,
+    ) -> Vec<&'a sysora_telemetry::Sample> {
+        samples.iter().filter(|sample| sample.labels.get("cgroup") == Some(scope)).collect()
+    }
+
+    #[test]
+    fn a_resolved_name_is_a_second_label_on_every_series_of_the_scope() {
+        let (web, db) = (hex('a'), hex('b'));
+        let host = docker_host(&[&web, &db]);
+        let runtime = FakeRuntime::start(listing(&[(&web, &["/web"]), (&db, &["/db"])]));
+        let settings = naming(&runtime.socket(), &["system.slice/docker-*.scope"]);
+        let context = host.context(0);
+        let samples = CgroupCollector::new(settings).collect(&context).unwrap();
+        assert_eq!(notes_of(&context), []);
+        for (id, name) in [(&web, "web"), (&db, "db")] {
+            let scope = format!("system.slice/docker-{id}.scope");
+            let series = series_of(&samples, &scope);
+            assert!(series.iter().any(|sample| sample.metric.name() == "cgroup.pids_current"));
+            assert!(
+                series.iter().any(|sample| sample.metric.name() == "cgroup.pressure_some_avg10")
+            );
+            assert!(series.iter().all(|sample| sample.labels.get("container") == Some(name)));
+        }
+    }
+
+    #[test]
+    fn the_cgroup_label_stays_the_path_when_a_name_is_added() {
+        let web = hex('a');
+        let host = docker_host(&[&web]);
+        let runtime = FakeRuntime::start(listing(&[(&web, &["/web"])]));
+        let settings = naming(&runtime.socket(), &["system.slice/docker-*.scope"]);
+        let samples = CgroupCollector::new(settings).collect(&host.context(0)).unwrap();
+        let scope = format!("system.slice/docker-{web}.scope");
+        assert_close(value_where(&samples, "cgroup.pids_current", "cgroup", &scope), 25.0);
+        assert_close(value_where(&samples, "cgroup.pids_current", "container", "web"), 25.0);
+    }
+
+    #[test]
+    fn scopes_that_are_not_containers_keep_a_single_label_and_cause_no_lookup() {
+        let host = host();
+        scope_files(&host, "fs/cgroup/kubepods.slice/pod1", 1, 1, 0);
+        let runtime = FakeRuntime::start(listing(&[]));
+        let settings = CgroupSettings {
+            include_self: true,
+            ..naming(&runtime.socket(), &["kubepods.slice/pod1"])
+        };
+        let context = host.context(0);
+        let samples = CgroupCollector::new(settings).collect(&context).unwrap();
+        assert_eq!(count(&samples, "cgroup.pids_current"), 2);
+        assert!(samples.iter().all(|sample| sample.labels.get("container").is_none()));
+        assert_eq!(notes_of(&context), []);
+        assert_eq!(runtime.accepted(), 0);
+    }
+
+    #[test]
+    fn names_that_are_switched_off_cause_no_lookup_and_no_note() {
+        let web = hex('a');
+        let host = docker_host(&[&web]);
+        let runtime = FakeRuntime::start(listing(&[(&web, &["/web"])]));
+        let mut settings = naming(&runtime.socket(), &["system.slice/docker-*.scope"]);
+        settings.names.enabled = false;
+        let context = host.context(0);
+        let samples = CgroupCollector::new(settings).collect(&context).unwrap();
+        assert_eq!(count(&samples, "cgroup.pids_current"), 1);
+        assert!(samples.iter().all(|sample| sample.labels.get("container").is_none()));
+        assert_eq!(notes_of(&context), []);
+        assert_eq!(runtime.accepted(), 0);
+    }
+
+    #[test]
+    fn a_missing_socket_leaves_the_series_unnamed_and_degrades_the_source_once() {
+        let web = hex('a');
+        let host = docker_host(&[&web]);
+        let absent = tempfile::tempdir().unwrap().path().join("docker.sock");
+        let settings = naming(&absent, &["system.slice/docker-*.scope"]);
+        let context = host.context(0);
+        let samples = CgroupCollector::new(settings).collect(&context).unwrap();
+        assert!(has(&samples, "cgroup.pids_current"));
+        assert!(samples.iter().all(|sample| sample.labels.get("container").is_none()));
+        let notes = notes_of(&context);
+        assert_eq!(notes.len(), 1);
+        assert_eq!(notes[0].0, ReasonCode::NotPresent);
+        assert!(notes[0].1.starts_with("container names on "), "{notes:?}");
+        assert!(notes[0].1.ends_with("the socket does not exist"), "{notes:?}");
+    }
+
+    #[test]
+    fn a_failing_lookup_that_later_succeeds_changes_the_series_identity_once() {
+        let web = hex('a');
+        let host = docker_host(&[&web]);
+        let runtime = FakeRuntime::start(answer(500, ""));
+        let settings = naming(&runtime.socket(), &["system.slice/docker-*.scope"]);
+        let scope = format!("system.slice/docker-{web}.scope");
+        let mut collector = CgroupCollector::new(settings);
+
+        let first = host.context(0);
+        let samples = collector.collect(&first).unwrap();
+        assert!(
+            series_of(&samples, &scope)
+                .iter()
+                .all(|sample| sample.labels.get("container").is_none())
+        );
+        let notes = notes_of(&first);
+        assert_eq!(notes.len(), 1);
+        assert_eq!(notes[0].0, ReasonCode::Malformed);
+
+        runtime.reply(listing(&[(&web, &["/web"])]));
+        let second = host.context(10);
+        let samples = collector.collect(&second).unwrap();
+        assert!(
+            series_of(&samples, &scope)
+                .iter()
+                .all(|sample| sample.labels.get("container").is_none())
+        );
+        assert_eq!(notes_of(&second).len(), 1);
+
+        let third = host.context(30);
+        let samples = collector.collect(&third).unwrap();
+        assert!(
+            series_of(&samples, &scope)
+                .iter()
+                .all(|sample| sample.labels.get("container") == Some("web"))
+        );
+        assert_eq!(notes_of(&third), []);
+        assert_eq!(runtime.accepted(), 2);
+    }
+
+    #[test]
+    fn a_runtime_that_never_answers_does_not_hold_the_round_back() {
+        let web = hex('a');
+        let host = docker_host(&[&web]);
+        let runtime = FakeRuntime::start(Reply::Silent);
+        let mut settings = naming(&runtime.socket(), &["system.slice/docker-*.scope"]);
+        settings.names.timeout = Duration::from_millis(150);
+        let context = host.context(0);
+        let started = Instant::now();
+        let samples = CgroupCollector::new(settings).collect(&context).unwrap();
+        assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
+        assert!(has(&samples, "cgroup.pids_current"));
+        assert!(samples.iter().all(|sample| sample.labels.get("container").is_none()));
+        let notes = notes_of(&context);
+        assert_eq!(notes.len(), 1);
+        assert_eq!(notes[0].0, ReasonCode::DeadlineExceeded);
+    }
+
+    #[test]
+    fn a_failing_lookup_and_a_missing_path_share_one_note() {
+        let web = hex('a');
+        let host = docker_host(&[&web]);
+        let runtime = FakeRuntime::start(answer(500, ""));
+        let settings = naming(&runtime.socket(), &["gone", "system.slice/docker-*.scope"]);
+        let context = host.context(0);
+        CgroupCollector::new(settings).collect(&context).unwrap();
+        let notes = notes_of(&context);
+        assert_eq!(notes.len(), 1);
+        assert_eq!(notes[0].0, ReasonCode::NotPresent);
+        assert!(
+            notes[0]
+                .1
+                .starts_with("1 configured cgroup directory not found: gone; container names on "),
+            "{notes:?}"
+        );
+        assert!(notes[0].1.ends_with("the runtime answered with HTTP status 500"), "{notes:?}");
+    }
+
+    #[test]
+    fn the_second_round_reuses_the_names_and_keeps_the_rates() {
+        let web = hex('a');
+        let dir = format!("fs/cgroup/system.slice/docker-{web}.scope");
+        let host = docker_host(&[&web]);
+        let runtime = FakeRuntime::start(listing(&[(&web, &["/web"])]));
+        let settings = naming(&runtime.socket(), &["system.slice/docker-*.scope"]);
+        let mut collector = CgroupCollector::new(settings);
+        collector.collect(&host.context(0)).unwrap();
+        scope_files(&host, &dir, 10_000_001, 2, 0);
+        let samples = collector.collect(&host.context(10)).unwrap();
+        assert_close(value_where(&samples, "cgroup.cpu_usage_cores", "container", "web"), 1.0);
+        assert_eq!(runtime.accepted(), 1);
+    }
+
+    #[test]
+    fn a_recreated_container_gets_the_same_name_once_the_retry_interval_has_passed() {
+        let (old, new) = (hex('a'), hex('b'));
+        let host = docker_host(&[&old]);
+        let runtime = FakeRuntime::start(listing(&[(&old, &["/web"])]));
+        let settings = naming(&runtime.socket(), &["system.slice/docker-*.scope"]);
+        let mut collector = CgroupCollector::new(settings);
+        let samples = collector.collect(&host.context(0)).unwrap();
+        assert_close(value_where(&samples, "cgroup.pids_current", "container", "web"), 25.0);
+
+        fs::remove_dir_all(
+            host.paths().cgroup_root().join(format!("system.slice/docker-{old}.scope")),
+        )
+        .unwrap();
+        scope_files(&host, &format!("fs/cgroup/system.slice/docker-{new}.scope"), 1, 1, 0);
+        runtime.reply(listing(&[(&new, &["/web"])]));
+
+        let between = host.context(10);
+        let samples = collector.collect(&between).unwrap();
+        let scope = format!("system.slice/docker-{new}.scope");
+        assert_eq!(scopes_of(&samples), [scope.as_str()]);
+        assert!(samples.iter().all(|sample| sample.labels.get("container").is_none()));
+        assert_eq!(notes_of(&between), []);
+        assert_eq!(runtime.accepted(), 1);
+
+        let later = host.context(30);
+        let samples = collector.collect(&later).unwrap();
+        assert_close(value_where(&samples, "cgroup.pids_current", "cgroup", &scope), 25.0);
+        assert_close(value_where(&samples, "cgroup.pids_current", "container", "web"), 25.0);
+        assert_eq!(runtime.accepted(), 2);
     }
 }
