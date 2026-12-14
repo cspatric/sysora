@@ -5,7 +5,7 @@ The agent reads one TOML file, `sysora.toml`. Every key on this page is read by 
 ## How the file is loaded
 
 - `sysora --config <PATH>` or the `SYSORA_CONFIG` environment variable names the file. Without either, `/etc/sysora/sysora.toml` is used when it exists, and the built-in defaults otherwise. An explicit path that cannot be read or parsed is an error.
-- Every key has a default. An empty file, or no file, gives the default configuration. Write only what you change.
+- Every key has a default, except the ones that the tables mark as required: the `kind` of a sink, the `path` of a file sink, and the identity and condition keys of a custom rule, which [Writing custom rules](#writing-custom-rules) lists. An empty file, or no file, gives the default configuration. Write only what you change.
 - An unknown key is an error at every level. A misspelled table or key stops the agent with a message that names the key, its position and the valid choices:
 
 ```text
