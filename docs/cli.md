@@ -260,7 +260,7 @@ $ sysora replay TRACE [--format text|json]
 $ sysora trace TRACE [--format text|json]
 ```
 
-`replay` runs the configured observers over a trace written by the [recorder](recording.md) and prints the findings and incident events they produce. With `--format json` the records go to stdout as the JSON lines a sink writes, and the summary of rounds, findings, incident events and series interruptions goes to stderr, so the output can be piped and compared. The replay uses the interval, the resource and the boot identifier stored in the trace. It does not read the host and does not write the configured sinks or the status file. Use `--config` to replay the same trace under other rules or another model pack.
+`replay` runs the configured observers over a trace written by the [recorder](recording.md) and prints the findings and incident events they produce. With `--format json` the records go to stdout as the JSON lines a sink writes, and the summary of rounds, findings, incident events and series interruptions goes to stderr, so the output can be piped and compared. The replay uses the interval, the resource and the boot identifier stored in the trace. It runs no collector and reads no metric file. It still detects the environment from a few local files and environment variables, which does not change its output, and it loads the model pack from `models.dir` when models are enabled. It does not write the configured sinks, the status file or a trace. Use `--config` to replay the same trace under other rules or another model pack.
 
 `trace` prints the header of a trace and counts its rounds, series, values and interruptions. With `--format json` it prints the same as one JSON object.
 

@@ -47,7 +47,7 @@ Nothing in a round can stop the agent. A collector that fails is isolated and ba
 
 ## Recording and replay
 
-With `recorder.enabled`, the agent writes the samples and series interruptions of each round to a trace before it analyses them. `sysora_agent::replay` runs a fresh agent over a trace, under any configuration, without reading the host, and hands the records to a sink. The same trace, configuration and model pack give the same records, byte for byte. See [Recording and replay](../../docs/recording.md).
+With `recorder.enabled`, the agent writes the samples and series interruptions of each round to a trace before it analyses them. `sysora_agent::replay` runs a fresh agent over a trace, under any configuration, with no collector, and hands the records to a sink. The configured sinks, the status file and the recorder are switched off. The agent still detects its environment, which does not change the records, and loads the model pack from `models.dir`. The same trace, configuration and model pack give the same records, byte for byte. See [Recording and replay](../../docs/recording.md).
 
 ## Records
 
