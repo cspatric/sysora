@@ -86,6 +86,18 @@ pub fn sysora(arguments: &[&str]) -> Output {
         .unwrap()
 }
 
+pub fn sysora_home(home: &Path, arguments: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_sysora"))
+        .args(arguments)
+        .env_remove("SYSORA_CONFIG")
+        .env_remove("XDG_CONFIG_HOME")
+        .env_remove("XDG_STATE_HOME")
+        .env_remove("XDG_RUNTIME_DIR")
+        .env("HOME", home)
+        .output()
+        .unwrap()
+}
+
 pub fn sysora_with(config: &Path, arguments: &[&str]) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_sysora"));
     command.arg("--config").arg(config).args(arguments).env_remove("SYSORA_CONFIG");
