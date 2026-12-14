@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
+use sysora_telemetry::{CapabilityState, Reason, ReasonCode, Timestamp};
 
 use crate::{
     CgroupCollector, CgroupSettings, Collector, CollectorSet, CpuCollector, DiskCollector,
@@ -95,8 +96,15 @@ impl Default for CollectorsSettings {
 impl CollectorsSettings {
     pub fn build(&self) -> CollectorSet {
         let mut set = CollectorSet::new();
-        for kind in &self.enabled {
-            set.push(self.collector(*kind));
+        let at = Timestamp::now();
+        for kind in CollectorKind::ALL {
+            if self.enabled.contains(&kind) {
+                set.push(self.collector(kind));
+            } else {
+                let reason =
+                    Reason::new(ReasonCode::DisabledByConfiguration, "not listed in enabled");
+                set.declare(kind.as_str(), CapabilityState::Disabled, reason, at);
+            }
         }
         set
     }
@@ -124,6 +132,8 @@ impl CollectorsSettings {
 
 #[cfg(test)]
 mod tests {
+    use sysora_telemetry::{CapabilityState, ReasonCode};
+
     use super::{CollectorKind, CollectorsSettings};
 
     #[test]
@@ -131,6 +141,29 @@ mod tests {
         let settings = CollectorsSettings::default();
         assert_eq!(settings.enabled.len(), CollectorKind::ALL.len());
         assert_eq!(settings.build().len(), 13);
+    }
+
+    #[test]
+    fn collectors_left_out_are_declared_disabled_and_never_run() {
+        let settings: CollectorsSettings =
+            toml::from_str("enabled = [\"cpu\", \"memory\"]").unwrap();
+        let set = settings.build();
+        assert_eq!(set.len(), 2);
+        let capabilities = set.capabilities();
+        assert_eq!(capabilities.sources().count(), 11);
+        let status = capabilities.source("disk").unwrap();
+        assert_eq!(status.state, CapabilityState::Disabled);
+        assert_eq!(
+            status.reason.as_ref().map(|reason| reason.code),
+            Some(ReasonCode::DisabledByConfiguration)
+        );
+        assert!(capabilities.source("cpu").is_none());
+    }
+
+    #[test]
+    fn a_fully_enabled_set_declares_nothing() {
+        let set = CollectorsSettings::default().build();
+        assert_eq!(set.capabilities().sources().count(), 0);
     }
 
     #[test]
