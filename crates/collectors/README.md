@@ -32,7 +32,7 @@ assert_eq!(collectors.status().len(), collectors.len());
 | `filesystem` | mount table and `statvfs` | size, free space, used and inode percentages, read-only state per mount |
 | `disk` | `/proc/diskstats` | throughput, operations, busy time, queue depth and latency per disk |
 | `network` | `/proc/net/dev` | throughput, packets, errors, drops and link state per interface |
-| `tcp` | `/proc/net/snmp` | established connections, retransmits, resets and errors |
+| `tcp` | `/proc/net/snmp`, `/proc/net/netstat` | established connections, retransmits, resets and errors, and the share of data segments that were retransmitted |
 | `limits` | `/proc/sys` | file handle, connection tracking and task table fill levels |
 | `cgroup` | cgroup v2 files | memory working set against its limit, OOM kills, CPU usage and throttling, pids, pressure |
 | `process` | `/proc/self` | the agent's own memory, CPU, open files and threads |

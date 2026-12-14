@@ -105,6 +105,14 @@ mod fixture {
                 6 + 20 * round
             ),
         );
+        write(
+            root,
+            "proc/net/netstat",
+            &format!(
+                "TcpExt: SyncookiesSent TCPOrigDataSent\nTcpExt: 0 {}\n",
+                50_000 + 9_900 * round
+            ),
+        );
     }
 
     fn populate_cgroup_and_process(root: &Path, round: u64) {
