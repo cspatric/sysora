@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 'use strict';
 
-const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 const { PLATFORMS } = require('../sysora/lib/platform');
+const { sha256, sha256Of } = require('./lib/digest');
 const { isValidVersion } = require('./lib/version');
 
 const SOURCE_PACKAGE = path.join(__dirname, '..', 'sysora');
@@ -17,12 +17,19 @@ const BINARY_NAME = 'sysora';
 const MANIFEST_NAME = 'npm-manifest.json';
 const USAGE = 'usage: build.js --version <semver> --artifacts <directory> --out <directory>';
 const ELF_MAGIC = Buffer.from([0x7f, 0x45, 0x4c, 0x46]);
-const ELF_HEADER_BYTES = 20;
+const ELF_HEADER_BYTES = 64;
 const ELF_CLASS_OFFSET = 4;
 const ELF_DATA_OFFSET = 5;
+const ELF_TYPE_OFFSET = 16;
 const ELF_MACHINE_OFFSET = 18;
+const ELF_PROGRAM_TABLE_OFFSET = 32;
+const ELF_PROGRAM_ENTRY_SIZE_OFFSET = 54;
+const ELF_PROGRAM_COUNT_OFFSET = 56;
 const ELF_CLASS_64 = 2;
 const ELF_LITTLE_ENDIAN = 1;
+const ELF_TYPES_THAT_RUN = new Set([2, 3]);
+const PROGRAM_TYPE_INTERPRETER = 3;
+const MAX_PROGRAM_HEADERS = 256;
 const EXECUTABLE_MODE = 0o755;
 
 const TARGETS = Object.freeze({
@@ -47,10 +54,6 @@ function writeJson(file, value) {
   fs.writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`);
 }
 
-function sha256Of(file) {
-  return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
-}
-
 function copyTree(source, destination) {
   fs.mkdirSync(destination, { recursive: true });
   for (const entry of fs.readdirSync(source, { withFileTypes: true })) {
@@ -73,7 +76,7 @@ function expectedDigest(checksumFile) {
   return digest;
 }
 
-function verifyTarball(tarball) {
+function readVerified(tarball) {
   const checksumFile = `${tarball}.sha256`;
   if (!fs.existsSync(tarball)) {
     throw new BuildError(`missing release artifact ${tarball}`);
@@ -81,40 +84,78 @@ function verifyTarball(tarball) {
   if (!fs.existsSync(checksumFile)) {
     throw new BuildError(`missing checksum file ${checksumFile}`);
   }
-  const actual = sha256Of(tarball);
-  if (actual !== expectedDigest(checksumFile)) {
+  const bytes = fs.readFileSync(tarball);
+  const digest = sha256(bytes);
+  if (digest !== expectedDigest(checksumFile)) {
     throw new BuildError(`checksum mismatch for ${tarball}`);
   }
-  return actual;
+  return { bytes, digest };
 }
 
-function extract(tarball, destination) {
+function extractMember({ bytes, tarball, member, destination }) {
   fs.mkdirSync(destination, { recursive: true });
-  const result = spawnSync('tar', ['-xzf', tarball, '-C', destination], { encoding: 'utf8' });
-  if (result.error || result.status !== 0) {
-    const reason = result.error ? result.error.message : result.stderr.trim();
-    throw new BuildError(`could not extract ${tarball}: ${reason}`);
+  const result = spawnSync(
+    'tar',
+    ['-xzf', '-', '-C', destination, '--no-same-owner', '--no-same-permissions', '--', member],
+    { input: bytes, encoding: 'utf8' },
+  );
+  if (result.error) {
+    throw new BuildError(`could not extract ${tarball}: ${result.error.message}`);
+  }
+  if (result.status !== 0) {
+    if (/Not found in archive/.test(result.stderr)) {
+      throw new BuildError(`${tarball} does not contain ${member}`);
+    }
+    throw new BuildError(`could not extract ${tarball}: ${result.stderr.trim()}`);
+  }
+}
+
+function readAt(descriptor, length, position) {
+  const buffer = Buffer.alloc(length);
+  const read = fs.readSync(descriptor, buffer, 0, length, position);
+  return read === length ? buffer : null;
+}
+
+function checkProgramHeaders(binary, descriptor, header) {
+  const offset = Number(header.readBigUInt64LE(ELF_PROGRAM_TABLE_OFFSET));
+  const entrySize = header.readUInt16LE(ELF_PROGRAM_ENTRY_SIZE_OFFSET);
+  const count = header.readUInt16LE(ELF_PROGRAM_COUNT_OFFSET);
+  if (!Number.isSafeInteger(offset) || entrySize < 4 || count === 0 || count > MAX_PROGRAM_HEADERS) {
+    throw new BuildError(`${binary} has no usable program header table`);
+  }
+  const table = readAt(descriptor, entrySize * count, offset);
+  if (table === null) {
+    throw new BuildError(`${binary} has a truncated program header table`);
+  }
+  for (let index = 0; index < count; index += 1) {
+    if (table.readUInt32LE(index * entrySize) === PROGRAM_TYPE_INTERPRETER) {
+      throw new BuildError(
+        `${binary} asks for a program interpreter, so it is dynamically linked and not a static build`,
+      );
+    }
   }
 }
 
 function checkElf(binary, expectedMachine) {
-  const header = Buffer.alloc(ELF_HEADER_BYTES);
   const descriptor = fs.openSync(binary, 'r');
-  let read;
   try {
-    read = fs.readSync(descriptor, header, 0, ELF_HEADER_BYTES, 0);
+    const header = readAt(descriptor, ELF_HEADER_BYTES, 0);
+    if (header === null || !header.subarray(0, ELF_MAGIC.length).equals(ELF_MAGIC)) {
+      throw new BuildError(`${binary} is not an ELF executable`);
+    }
+    if (header[ELF_CLASS_OFFSET] !== ELF_CLASS_64 || header[ELF_DATA_OFFSET] !== ELF_LITTLE_ENDIAN) {
+      throw new BuildError(`${binary} is not a 64-bit little-endian ELF executable`);
+    }
+    const machine = header.readUInt16LE(ELF_MACHINE_OFFSET);
+    if (machine !== expectedMachine) {
+      throw new BuildError(`${binary} targets ELF machine ${machine}, expected ${expectedMachine}`);
+    }
+    if (!ELF_TYPES_THAT_RUN.has(header.readUInt16LE(ELF_TYPE_OFFSET))) {
+      throw new BuildError(`${binary} is an ELF file that is not an executable`);
+    }
+    checkProgramHeaders(binary, descriptor, header);
   } finally {
     fs.closeSync(descriptor);
-  }
-  if (read < ELF_HEADER_BYTES || !header.subarray(0, ELF_MAGIC.length).equals(ELF_MAGIC)) {
-    throw new BuildError(`${binary} is not an ELF executable`);
-  }
-  if (header[ELF_CLASS_OFFSET] !== ELF_CLASS_64 || header[ELF_DATA_OFFSET] !== ELF_LITTLE_ENDIAN) {
-    throw new BuildError(`${binary} is not a 64-bit little-endian ELF executable`);
-  }
-  const machine = header.readUInt16LE(ELF_MACHINE_OFFSET);
-  if (machine !== expectedMachine) {
-    throw new BuildError(`${binary} targets ELF machine ${machine}, expected ${expectedMachine}`);
   }
 }
 
@@ -157,16 +198,17 @@ function stagePlatform({ key, version, artifacts, workDir, outDir, template }) {
   const target = TARGETS[key];
   const name = `sysora-v${version}-${target.rustTarget}`;
   const tarball = path.join(artifacts, `${name}.tar.gz`);
-  const tarballSha256 = verifyTarball(tarball);
+  const { bytes, digest: tarballSha256 } = readVerified(tarball);
+  const member = `${name}/${BINARY_NAME}`;
   const unpacked = path.join(workDir, key);
-  extract(tarball, unpacked);
+  extractMember({ bytes, tarball, member, destination: unpacked });
   const binary = path.join(unpacked, name, BINARY_NAME);
   const info = fs.lstatSync(binary, { throwIfNoEntry: false });
   if (info === undefined) {
-    throw new BuildError(`${tarball} does not contain ${name}/${BINARY_NAME}`);
+    throw new BuildError(`${tarball} does not contain ${member}`);
   }
   if (!info.isFile()) {
-    throw new BuildError(`${name}/${BINARY_NAME} in ${tarball} is not a regular file`);
+    throw new BuildError(`${member} in ${tarball} is not a regular file`);
   }
   checkElf(binary, target.elfMachine);
   const directory = path.join(outDir, 'packages', `cli-${key}`);
@@ -181,7 +223,7 @@ function stagePlatform({ key, version, artifacts, workDir, outDir, template }) {
     name: entry.packageName,
     version,
     directory: path.relative(outDir, directory),
-    binarySha256: sha256Of(binary),
+    binarySha256: sha256Of(staged),
     tarballSha256,
   };
 }
@@ -206,7 +248,11 @@ function stageMain({ version, outDir, template }) {
 }
 
 function prepareOutput(outDir) {
-  if (fs.existsSync(outDir) && fs.readdirSync(outDir).length > 0) {
+  const info = fs.statSync(outDir, { throwIfNoEntry: false });
+  if (info !== undefined && !info.isDirectory()) {
+    throw new BuildError(`the output path ${outDir} is not a directory`);
+  }
+  if (info !== undefined && fs.readdirSync(outDir).length > 0) {
     throw new BuildError(`the output directory ${outDir} is not empty`);
   }
   fs.mkdirSync(outDir, { recursive: true });

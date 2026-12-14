@@ -13,8 +13,9 @@ const {
   checkElf,
   parseArguments,
 } = require('../scripts/build');
+const { sha256Of } = require('../scripts/lib/digest');
 const { PLATFORMS } = require('../sysora/lib/platform');
-const { fakeBinary, makeArtifacts, makeTempDir, removeDir } = require('./support');
+const { fakeBinary, makeArtifacts, makeTempDir, packDirectory, removeDir } = require('./support');
 
 const VERSION = '0.1.0-alpha.1';
 const SCRIPT = path.join(__dirname, '..', 'scripts', 'build.js');
@@ -155,6 +156,78 @@ test('only 64-bit little-endian executables are accepted', (t) => {
   assert.throws(() => checkElf(file, 62), /not an ELF executable/);
 });
 
+test('static executables and static position independent executables are accepted', (t) => {
+  const { root } = workspace(t);
+  const file = path.join(root, 'binary');
+  for (const type of [2, 3]) {
+    fs.writeFileSync(file, fakeBinary(62, { type }));
+    assert.doesNotThrow(() => checkElf(file, 62), `type ${type}`);
+  }
+});
+
+test('an object file or a core file is not an executable', (t) => {
+  const { root } = workspace(t);
+  const file = path.join(root, 'binary');
+  for (const type of [0, 1, 4]) {
+    fs.writeFileSync(file, fakeBinary(62, { type }));
+    assert.throws(() => checkElf(file, 62), /not an executable/, `type ${type}`);
+  }
+});
+
+test('an executable that asks for a program interpreter is dynamically linked and refused', (t) => {
+  const { root } = workspace(t);
+  const file = path.join(root, 'binary');
+  for (const type of [2, 3]) {
+    fs.writeFileSync(file, fakeBinary(62, { type, programTypes: [6, 3, 1] }));
+    assert.throws(() => checkElf(file, 62), /program interpreter/, `type ${type}`);
+  }
+});
+
+test('a program header table that is missing or cut short is refused', (t) => {
+  const { root } = workspace(t);
+  const file = path.join(root, 'binary');
+  fs.writeFileSync(file, fakeBinary(62, { programTypes: [] }));
+  assert.throws(() => checkElf(file, 62), /no usable program header table/);
+  fs.writeFileSync(file, fakeBinary(62, { programTypes: [1], declaredPrograms: 5 }));
+  assert.throws(() => checkElf(file, 62), /truncated program header table/);
+});
+
+test('a dynamically linked binary stops the build', (t) => {
+  const { artifacts, out } = workspace(t);
+  const elfMachine = TARGETS['linux-x64'].elfMachine;
+  makeArtifacts(artifacts, VERSION, {
+    contents: { 'linux-x64': fakeBinary(elfMachine, { programTypes: [3, 1] }) },
+  });
+  buildFails({ version: VERSION, artifacts, out }, /program interpreter/);
+});
+
+test('an archive that reaches the binary through a linked directory is refused', (t) => {
+  const { artifacts, out } = workspace(t);
+  makeArtifacts(artifacts, VERSION);
+  const target = TARGETS['linux-x64'];
+  const name = `sysora-v${VERSION}-${target.rustTarget}`;
+  const staging = fs.mkdtempSync(path.join(artifacts, '.link-'));
+  fs.mkdirSync(path.join(staging, 'elsewhere'));
+  fs.writeFileSync(path.join(staging, 'elsewhere', 'sysora'), fakeBinary(target.elfMachine), {
+    mode: 0o755,
+  });
+  fs.symlinkSync('elsewhere', path.join(staging, name));
+  packDirectory(path.join(artifacts, `${name}.tar.gz`), staging, name);
+  buildFails({ version: VERSION, artifacts, out }, /does not contain/);
+});
+
+test('the manifest records the digest of each staged binary', (t) => {
+  const { artifacts, out } = workspace(t);
+  makeArtifacts(artifacts, VERSION);
+  const manifest = build({ version: VERSION, artifacts, out });
+  for (const [key, entry] of Object.entries(PLATFORMS)) {
+    const recorded = manifest.packages.find((candidate) => candidate.name === entry.packageName);
+    const staged = path.join(out, 'packages', `cli-${key}`, 'bin', 'sysora');
+    assert.equal(recorded.binarySha256, sha256Of(staged));
+  }
+  assert.equal(manifest.packages.at(-1).binarySha256, undefined);
+});
+
 test('versions that npm would reject or misread are refused', (t) => {
   const { artifacts, out } = workspace(t);
   for (const version of ['1.0', 'v1.0.0', '1.0.0+build.5', '01.0.0', '', '1.0.0-']) {
@@ -168,6 +241,13 @@ test('an output directory that already holds files is refused', (t) => {
   fs.mkdirSync(out);
   fs.writeFileSync(path.join(out, 'stale'), 'x');
   buildFails({ version: VERSION, artifacts, out }, /is not empty/);
+});
+
+test('an output path that is a file is refused', (t) => {
+  const { artifacts, out } = workspace(t);
+  makeArtifacts(artifacts, VERSION);
+  fs.writeFileSync(out, 'not a directory');
+  buildFails({ version: VERSION, artifacts, out }, /is not a directory/);
 });
 
 test('the command line needs all three options and rejects unknown ones', () => {

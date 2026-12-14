@@ -11,7 +11,14 @@ const { lookup } = require('../sysora/lib/platform');
 const { TARGETS } = require('../scripts/build');
 
 const SOURCE = path.join(__dirname, '..', 'sysora');
+const ELF_HEADER_BYTES = 64;
+const PROGRAM_ENTRY_BYTES = 56;
+const ELF_TYPE_OFFSET = 16;
 const ELF_MACHINE_OFFSET = 18;
+const ELF_PROGRAM_TABLE_OFFSET = 32;
+const ELF_HEADER_SIZE_OFFSET = 52;
+const ELF_PROGRAM_ENTRY_SIZE_OFFSET = 54;
+const ELF_PROGRAM_COUNT_OFFSET = 56;
 
 function makeTempDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'sysora-npm-test-'));
@@ -49,10 +56,21 @@ function installLauncher(root, version) {
   return path.join(directory, 'bin', 'sysora.js');
 }
 
-function fakeBinary(machine, { elfClass = 2, data = 1 } = {}) {
-  const bytes = Buffer.alloc(64);
+function fakeBinary(
+  machine,
+  { elfClass = 2, data = 1, type = 2, programTypes = [1], declaredPrograms } = {},
+) {
+  const bytes = Buffer.alloc(ELF_HEADER_BYTES + PROGRAM_ENTRY_BYTES * programTypes.length);
   Buffer.from([0x7f, 0x45, 0x4c, 0x46, elfClass, data, 1]).copy(bytes);
+  bytes.writeUInt16LE(type, ELF_TYPE_OFFSET);
   bytes.writeUInt16LE(machine, ELF_MACHINE_OFFSET);
+  bytes.writeBigUInt64LE(BigInt(ELF_HEADER_BYTES), ELF_PROGRAM_TABLE_OFFSET);
+  bytes.writeUInt16LE(ELF_HEADER_BYTES, ELF_HEADER_SIZE_OFFSET);
+  bytes.writeUInt16LE(PROGRAM_ENTRY_BYTES, ELF_PROGRAM_ENTRY_SIZE_OFFSET);
+  bytes.writeUInt16LE(declaredPrograms ?? programTypes.length, ELF_PROGRAM_COUNT_OFFSET);
+  programTypes.forEach((programType, index) => {
+    bytes.writeUInt32LE(programType, ELF_HEADER_BYTES + index * PROGRAM_ENTRY_BYTES);
+  });
   return bytes;
 }
 
@@ -73,13 +91,16 @@ function makeArtifacts(directory, version, { contents = {}, skip = [] } = {}) {
       fs.writeFileSync(path.join(inner, 'sysora'), content, { mode: 0o755 });
     }
     fs.writeFileSync(path.join(inner, 'LICENSE'), 'license\n');
-    const tarball = path.join(directory, `${name}.tar.gz`);
-    const packed = spawnSync('tar', ['-czf', tarball, '-C', staging, name]);
-    assert.equal(packed.status, 0);
+    packDirectory(path.join(directory, `${name}.tar.gz`), staging, name);
     removeDir(staging);
-    const digest = crypto.createHash('sha256').update(fs.readFileSync(tarball)).digest('hex');
-    fs.writeFileSync(`${tarball}.sha256`, `${digest}  ${name}.tar.gz\n`);
   }
+}
+
+function packDirectory(tarball, parent, member) {
+  const packed = spawnSync('tar', ['-czf', tarball, '-C', parent, member]);
+  assert.equal(packed.status, 0);
+  const digest = crypto.createHash('sha256').update(fs.readFileSync(tarball)).digest('hex');
+  fs.writeFileSync(`${tarball}.sha256`, `${digest}  ${path.basename(tarball)}\n`);
 }
 
 module.exports = {
@@ -88,6 +109,7 @@ module.exports = {
   installLauncher,
   makeArtifacts,
   makeTempDir,
+  packDirectory,
   removeDir,
   writePlatformPackage,
 };
