@@ -1,4 +1,5 @@
 from .alerts import Alert, AlertError, parse_alerts, read_alerts
+from .baselines import BaselineRun, RobustZ, detect, domain_of
 from .metrics import (
     Estimate,
     EvaluationError,
@@ -29,12 +30,14 @@ from .trace import (
 __all__ = [
     "Alert",
     "AlertError",
+    "BaselineRun",
     "Estimate",
     "EvaluationError",
     "Fault",
     "FaultOutcome",
     "Interruption",
     "Interval",
+    "RobustZ",
     "RunScore",
     "Series",
     "Tick",
@@ -45,6 +48,8 @@ __all__ = [
     "TraceHeader",
     "TraceReader",
     "bootstrap",
+    "detect",
+    "domain_of",
     "estimate",
     "false_alarms_per_day",
     "load_trace",
