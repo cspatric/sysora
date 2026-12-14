@@ -254,7 +254,7 @@ A problem in the manifest rejects the whole pack: a missing or unreadable file, 
 | the weight file cannot be read | An I/O error other than not found. |
 | the digest does not match | The SHA-256 of the file differs from `sha256`. Checked before any weight is parsed. |
 | architecture is not supported | `architecture` is not `mlp`. |
-| the weights are invalid | The file is not valid safetensors, a tensor is missing, has another dtype than `f32` or has the wrong shape, or the file holds more layers than `activations`. |
+| the weights are invalid | The file is not valid safetensors, a tensor is missing, has another dtype than `f32` or has the wrong shape, a weight or bias is not finite, a layer has a dimension of zero or does not take as many inputs as the previous layer produces, the file holds more layers than `activations`, or the manifest lists no activations. |
 | the network takes N inputs but the manifest describes M | The first layer does not match `window * features`. |
 | the network produces N outputs | A score needs exactly one. |
 | it needs N bytes but only M remain in the memory budget | The model does not fit. |
