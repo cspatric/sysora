@@ -235,7 +235,7 @@ flowchart LR
 
 ### Install
 
-The image tag in `deploy/kubernetes/kustomization.yaml` is `REPLACE_ME`, and the DaemonSet names the image `ghcr.io/cspatric/sysora` without a tag. No image has been published, so build one and push it to a registry your cluster can pull from. Then change the `images` entry in `kustomization.yaml` to your image:
+The image tag in `deploy/kubernetes/kustomization.yaml` is `0.1.0-alpha.1`, the pre-release image on `ghcr.io`, and the DaemonSet names the image `ghcr.io/cspatric/sysora` without a tag. To run your own build, push it to a registry your cluster can pull from and change the `images` entry in `kustomization.yaml` to your image:
 
 ```yaml
 images:
@@ -244,7 +244,7 @@ images:
     newTag: 0.1.0
 ```
 
-Image tags from the release workflow are the version without the leading `v`, such as `0.1.0` for the tag `v0.1.0`, and `major.minor`. The workflow also sets `latest=auto`, so a release that is not a pre-release should move `latest` too. The rule belongs to `docker/metadata-action`, which makes the tags, so **Verify** it on the first release. Apply it:
+Image tags from the release workflow are the version without the leading `v`. For the pre-release `v0.1.0-alpha.1` the registry lists one tag, `0.1.0-alpha.1`, with no `latest` and no `major.minor`. The workflow also asks for `major.minor` and `latest=auto`, which a release that is not a pre-release should produce. That has not run, so **Verify** it on the first stable release. Apply it:
 
 ```console
 $ kubectl apply -k deploy/kubernetes
