@@ -1,8 +1,9 @@
 use std::collections::HashMap;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use sysora_host::HostPaths;
-use sysora_telemetry::{Labels, Sample, Timestamp, lossy_f64};
+use sysora_telemetry::{GapReason, Labels, Metric, Sample, lossy_f64};
 
 use crate::buffer::SampleBuffer;
 use crate::metric::{
@@ -11,10 +12,23 @@ use crate::metric::{
     DISK_WRITE_OPS_PER_SECOND,
 };
 use crate::parse::{owned, read_text};
-use crate::{CollectContext, CollectError, Collector};
+use crate::{CollectContext, CollectError, Collector, Step};
 
 const SECTOR_BYTES: u64 = 512;
 const MIN_FIELDS: usize = 14;
+const TIME_WRAP: u64 = 1 << 32;
+const TIME_HALF: u64 = TIME_WRAP / 2;
+
+const SERIES: [&Metric; 8] = [
+    &DISK_READ_BYTES_PER_SECOND,
+    &DISK_WRITE_BYTES_PER_SECOND,
+    &DISK_READ_OPS_PER_SECOND,
+    &DISK_WRITE_OPS_PER_SECOND,
+    &DISK_BUSY_PERCENT,
+    &DISK_QUEUE_DEPTH,
+    &DISK_READ_LATENCY_SECONDS,
+    &DISK_WRITE_LATENCY_SECONDS,
+];
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -77,15 +91,25 @@ struct DiskRates {
     write_latency: Option<f64>,
 }
 
+fn time_advance(earlier: u64, now: u64) -> Option<u64> {
+    if now >= earlier {
+        Some(now - earlier)
+    } else if (TIME_HALF..TIME_WRAP).contains(&earlier) && now < TIME_HALF {
+        Some(TIME_WRAP - earlier + now)
+    } else {
+        None
+    }
+}
+
 fn rates(earlier: DiskCounters, now: DiskCounters, seconds: f64) -> Option<DiskRates> {
     let reads = now.reads.checked_sub(earlier.reads)?;
     let writes = now.writes.checked_sub(earlier.writes)?;
-    let read_ms = now.read_ms.checked_sub(earlier.read_ms)?;
-    let write_ms = now.write_ms.checked_sub(earlier.write_ms)?;
     let read_sectors = now.read_sectors.checked_sub(earlier.read_sectors)?;
     let write_sectors = now.write_sectors.checked_sub(earlier.write_sectors)?;
-    let io_ms = now.io_ms.checked_sub(earlier.io_ms)?;
-    let weighted_ms = now.weighted_ms.checked_sub(earlier.weighted_ms)?;
+    let read_ms = time_advance(earlier.read_ms, now.read_ms)?;
+    let write_ms = time_advance(earlier.write_ms, now.write_ms)?;
+    let io_ms = time_advance(earlier.io_ms, now.io_ms)?;
+    let weighted_ms = time_advance(earlier.weighted_ms, now.weighted_ms)?;
     let interval_ms = seconds * 1000.0;
     let latency = |total_ms: u64, operations: u64| {
         (operations > 0).then(|| lossy_f64(total_ms) / lossy_f64(operations) / 1000.0)
@@ -105,7 +129,7 @@ fn rates(earlier: DiskCounters, now: DiskCounters, seconds: f64) -> Option<DiskR
 #[derive(Clone, Debug, Default)]
 pub struct DiskCollector {
     settings: DiskSettings,
-    previous: HashMap<String, (Timestamp, DiskCounters)>,
+    previous: HashMap<String, (Duration, DiskCounters)>,
 }
 
 impl DiskCollector {
@@ -147,6 +171,13 @@ fn emit(buffer: &mut SampleBuffer, device: &str, rates: &DiskRates) {
     }
 }
 
+fn interrupt(context: &CollectContext<'_>, device: &str) {
+    let labels = Labels::single("device", device.to_owned());
+    for metric in SERIES {
+        context.notes().interrupt(metric, &labels, GapReason::CounterReset);
+    }
+}
+
 impl Collector for DiskCollector {
     fn name(&self) -> &'static str {
         "disk"
@@ -158,14 +189,23 @@ impl Collector for DiskCollector {
         let mut current = HashMap::with_capacity(devices.len());
         let mut buffer = SampleBuffer::new(context.at);
         for (name, counters) in devices {
-            let measured = self.previous.get(&name).and_then(|(then, earlier)| {
-                let seconds = context.at.seconds_since(*then);
-                if seconds > 0.0 { rates(*earlier, counters, seconds) } else { None }
-            });
-            if let Some(measured) = measured {
-                emit(&mut buffer, &name, &measured);
+            let step = match self.previous.get(&name) {
+                None => Step::Warming,
+                Some((then, earlier)) => {
+                    let seconds = context.elapsed.saturating_sub(*then).as_secs_f64();
+                    if seconds > 0.0 {
+                        rates(*earlier, counters, seconds).map_or(Step::Reset, Step::Value)
+                    } else {
+                        Step::Stalled
+                    }
+                }
+            };
+            match step {
+                Step::Value(measured) => emit(&mut buffer, &name, &measured),
+                Step::Reset => interrupt(context, &name),
+                Step::Warming | Step::Stalled => {}
             }
-            current.insert(name, (context.at, counters));
+            current.insert(name, (context.elapsed, counters));
         }
         self.previous = current;
         Ok(buffer.finish())
@@ -174,9 +214,11 @@ impl Collector for DiskCollector {
 
 #[cfg(test)]
 mod tests {
-    use super::{DiskCollector, DiskSettings};
+    use sysora_telemetry::GapReason;
+
+    use super::{DiskCollector, DiskSettings, time_advance};
     use crate::Collector;
-    use crate::testing::{FakeHost, assert_close, count, has, value_where};
+    use crate::testing::{FakeHost, assert_close, count, has, interruptions, value_where};
 
     fn line(name: &str, counters: [u64; 8]) -> String {
         let [reads, read_sectors, read_ms, writes, write_sectors, write_ms, io_ms, weighted_ms] =
@@ -254,6 +296,122 @@ mod tests {
         assert_eq!(collector.collect(&host.context(10)).unwrap(), Vec::new());
         host.proc("diskstats", &line("sda", [11, 11, 11, 11, 11, 11, 11, 11]));
         assert!(has(&collector.collect(&host.context(20)).unwrap(), "disk.busy_percent"));
+    }
+
+    #[test]
+    fn a_reset_interrupts_every_series_of_the_device_and_no_other() {
+        let stats = [
+            line("sda", [500, 5000, 50, 500, 5000, 50, 500, 500]),
+            line("nvme0n1", [10, 100, 5, 10, 100, 5, 10, 10]),
+        ]
+        .concat();
+        let host = host_with(&stats);
+        let mut collector = DiskCollector::default();
+        collector.collect(&host.context(0)).unwrap();
+        let later = [
+            line("sda", [1, 1, 1, 1, 1, 1, 1, 1]),
+            line("nvme0n1", [20, 200, 10, 20, 200, 10, 20, 20]),
+        ]
+        .concat();
+        host.proc("diskstats", &later);
+        let context = host.context(10);
+        let samples = collector.collect(&context).unwrap();
+        assert_eq!(count(&samples, "disk.busy_percent"), 1);
+        assert_close(value_where(&samples, "disk.busy_percent", "device", "nvme0n1"), 0.1);
+        let interrupted = interruptions(&context);
+        assert_eq!(interrupted.len(), 8);
+        assert!(interrupted.iter().all(|(_, reason)| *reason == GapReason::CounterReset));
+    }
+
+    #[test]
+    fn a_wrap_of_the_time_columns_still_yields_rates() {
+        let host = host_with(&line(
+            "sda",
+            [
+                1000,
+                20_000,
+                4_294_966_996,
+                2000,
+                80_000,
+                4_294_966_896,
+                4_294_966_296,
+                4_294_965_296,
+            ],
+        ));
+        let mut collector = DiskCollector::default();
+        collector.collect(&host.context(0)).unwrap();
+        host.proc("diskstats", &line("sda", [1100, 22_000, 200, 2050, 82_000, 100, 4000, 8000]));
+        let context = host.context(10);
+        let samples = collector.collect(&context).unwrap();
+        let rate = |name: &str| value_where(&samples, name, "device", "sda");
+        assert_close(rate("disk.read_bytes_per_second"), 102_400.0);
+        assert_close(rate("disk.write_bytes_per_second"), 102_400.0);
+        assert_close(rate("disk.busy_percent"), 50.0);
+        assert_close(rate("disk.queue_depth"), 1.0);
+        assert_close(rate("disk.read_latency_seconds"), 0.005);
+        assert_close(rate("disk.write_latency_seconds"), 0.01);
+        assert_eq!(interruptions(&context), []);
+    }
+
+    #[test]
+    fn a_time_column_that_goes_backwards_without_a_wrap_is_a_reset() {
+        let host = host_with(&line("sda", [10, 100, 5000, 10, 100, 5000, 5000, 5000]));
+        let mut collector = DiskCollector::default();
+        collector.collect(&host.context(0)).unwrap();
+        host.proc("diskstats", &line("sda", [20, 200, 4000, 20, 200, 6000, 6000, 6000]));
+        let context = host.context(10);
+        assert_eq!(collector.collect(&context).unwrap(), Vec::new());
+        assert_eq!(interruptions(&context).len(), 8);
+    }
+
+    #[test]
+    fn the_interval_is_measured_on_the_elapsed_clock_and_not_the_wall_clock() {
+        let host = host_with(&line("nvme0n1", [1000, 20_000, 500, 2000, 80_000, 1500, 900, 2000]));
+        let mut collector = DiskCollector::default();
+        collector.collect(&host.context_at(0, 0)).unwrap();
+        host.proc(
+            "diskstats",
+            &line("nvme0n1", [1100, 22_000, 520, 2400, 88_000, 1700, 1900, 6000]),
+        );
+        let samples = collector.collect(&host.context_at(5_000, 10)).unwrap();
+        assert_close(
+            value_where(&samples, "disk.read_bytes_per_second", "device", "nvme0n1"),
+            102_400.0,
+        );
+        assert_close(value_where(&samples, "disk.busy_percent", "device", "nvme0n1"), 10.0);
+    }
+
+    #[test]
+    fn time_that_does_not_advance_yields_nothing_and_no_interruption() {
+        let host = host_with(&line("sda", [10, 100, 5, 10, 100, 5, 10, 10]));
+        let mut collector = DiskCollector::default();
+        collector.collect(&host.context_at(0, 5)).unwrap();
+        host.proc("diskstats", &line("sda", [20, 200, 10, 20, 200, 10, 20, 20]));
+        let context = host.context_at(60, 5);
+        assert_eq!(collector.collect(&context).unwrap(), Vec::new());
+        assert_eq!(interruptions(&context), []);
+    }
+
+    #[test]
+    fn a_device_that_disappears_starts_over_when_it_returns() {
+        let host = host_with(&line("sda", [10, 100, 5, 10, 100, 5, 10, 10]));
+        let mut collector = DiskCollector::default();
+        collector.collect(&host.context(0)).unwrap();
+        host.proc("diskstats", "");
+        collector.collect(&host.context(10)).unwrap();
+        host.proc("diskstats", &line("sda", [20, 200, 10, 20, 200, 10, 20, 20]));
+        let context = host.context(20);
+        assert_eq!(collector.collect(&context).unwrap(), Vec::new());
+        assert_eq!(interruptions(&context), []);
+    }
+
+    #[test]
+    fn time_advances_by_modular_difference_only_across_a_plausible_wrap() {
+        assert_eq!(time_advance(100, 250), Some(150));
+        assert_eq!(time_advance(4_294_967_000, 200), Some(496));
+        assert_eq!(time_advance(5_000, 4_000), None);
+        assert_eq!(time_advance(4_294_967_000, 3_000_000_000), None);
+        assert_eq!(time_advance(10_000_000_000, 10), None);
     }
 
     #[test]
