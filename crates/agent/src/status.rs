@@ -103,6 +103,8 @@ impl Liveness {
 pub struct StatusReport {
     pub version: String,
     pub running: bool,
+    #[serde(default)]
+    pub pid: Option<u32>,
     pub started_at: Timestamp,
     pub updated_at: Timestamp,
     #[serde(with = "sysora_telemetry::duration::text")]
@@ -196,6 +198,7 @@ mod tests {
         StatusReport {
             version: "0.1.0".to_owned(),
             running,
+            pid: Some(4242),
             started_at: Timestamp::from_unix_millis(0),
             updated_at: Timestamp::from_unix_millis(updated_seconds * 1_000),
             interval: Duration::from_secs(10),
@@ -257,6 +260,7 @@ mod tests {
         let object = |value: &mut serde_json::Value| value.as_object_mut().unwrap().clone();
         let mut root = object(&mut value);
         root.remove("capabilities");
+        root.remove("pid");
         let mut collectors = root["collectors"].clone();
         for key in ["capability", "reason"] {
             collectors[0].as_object_mut().unwrap().remove(key);
@@ -272,6 +276,7 @@ mod tests {
         root.insert("observers".to_owned(), observers);
         let parsed: StatusReport = serde_json::from_value(serde_json::Value::Object(root)).unwrap();
         assert_eq!(parsed.capabilities, []);
+        assert_eq!(parsed.pid, None);
         assert_eq!(parsed.collectors[0].capability, None);
         assert_eq!(parsed.collectors[0].reason, None);
         assert_eq!(parsed.last_tick.map(|tick| tick.discontinuities), Some(0));

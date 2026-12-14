@@ -342,6 +342,7 @@ impl Agent {
         StatusReport {
             version: env!("CARGO_PKG_VERSION").to_owned(),
             running,
+            pid: Some(process::id()),
             started_at: self.started_at,
             updated_at: at,
             interval: self.config.agent.interval,
