@@ -264,7 +264,7 @@ $ sysora trace TRACE [--format text|json]
 
 `trace` prints the header of a trace and counts its rounds, series, values and interruptions. With `--format json` it prints the same as one JSON object.
 
-Both exit 1 with a message that names the file and, for a damaged record, the line. A last line cut short, which is what a crash leaves, is not an error: the rounds before it are used and the output says so.
+Both exit 1 with `error: <message>`. The message names the file only when it cannot be read, as in `cannot read <path>: <cause>`. A damaged record, a second header and a reference to a series that the trace never declared are reported with their line number, as in `line 3 is not a valid trace line: <cause>`. An empty trace, a first line that is not a header and a schema that this build does not read are reported without the file name or a line. A last line cut short, which is what a crash leaves, is not an error: the rounds before it are used and the output says so.
 
 ## `version`
 
