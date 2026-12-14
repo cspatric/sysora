@@ -292,19 +292,33 @@ fn control_c_cancels_the_setup_too() {
     assert!(!file.exists());
 }
 
-#[test]
-fn a_termination_signal_ends_the_setup_cleanly_and_gives_the_terminal_back() {
+fn a_signal_ends_the_setup_cleanly_and_gives_the_terminal_back(name: &str) {
     let home = tempfile::tempdir().unwrap();
     let file = target(home.path());
     let arguments = ["init", "--output", file.to_str().unwrap(), "--no-animation"];
     let mut terminal = Pty::start(Look::Plain, home.path(), &arguments);
     terminal.expect(QUESTIONS[0]);
-    terminal.signal("TERM");
+    terminal.signal(name);
     let status = terminal.finish();
-    assert_eq!(status.code(), Some(130), "{}", terminal.text());
+    assert_eq!(status.code(), Some(130), "{name}: {}", terminal.text());
     assert!(!file.exists());
     assert!(terminal.raw.contains(RESTORED_CURSOR));
     assert!(terminal.terminal_is_cooked_again());
+}
+
+#[test]
+fn a_termination_signal_ends_the_setup_cleanly_and_gives_the_terminal_back() {
+    a_signal_ends_the_setup_cleanly_and_gives_the_terminal_back("TERM");
+}
+
+#[test]
+fn an_interrupt_signal_ends_the_setup_cleanly_and_gives_the_terminal_back() {
+    a_signal_ends_the_setup_cleanly_and_gives_the_terminal_back("INT");
+}
+
+#[test]
+fn a_hangup_signal_ends_the_setup_cleanly_and_gives_the_terminal_back() {
+    a_signal_ends_the_setup_cleanly_and_gives_the_terminal_back("HUP");
 }
 
 #[test]
@@ -339,6 +353,21 @@ fn a_bare_command_on_a_terminal_opens_the_welcome_menu() {
     assert_eq!(status.code(), Some(0), "{}", terminal.text());
     assert!(terminal.shows("Run sysora again whenever you want to set it up"));
     assert!(terminal.terminal_is_cooked_again());
+}
+
+#[test]
+fn a_signal_ends_the_welcome_menu_with_nothing_written() {
+    if system_configuration_exists() {
+        return;
+    }
+    let home = tempfile::tempdir().unwrap();
+    let mut terminal = Pty::start(Look::Plain, home.path(), &[]);
+    terminal.expect("What would you like to do?");
+    terminal.signal("INT");
+    let status = terminal.finish();
+    assert_eq!(status.code(), Some(130), "{}", terminal.text());
+    assert!(terminal.terminal_is_cooked_again());
+    assert!(!home.path().join(".config").exists());
 }
 
 #[test]
