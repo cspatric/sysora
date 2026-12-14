@@ -2,7 +2,7 @@
 
 The `sysora` binary comes from the `sysora-cli` crate. It is a thin shell over the `sysora-agent` library: every command loads the configuration, calls the library, and prints the result. This page is the command reference. The configuration keys are in [configuration.md](configuration.md).
 
-The version is `0.1.0-alpha.1` and nothing has been released yet. Build the binary from source with `cargo build --release -p sysora-cli`, or run it with `cargo run -p sysora-cli -- <command>`.
+The version is `0.1.0-alpha.1`, a pre-release. Download a static binary from the [release](https://github.com/cspatric/sysora/releases/tag/v0.1.0-alpha.1), or build one from source with `cargo build --release -p sysora-cli`, or run it with `cargo run -p sysora-cli -- <command>`. [Deployment](deployment.md) covers the other ways to install it.
 
 ## Conventions
 
