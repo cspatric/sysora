@@ -649,7 +649,7 @@ The agent starts with 47 rules: 39 threshold rules, 4 forecast rules and 4 anoma
 | `memory.exhaustion_forecast` | `mem.available_bytes` | memory | 0 | 1h | 15m |
 | `container.memory_forecast` | `cgroup.memory_used_percent` | container | 100 | 1h | 15m |
 
-The other forecast keys keep their defaults: a `window` of 120 points, `min_points` of 30 and `min_r_squared` of 0.8.
+The default forecast rules set their own values and do not use the defaults of a custom rule: a `window` of 180 points, `min_points` of 60, `min_r_squared` of 0.9, and `raise_after` and `clear_after` of 6. At the default interval of 10 seconds a rule needs ten minutes of readings after every start before it can forecast.
 
 ### Default anomaly rules
 
@@ -660,7 +660,7 @@ The other forecast keys keep their defaults: a `window` of 120 points, `min_poin
 | `network.retransmit_anomaly` | `net.tcp_retransmit_percent` | network | 0.5 |
 | `cpu.load_anomaly` | `load.per_core_1m` | cpu | 0.25 |
 
-The other anomaly keys keep their defaults: a `window` of 60 points, `min_points` of 30, `warning_z` of 6 and `critical_z` of 12, looking `"up"`.
+The default anomaly rules keep a `window` of 60 points, a `min_points` of 30 and the direction `"up"`, and set `warning_z` to 8, `critical_z` to 16, and `raise_after` and `clear_after` to 3. The defaults of a custom rule are 6 and 12.
 
 ## Observing a node from a container
 

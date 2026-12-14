@@ -359,7 +359,7 @@ Things to check or limit:
 
 ## Upgrading
 
-The agent keeps its history in memory. A restart loses it, and ongoing conditions are raised again once they have held for `raise_after` rounds. Rules that need history, such as forecast and anomaly rules with 30 points by default, stay quiet until it has built up again: five minutes at the default interval.
+The agent keeps its history in memory. A restart loses it, and ongoing conditions are raised again once they have held for `raise_after` rounds. Rules that need history stay quiet until it has built up again. The default forecast rules need 60 points, ten minutes at the default interval, and the default anomaly rules need 30 points, five minutes.
 
 Configuration keys are strict, so a configuration written for a newer version fails on an older binary. Upgrade the binary first, then the configuration, and check the new file with the new binary before you restart:
 
