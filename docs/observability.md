@@ -37,7 +37,7 @@ Once per `agent.interval`, 10 seconds by default, the agent runs its collectors 
 
 - A collector that fails does not stop the others. It is retried after skipping 1, then 2, then 4 rounds, and so on up to 32, and `sysora status` shows its state.
 - A collector whose data source is missing or cannot be read, and that has never worked, is shown as `unavailable` and is not counted as an error. One that worked before and then fails is `degraded`.
-- Rates and percentages that need two readings, such as `cpu.usage_percent` and every `*_per_second` metric, appear from the second round.
+- Rates and percentages that need two readings, such as `cpu.usage_percent`, the `*_stall_percent` metrics and every `*_per_second` metric, appear from the second round.
 - Samples stay in memory. Only findings and incidents leave the agent, as records.
 
 ### Collector metrics
@@ -63,6 +63,8 @@ Kind is `gauge` for a value that can rise and fall, and `counter` for a total th
 | pressure | `pressure.full_avg10` | gauge | `percent` | `resource` |
 | pressure | `pressure.full_avg60` | gauge | `percent` | `resource` |
 | pressure | `pressure.full_avg300` | gauge | `percent` | `resource` |
+| pressure | `pressure.some_stall_percent` | gauge | `percent` | `resource` |
+| pressure | `pressure.full_stall_percent` | gauge | `percent` | `resource` |
 | load | `load.1m` | gauge | `count` |  |
 | load | `load.5m` | gauge | `count` |  |
 | load | `load.15m` | gauge | `count` |  |
@@ -133,7 +135,8 @@ A collector never replaces a missing or impossible reading with a number. The ru
 
 - **Rates** are the increase of a kernel counter divided by the interval between two readings of it. The interval comes from a monotonic clock that each collector reads at its own turn, so a wall clock step does not change a rate. The wall clock only stamps the samples.
 - **A counter that goes backwards**, a reset or a wrap, produces no value for that round and is never replaced by a zero. The series records an interruption with the reason `counter_reset`, and the windows that observers read start after it. The four time columns of `/proc/diskstats` are 32 bit in the kernel's output, so a wrap in one of them is bridged by a modular difference. Any other decrease is a reset.
-- **`pressure.full_*` with `resource="cpu"`** is not emitted at the system level. The kernel documents full CPU pressure as undefined there and prints zeros only for compatibility, so the registry lists the three series as `unsupported`.
+- **`pressure.some_stall_percent` and `pressure.full_stall_percent`** are the share of the time between two readings in which tasks were stalled, computed from the cumulative `total` that the kernel prints on each pressure line, in microseconds. The `avg10`, `avg60` and `avg300` fields are averages that the kernel smooths over 10, 60 and 300 seconds, so they lag behind a change. The stall share covers only the interval of the agent and follows a change within one round. The kernel documents `total` for "custom time frames" in its [PSI documentation](https://docs.kernel.org/accounting/psi.html). A value above 100 caused by the timing of the two reads is capped at 100, a total that goes backwards is an interruption like any other counter, and a pressure line that prints no `total` has no stall series: the registry lists them as `unsupported`.
+- **`pressure.full_*` with `resource="cpu"`** is not emitted at the system level. The kernel documents full CPU pressure as undefined there and prints zeros only for compatibility, so the registry lists the four series as `unsupported`.
 - **`net.tcp_retransmit_percent`** is the retransmitted segments divided by the retransmitted plus the first-time data segments (`TCPOrigDataSent` in `/proc/net/netstat`) over the interval. It is emitted only when that sum is at least 100, so a nearly idle host has no value and not a misleading one.
 - **`kernel.file_handles_percent`** has no value when `fs.file-max` is unlimited. A fill level above 100 is reported as read, which is possible when a limit is lowered below the current use.
 - **`mem.available_bytes` and `mem.used_percent`** are omitted on a kernel that does not print `MemAvailable`. Total and swap are still reported.
