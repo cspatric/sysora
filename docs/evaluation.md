@@ -137,7 +137,36 @@ $ sysora-ml evaluate --baseline b1 --run trace.jsonl timeline.toml
 
 B1 is the robust z-score of the [research plan](research-plan.md#baselines): the median and the median absolute deviation of a trailing window of every series, and an alert after three consecutive readings more than six scaled deviations away. The defaults are a window of 360 readings, 60 as the minimum, recovery after six normal readings, and a floor on the scale that depends on the unit, so a series that never moves does not turn a small change into an infinite score. Counters are judged by their rate, and a reset or a step backwards skips the reading. The domain of an alert comes from the metric name.
 
-These numbers are starting values. They have not been tuned and they have not been measured on any fault, so no result from B1 is a claim yet. The plan freezes them in a commit after E0 and before a candidate method touches the sealed test split.
+These numbers are starting values and they have not been tuned. The [first measurement](#first-measurement) ran them on ten faults of two kinds, which is development data, so no result from B1 is a claim yet. The plan freezes them in a commit after E0 and before a candidate method touches the sealed test split.
+
+## First measurement
+
+One campaign made with `scripts/lab-run.sh` on the development workstation: five runs of `cpu-burn`, five of `memory-cgroup` and three without a fault, 300 seconds each at a one second interval, which is 65 minutes of trace. The timelines are the ones the script wrote, with the two nearly full filesystems of the machine declared as known conditions. The agent ran with the models off, so its alerts come from the threshold, forecast and anomaly observers with the default rules, and those rules were not changed after the campaign. The traces stay outside the repository because they carry the host name.
+
+Intervals are 95% bootstrap intervals over the 13 runs.
+
+| | Agent alerts | Baseline B1 |
+| --- | --- | --- |
+| Faults detected | 10 of 10 | 10 of 10 |
+| Alerts | 22 | 229 |
+| Relevant, unattributed, spurious | 15, 4, 3 | 58, 117, 54 |
+| Precision | 0.68 [0.36, 1.00] | 0.25 [0.17, 0.34] |
+| False alarms per day | 133 [0, 498] | 2393 [1125, 4186] |
+| Median delay | 10.0 s [3.0, 22.0] | 3.0 s [3.0, 3.0] |
+
+The agent also had 26 alerts that matched the known conditions and were ignored. Paired by run, the agent minus B1 is -2260 false alarms per day [-3938, -1125] and +7.0 s of delay [0.0, 19.0]. Recall does not differ.
+
+### What the runs show
+
+- **One run holds every false alarm.** All 7 unattributed and spurious alerts of the agent come from `memory-cgroup-1`: alerts about disk latency, disk busy time and I/O pressure, three of them 98 s to 102 s before the onset and four inside the window of the fault, 9 s to 14 s after the onset. The other 12 runs, including the three without a fault, had no alert that their timelines do not admit. The protocol does not control the other work on the machine, and nothing here shows what caused those alerts. The four inside the window may be an effect of the fault, which the declared domain of a fault does not allow for.
+- **CPU saturation is detected late.** The delay is 17.0 s to 23.9 s in the five `cpu-burn` runs and 3.0 s in each of the five `memory-cgroup` runs. The trace shows why. The rule `cpu.pressure` watches `pressure.some_avg10`, the average that the kernel keeps over a 10 second window. In the five runs that series first reached the warning threshold of 50% between 12 s and 19 s after the load began, and it peaked at 61% to 78%, so no rule that waits for it can be faster. The [kernel documentation](https://docs.kernel.org/accounting/psi.html) exports the cumulative stall time, `total` in microseconds, to detect spikes that the averages hide and "to average trends over custom time frames". The pressure collector does not read it yet.
+- **All faults were detected, which is weak evidence.** A bootstrap over runs that had no miss cannot show one, so the recall interval is [1.00, 1.00]. If the ten faults are treated as independent trials, the one-sided 95% upper bound of the miss rate is still 26%.
+
+### What this does not show
+
+It is one host, two kinds of small synthetic fault, five runs of each and 32 minutes without a fault, so a rate per day is an extrapolation from half an hour and one event. The runs are development data: the sealed test split of the plan does not exist, and B1 is untuned. Nothing here concerns storage, network or process faults, other kernels, containers on a cloud host or models.
+
+Not done yet: read the PSI `total` counter and alert on the stall over the agent's own interval, then repeat the campaign on a host with no other work, to see what happens to the delay and to the false alarms.
 
 ## What is not built
 
