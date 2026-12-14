@@ -285,7 +285,7 @@ What exists in v0.1:
 
 | Design intent | In v0.1 |
 |---|---|
-| Tokio, bounded channels, ring buffers and batching | Ring buffers are implemented, one per series, bounded by `store.capacity_per_series` and `store.max_series`. The agent is synchronous. It has no async runtime and no channel between stages, and one extra thread waits for SIGINT and SIGTERM. Records go to the sinks once per round. Tokio, channels and batching are Conceptual. |
+| Tokio, bounded channels, ring buffers and batching | Ring buffers are implemented, one per series, bounded by `store.capacity_per_series` and `store.max_series`. The agent is synchronous. It has no async runtime and no channel between stages. Besides the main thread, a thread named `sysora-signals` waits for SIGINT and SIGTERM, and a round starts short-lived threads for two collectors, see the paragraph below the table. Records go to the sinks once per round. Tokio, channels and batching are Conceptual. |
 | Backpressure that never blocks applications | No application talks to the agent, so nothing can block one. Sinks are written inside the round, so a sink that never returns stalls the round. Hangs are not isolated. The status file stops updating, and `sysora health` fails. |
 | Adaptive sampling, priorities, TTLs, deduplication, circuit breakers and jitter | Partly. A failing collector backs off, which acts as a circuit breaker. A series that stops reporting expires after `store.stale_after`. Hysteresis and one incident per domain reduce repeats. The schedule has no jitter. Adaptive sampling and priorities are Conceptual. |
 | Bounded disk spool | Not implemented. The file sink is bounded to `keep` + 1 files of at most `max_bytes` each. It is a log, not a spool for delayed delivery. |
@@ -293,6 +293,8 @@ What exists in v0.1:
 | No continuous syscall tracing | Not applicable until eBPF exists. |
 | Bound label cardinality | Implemented. The store holds at most `store.max_series` series, and each collector caps the mounts, devices, interfaces or cgroups it measures. |
 | Watchdog, graceful shutdown and a health check | Graceful shutdown and the health check are implemented. SIGINT and SIGTERM flush the sinks and write a final status, and `sysora health` reads the status file. There is no watchdog. |
+
+**Threads.** The agent has its main thread and `sysora-signals`. Two collectors add short-lived threads inside a round, so that a read that blocks cannot stop it. The filesystem collector starts `sysora-statvfs`, one thread for each mount it probes, and starts all the threads of a batch before it reads any result, so up to `collectors.filesystem.max_mounts` of them can exist at the same time. When `collectors.cgroup.names` is enabled, the cgroup collector starts `sysora-container-names` for the request to the container runtime, at most once per `retry` while a container has no name and never more than one at a time, see [`collectors.cgroup.names`](configuration.md#collectorscgroupnames). Verify: the systemd unit sets `TasksMax=64`, which is also the default of `max_mounts`, so a host with many mounts may be unable to start every probe. The mount would then be skipped and the filesystem collector reported degraded. This comes from reading the code and has not been tested on such a host.
 
 ## Initial targets (to validate, not guarantees)
 
@@ -316,7 +318,7 @@ A first measurement exists. It is a smoke test of the footprint, not the validat
 | 1 s | 40 s | 0.25% | 5.2 MiB | 2 |
 | 10 s, the default | 60 s | 0.02% | 4.9 MiB | 2 |
 
-The agent exited with status 0 on SIGTERM. `scripts/footprint.sh`, or `make footprint`, repeats the measurement with any binary, interval and duration. Over a short run at the default interval the CPU share is below the resolution of the clock ticks that `/proc` reports, so use a run of a minute or more.
+The agent exited with status 0 on SIGTERM. The two threads are the main thread and `sysora-signals`. The short-lived threads that some collectors start inside a round, listed under [Performance and isolation](#performance-and-isolation), are not in that number. `scripts/footprint.sh`, or `make footprint`, repeats the measurement with any binary, interval and duration. Over a short run at the default interval the CPU share is below the resolution of the clock ticks that `/proc` reports, so use a run of a minute or more.
 
 The measurement did not record the commit it ran on, and it found a release binary of 3.0 MB. The release build at commit 8bc0352 is 3.5 MB (3,520,128 bytes): an x86_64 executable linked dynamically against glibc and stripped, built with the release profile of the workspace `Cargo.toml` (`lto = "thin"`, `codegen-units = 1`, `strip = "symbols"`). The CPU and memory figures above were not repeated on that build. The release workflow builds musl binaries, and their size was not measured.
 
