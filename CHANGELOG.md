@@ -27,7 +27,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A strict TOML configuration with per-key defaults and validation, in which unknown keys are errors ([ADR 0009](docs/adr/0009-toml-configuration.md)).
 - The `sysora` command line: `run`, `snapshot`, `status`, `health`, `doctor`, `config check`, `config show`, `models list`, `models verify` and `version` (`sysora-cli`).
 - A `Dockerfile` for a static musl binary in a distroless nonroot image, a hardened systemd unit, a Kubernetes DaemonSet with a kustomization, and example configurations in `deploy/`.
-- A CI workflow for formatting, clippy, tests, docs, the minimum Rust version 1.88 and cargo-deny, and a release workflow for musl tarballs and a multi-architecture image. The release workflow has not run.
+- A CI workflow for formatting, clippy, tests, docs, the minimum Rust version 1.88, cargo-deny, the Python checks of `ml/` on Python 3.11 and 3.13 and the npm package tests on Node 20, 22 and 24, and a release workflow for musl tarballs and a multi-architecture image. The release workflow has not run.
 - `sysora-ml`, Python tooling that builds and verifies model packs, with a contract test against the Rust loader (`ml/`).
 - A `Makefile` with targets for build, test, lint, docs, cargo-deny, the container image and a footprint measurement, which `scripts/footprint.sh` runs against a release binary.
 - Documentation: references for configuration and the command line, guides for deployment and observers, a metric catalog, [ADRs 0007 to 0009](docs/adr/README.md), `SECURITY.md` and development notes in `CONTRIBUTING.md`.
@@ -44,14 +44,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - `sysora-ml evaluate` scores the alerts of a detector against a fault timeline, with recall, precision, false alarms per day and detection delay, bootstrap intervals from five runs and the reason when a value is unavailable. It includes the robust z-score baseline B1, a reader for traces and alerts, and a golden trace that pins the format for both languages.
 - Wildcards in `collectors.cgroup.paths`. A `*` inside a path component matches any run of characters within it, and the pattern is expanded against the live cgroup tree on every round, so `system.slice/docker-*.scope` follows the containers that exist and survives a container being recreated (`sysora-collectors`).
-- Container names, off by default. `[collectors.cgroup.names]` makes the cgroup collector ask the Docker Engine API, over a Unix socket, for the list of containers and add a `container` label to the series of each container scope. The lookup is bounded by a timeout, the names are cached, a container without one is looked up again at most once per interval, and a failure leaves the series unnamed and degrades the source. It was verified against Docker only, and access to the Docker socket is equivalent to root on the host.
+- Container names, off by default. `[collectors.cgroup.names]` makes the cgroup collector ask the Docker Engine API, over a Unix socket, for the list of containers and add a `container` label to the series of each container scope. The lookup is bounded by a timeout, the names are cached, a container without one is looked up again at most once per `retry`, which is 30 seconds by default, and a failure leaves the series unnamed and degrades the source. It was verified against Docker only, and access to the Docker socket is equivalent to root on the host.
 
 ### Changed
 
 - Rates use a monotonic interval and not the wall clock.
 - The detectors and the model observer hold an episode when a series is stale or has too little history since its last interruption, and no longer treat that as a quiet round that clears a finding.
 - `Record` variants carry a `header` field, `TickReport` a `discontinuities` count, `ObserverStats` three outcome counters and `Update` a `max_age`. Status files written by earlier versions still load.
-- `net.tcp_retransmit_percent` is measured against first-time data segments and only above 100 segments per interval.
+- `net.tcp_retransmit_percent` is measured against first-time data segments and only at 100 segments per interval or more.
 - Mounts are probed on separate threads under a deadline, and the mount cap counts measured mounts.
 - A round is split into collection and analysis, and `StatusReport` gained an optional `recorder` entry.
 - Changes of the state of a single signal are logged at debug, because one denied mount used to produce a warning for each of its signals. The change of the collector that owns them is still logged at its level.
