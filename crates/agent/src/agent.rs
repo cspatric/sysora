@@ -279,6 +279,7 @@ impl Agent {
             environment: self.environment.clone(),
             last_tick: self.last_tick,
             collectors: self.collectors.status().iter().map(CollectorReport::from).collect(),
+            capabilities: self.collectors.capabilities().reports(),
             observers: self.pipeline.stats(),
             models: self.models.clone(),
             sinks: self.publisher.statuses(),
