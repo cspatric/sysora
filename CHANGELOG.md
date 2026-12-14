@@ -35,8 +35,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Series states and observed windows that say ready, insufficient or unavailable, and an interruption of a series on a counter reset or a clock step.
 - Evaluation outcomes per observer, evaluated, insufficient and unavailable, in the status file, and a freshness bound on `Update`.
 - A schema version, a boot identifier and a sequence number in every record.
-- A damaged-file robustness test for the collectors, with seeded mutations.
-- A nightly workflow, daily and on demand, that runs the damaged-file robustness test in release mode with 150,000 seeds. It is random mutation testing and not coverage-guided fuzzing, and it has not run yet.
+- Evidence windows on findings. A finding has a `windows` list with the extent of each series its verdict rested on: the metric and labels, the first and last timestamp, the number of points, and the interruption that cut the window when older points exist. The threshold detector lists the one or two points it read, the forecast, anomaly and shift detectors the whole window they observed, and the model observer one window per input of the model. A finding without a window leaves the field out, a record written before it still reads, and the record schema stays 2 (`sysora-observers`).
+- A damaged-file robustness test for the collectors, with seeded mutations. `SYSORA_ROBUSTNESS_SEEDS` sets how many seeds it runs and `SYSORA_ROBUSTNESS_FIRST_SEED` the seed it starts from, and a failure names its seed and round, so the same damage can be made again.
+- A nightly workflow, daily and on demand, that runs the damaged-file robustness test in release mode with 150,000 seeds, starting from a different seed each day or from the seed that is given when it is started by hand. It is random mutation testing and not coverage-guided fuzzing, and it has not run yet.
 - `scripts/cross-check.sh`, also `make cross-check`, which compares the metrics of a host with `free`, `df`, `vmstat`, `iostat`, `ss` and `/proc`.
 - `scripts/lab-run.sh`, which makes one recorded run with a known cause. It starts the agent with the recorder on at a one second interval, waits for a quiet lead period, injects one bounded fault, `cpu-burn` or `memory-cgroup`, or none, waits again, and writes the fault timeline and the alerts of a replay next to the trace. The fault is stopped on exit, also on failure, and `SYSORA_LAB_CONDITIONS` appends known conditions to the timeline.
 - `scripts/lab-campaign.sh`, which runs `scripts/lab-run.sh` for a whole campaign: by default five runs of each of the two faults and three fault-free runs, in a fixed order and one directory per run. It refuses an output directory that is not empty, runs the remaining runs when one fails and exits with 1 at the end if any did.
@@ -54,6 +55,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Rates use a monotonic interval and not the wall clock.
 - The detectors and the model observer hold an episode when a series is stale or has too little history since its last interruption, and no longer treat that as a quiet round that clears a finding.
 - `Record` variants carry a `header` field, `TickReport` a `discontinuities` count, `ObserverStats` three outcome counters and `Update` a `max_age`. Status files written by earlier versions still load.
+- `Finding` has a `windows` field, so code that builds one must give it (`sysora-observers`).
+- A weight in a `safetensors` file that is not two-dimensional is refused with the new `WeightsError::NotMatrix`, which names the shape found, and no longer with a shape error that expected `[0, 0]` (`sysora-models`).
 - `net.tcp_retransmit_percent` is measured against first-time data segments and only at 100 segments per interval or more.
 - Mounts are probed on separate threads under a deadline, and the mount cap counts measured mounts.
 - A round is split into collection and analysis, and `StatusReport` gained an optional `recorder` entry.
@@ -76,5 +79,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A file that gates one series and that the kernel refuses is reported as a `denied` signal with its path, and no longer treated as a missing file. In the cgroup collector a refused file degrades the source with the `permission denied` reason and the scope keeps its other readings.
 - `sysora doctor` printed an empty detail for a collector that a note had degraded. It now prints the reason, as `sysora status` does.
 - The npm launcher installed its signal handlers after it started the binary, so a signal that arrived first ended the launcher and left the binary running. It installs them first, and a binary that ends with SIGUSR1 gives the status 138 and no longer starts the Node inspector in the launcher.
+- `scripts/lab-run.sh` read `SYSORA_LAB_CONDITIONS` only when it wrote the timeline, after the whole run, so an unreadable file lost the run. It now refuses that value with exit code 2 before it starts anything.
 
 [Unreleased]: https://github.com/cspatric/sysora/commits/main
