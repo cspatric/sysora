@@ -196,6 +196,7 @@ mod tests {
                 findings: 1,
                 incident_events: 1,
                 collector_errors: 0,
+                discontinuities: 0,
                 observer_faults: 0,
                 sink_errors: 0,
                 duration: Duration::from_millis(12),

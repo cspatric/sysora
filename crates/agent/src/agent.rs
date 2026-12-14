@@ -2,12 +2,12 @@ use std::fmt;
 use std::time::Instant;
 
 use sysora_cloud::{Environment, Sources};
-use sysora_collectors::CollectorSet;
+use sysora_collectors::{CapabilityChange, CollectorSet};
 use sysora_event_engine::SeriesStore;
 use sysora_observers::{
     Finding, Incident, IncidentChange, IncidentEvent, IncidentTracker, Observer, Pipeline, Update,
 };
-use sysora_telemetry::Timestamp;
+use sysora_telemetry::{CapabilityState, Timestamp};
 use tracing::{debug, info, warn};
 
 use crate::metric::{LastTick, Vitals};
@@ -163,6 +163,11 @@ impl Agent {
             collector_errors += 1;
             warn!(collector = failure.collector, message = %failure.message, "a collector failed");
         }
+        for discontinuity in &collection.discontinuities {
+            self.store.interrupt(&discontinuity.key, at, discontinuity.reason);
+        }
+        collection.changes.iter().for_each(log_capability_change);
+        let discontinuities = collection.discontinuities.len();
         let mut samples = collection.samples;
         samples.extend(self.vitals().samples(at));
         self.store.ingest(&samples);
@@ -186,6 +191,7 @@ impl Agent {
             findings,
             incident_events,
             collector_errors,
+            discontinuities,
             observer_faults,
             sink_errors,
             duration: started.elapsed(),
@@ -323,6 +329,27 @@ fn resource_of(environment: &Environment) -> Resource {
     resource.insert("service.name".to_owned(), "sysora-agent".to_owned());
     resource.insert("service.version".to_owned(), env!("CARGO_PKG_VERSION").to_owned());
     resource
+}
+
+fn log_capability_change(change: &CapabilityChange) {
+    let source = change.source.as_str();
+    let signal = change.signal.as_ref().map(ToString::to_string);
+    let from = change.from.as_ref().map(ToString::to_string);
+    let reason = change.reason.as_ref().map(ToString::to_string);
+    match (change.from.as_ref(), change.state) {
+        (None, CapabilityState::Available) => {
+            debug!(source, signal, "a capability was registered");
+        }
+        (Some(_), CapabilityState::Available) => {
+            info!(source, signal, from, "a capability recovered");
+        }
+        (_, CapabilityState::Unsupported | CapabilityState::Disabled) => {
+            info!(source, signal, state = %change.state, reason, "a capability is not available");
+        }
+        _ => {
+            warn!(source, signal, state = %change.state, from, reason, "a capability is impaired");
+        }
+    }
 }
 
 fn log_incident(event: &IncidentEvent) {

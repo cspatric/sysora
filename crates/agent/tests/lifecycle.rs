@@ -13,7 +13,7 @@ use sysora_agent::{
 use sysora_observers::{
     Domain, Finding, IncidentChange, IncidentConfig, ObserversConfig, Phase, Severity,
 };
-use sysora_telemetry::SeriesKey;
+use sysora_telemetry::{GapReason, Labels, SeriesKey};
 
 struct Broken;
 
@@ -25,6 +25,12 @@ impl Sink for Broken {
     fn publish(&mut self, _records: &[Record]) -> Result<(), SinkError> {
         Err(SinkError::Write { target: "broken".to_owned(), source: io::Error::other("disk full") })
     }
+}
+
+fn net_dev(rx_bytes: u64, tx_bytes: u64) -> String {
+    format!(
+        "Inter-|   Receive |  Transmit\n face |bytes packets errs drop fifo frame compressed multicast|bytes packets errs drop fifo colls carrier compressed\n  eth0: {rx_bytes} 10 0 0 0 0 0 0 {tx_bytes} 10 0 0 0 0 0 0\n"
+    )
 }
 
 fn findings(records: &[Record]) -> Vec<&Finding> {
@@ -129,6 +135,27 @@ fn recovery_clears_the_finding_and_resolves_the_incident_after_the_cooldown() {
     assert_eq!(changes.first(), Some(&IncidentChange::Opened));
     assert_eq!(changes.last(), Some(&IncidentChange::Resolved));
     assert_eq!(agent.open_incidents().count(), 0);
+}
+
+#[test]
+fn a_counter_reset_interrupts_the_series_it_affects_and_no_other() {
+    let host = FakeHost::new();
+    host.set_memory_used(40);
+    host.write("proc/net/dev", &net_dev(9_000, 2_000));
+    let mut agent = Agent::new(host.config()).unwrap();
+    agent.tick(at(0));
+    host.write("proc/net/dev", &net_dev(12_000, 2_500));
+    assert_eq!(agent.tick(at(1)).discontinuities, 0);
+    host.write("proc/net/dev", &net_dev(100, 3_000));
+    let report = agent.tick(at(2));
+    assert_eq!(report.discontinuities, 1);
+    let series = |name: &'static str| {
+        agent.store().get(&SeriesKey::new(name, Labels::single("interface", "eth0"))).unwrap()
+    };
+    let received = series("net.rx_bytes_per_second");
+    assert_eq!(received.interruptions(), 1);
+    assert_eq!(received.last_interruption().map(|gap| gap.reason), Some(GapReason::CounterReset));
+    assert_eq!(series("net.tx_bytes_per_second").interruptions(), 0);
 }
 
 #[test]

@@ -10,6 +10,8 @@ pub struct TickReport {
     pub findings: usize,
     pub incident_events: usize,
     pub collector_errors: usize,
+    #[serde(default)]
+    pub discontinuities: usize,
     pub observer_faults: usize,
     pub sink_errors: usize,
     pub duration: Duration,
