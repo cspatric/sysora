@@ -604,7 +604,7 @@ The agent starts with 47 rules: 39 threshold rules, 4 forecast rules and 4 anoma
 | `memory.reclaim_stalls` | `vm.reclaim_stalls_per_second` | memory | 5 | 50 |  |
 | `memory.pressure` | `pressure.some_avg10` | memory | 10 | 40 | labels `resource=memory` |
 | `memory.pressure_full` | `pressure.full_avg10` | memory | 5 | 20 | labels `resource=memory` |
-| `cpu.pressure` | `pressure.some_avg10` | cpu | 50 | 80 | labels `resource=cpu`; raise 6, clear 3 |
+| `cpu.pressure` | `pressure.some_stall_percent` | cpu | 50 | 80 | labels `resource=cpu`; raise 6, clear 3 |
 | `cpu.load` | `load.per_core_1m` | cpu | 2 | 4 | raise 6, clear 3 |
 | `cpu.steal` | `cpu.steal_percent` | cpu | 10 | 25 | raise 6, clear 3 |
 | `cpu.iowait` | `cpu.iowait_percent` | cpu | 30 | 60 | raise 6, clear 3 |
@@ -637,6 +637,8 @@ The agent starts with 47 rules: 39 threshold rules, 4 forecast rules and 4 anoma
 | `agent.observer_faults` | `agent.observer_faults_total` | agent | 0 | none | increase per round; raise 1, clear 6 |
 | `agent.observers_disabled` | `agent.observers_disabled` | agent | 0 | none | raise 1, clear 1 |
 | `agent.models_rejected` | `agent.models_rejected` | agent | 0 | none | raise 1, clear 1 |
+
+`cpu.pressure` reads the share of the interval in which tasks were stalled, because the [first measurement](evaluation.md#first-measurement) showed the kernel's ten second average to be slow to rise. The other pressure rules still read the kernel's average and have not been measured.
 
 ### Default forecast rules
 
