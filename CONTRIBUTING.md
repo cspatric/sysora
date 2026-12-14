@@ -42,27 +42,27 @@ Run `make lint` and `make test` before you open a pull request. CI runs the same
 
 This is random mutation testing of the parsers. It is not coverage-guided fuzzing: a seeded generator picks the damage, nothing measures which code the damage reaches, no corpus is kept, and only the files of that fake host are mutated. The coverage-guided fuzz targets for the parsers are still open. The [roadmap](docs/roadmap.md#m0-honest-data-and-a-versioned-record) lists the nightly hour of coverage-guided fuzzing as not done, and the [gap analysis](docs/gap-analysis.md#testing-and-evaluation) lists the gap as TE-1. This test stands in for them until they exist, and the nightly run does not replace them.
 
-`make test` runs the test with 400 seeds. `SYSORA_ROBUSTNESS_SEEDS` sets the number. A value that is not an unsigned integer is ignored, and the test then uses 400 without saying so.
+`make test` runs the test with 400 seeds, from seed 0. `SYSORA_ROBUSTNESS_SEEDS` sets the number and `SYSORA_ROBUSTNESS_FIRST_SEED` sets the first seed. A value that is not an unsigned integer is ignored, and the test then uses its default without saying so.
 
 ### The nightly run
 
-`.github/workflows/nightly.yml` runs the robustness test in release mode with 150,000 seeds every day, and on demand from the Actions tab with a seed count that you choose. It never runs on a pull request, it can only read the repository (`contents: read`), it keeps no credentials after the checkout and it uses no secrets. The step that reads the count accepts only an integer from 1 to 999999999, so that a typo is an error and not a silent run of 400 seeds.
+`.github/workflows/nightly.yml` runs the robustness test in release mode with 150,000 seeds every day, and on demand from the Actions tab with a seed count and a first seed that you choose. It never runs on a pull request, it can only read the repository (`contents: read`), it keeps no credentials after the checkout and it uses no secrets. The step that reads the two numbers accepts only an integer from 1 to 999999999 for the count and from 0 to 9999999999999999 for the first seed, so that a typo is an error and not a silent run of the defaults.
 
-A run always takes the seeds from 0 up, so the nightly run repeats the damage of the night before until the code or the count changes. It checks a much wider range than `make test` and guards that range against regressions, and it does not try new damage from one night to the next. A start seed would change that, and the test has none.
+Unless you give a first seed, the nightly run starts at the number of days since 1970-01-01 times the number of seeds. Each night then takes a new range of seeds, and two nights overlap only if the count changes between them. That explores new damage from night to night, with the same kinds of mutation. It is still seeded random mutation, and it is not the coverage-guided fuzzing that the roadmap asks for.
 
 The default count is sized to take about 30 minutes on a 2-core runner. That is an estimate and not a measurement of a runner. In release mode on a development machine, 150,000 seeds took 661 seconds, and the runner is assumed to be 2.5 times slower, which makes about 28 minutes. More than four fifths of that time was system time, so the disk and the file system of the runner will matter. The workflow has not run on GitHub yet, so the real time and the time to build are Verify.
 
 ### Reproducing a failing seed
 
-A failure names the seed and the round: `a collector panicked: seed 1234, round 1` for a panic, and `seed 1234, round 1: <metric> <labels> = <value>` for an impossible value. The seed fixes the damage. The generator starts from `seed * 31 + round` and the fake host is written by the same code, so the same code meets the same files.
+A failure names the seed and the round: `a collector panicked: seed 1234, round 1` for a panic, and `seed 1234, round 1: <metric> <labels> = <value>` for an impossible value. The seed fixes the damage. The generator starts from the seed times 31 plus the round, with wrapping arithmetic, and the fake host is written by the same code, so the same code meets the same files. A test checks that a seed makes the same damage every time, large seeds included.
 
-The test cannot start at a given seed. It runs every seed from 0 and stops at the first failure, so the seed that it names is the lowest one that fails. Run it with a count that is one more than that seed:
+The test stops at the first failure of its range, so the seed that it names is the lowest one that fails in that range. Run that seed alone:
 
 ```console
-$ SYSORA_ROBUSTNESS_SEEDS=1235 cargo test --release --locked -p sysora-collectors --test robustness
+$ SYSORA_ROBUSTNESS_FIRST_SEED=1234 SYSORA_ROBUSTNESS_SEEDS=1 cargo test --release --locked -p sysora-collectors --test robustness
 ```
 
-Use release mode, as the nightly run does. A debug build checks arithmetic overflow, so a failure can differ between the two profiles. After a fix, add a regression test with a `FakeHost` that holds the damaged file, and run the test again, because the next failing seed only shows when the first one passes.
+Use release mode, as the nightly run does. A debug build checks arithmetic overflow, so a failure can differ between the two profiles. After a fix, add a regression test with a `FakeHost` that holds the damaged file, and run the whole range again, because the next failing seed only shows when the first one passes.
 
 ### Rules that the tooling enforces
 
