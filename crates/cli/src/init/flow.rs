@@ -27,9 +27,11 @@ const LEVELS: [&str; 5] = ["error", "warn", "info", "debug", "trace"];
 const DEFAULT_LEVEL: usize = 2;
 const RECORD_BYTES_PER_ROUND: f64 = 2_200.0;
 const SECONDS_PER_DAY: f64 = 86_400.0;
-const NEXT_STEPS: &str = "sysora doctor   check this host against the new configuration\n\
-sysora run      start the agent, Ctrl-C stops it\n\
-sysora status   show what a running agent reports";
+const NEXT_STEPS: &str = "sysora doctor        check this host against the new configuration\n\
+sysora diagnose      run a short check and see what the observers find\n\
+sysora agent start   start the agent in the background\n\
+sysora status        show what a running agent reports\n\
+sysora stop          stop the agent again";
 
 enum Review {
     Save,

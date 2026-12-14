@@ -3,12 +3,14 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::time::Duration;
 
+use clap::CommandFactory;
 use sysora_agent::{Config, LogFormat, SinkConfig};
 use sysora_collectors::{CgroupSettings, CollectorKind};
 use sysora_prompt::testing::{ScriptedTerminal, typed};
 use sysora_prompt::{Key, PromptError, Prompter};
 
-use super::{TAGLINE, run};
+use super::{NEXT_STEPS, TAGLINE, run};
+use crate::args::Cli;
 use crate::backup::backup_path;
 use crate::init::Session;
 use crate::init::scan::{Readiness, Scan};
@@ -542,5 +544,27 @@ fn a_location_that_cannot_be_written_explains_what_to_do() {
         }
         Ok(_) => assert!(rustix::process::geteuid().is_root(), "writing should have failed"),
         Err(other) => panic!("unexpected error {other}"),
+    }
+}
+
+#[test]
+fn every_command_in_the_next_steps_exists() {
+    let root = Cli::command();
+    let lines: Vec<&str> = NEXT_STEPS.lines().collect();
+    assert_ne!(lines.len(), 0);
+    for line in lines {
+        let (invocation, description) = line.split_once("  ").unwrap();
+        assert_ne!(description.trim(), "", "{line}");
+        let mut words = invocation.split_whitespace();
+        assert_eq!(words.next(), Some("sysora"), "{line}");
+        let mut command = &root;
+        let mut named = 0;
+        for word in words {
+            command = command
+                .find_subcommand(word)
+                .unwrap_or_else(|| panic!("`{line}` names a command that does not exist: {word}"));
+            named += 1;
+        }
+        assert_ne!(named, 0, "{line}");
     }
 }
