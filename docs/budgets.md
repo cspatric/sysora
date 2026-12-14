@@ -16,7 +16,7 @@ The outer limits come from [Observability](observability.md#initial-targets-to-v
 | Application latency | p95 increase below 1% | Observability targets |
 | Hosts | 2 GB and 4 GB machines | Direction of 2026-12-11 |
 
-The v0.1 agent today, from the [first measurement](observability.md#first-measurement): 4.9 MiB resident, 0.02% of a core at the 10 s default interval and 0.25% at 1 s, two threads, a 3.0 MB binary and about 130 series per round. That is on a 19 GiB development machine with no workload, so it says nothing yet about a 2 GB host.
+The v0.1 agent today, from the [first measurement](observability.md#first-measurement): 4.9 MiB resident, 0.02% of a core at the 10 s default interval and 0.25% at 1 s, two threads and about 130 series per round. That is on a 19 GiB development machine with no workload, so it says nothing yet about a 2 GB host. The release binary is 3.5 MB (3,520,128 bytes) for the glibc release build at commit 8bc0352. The first measurement did not record its commit, and it found 3.0 MB.
 
 ## Memory allocation
 

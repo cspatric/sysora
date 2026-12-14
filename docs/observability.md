@@ -316,7 +316,9 @@ A first measurement exists. It is a smoke test of the footprint, not the validat
 | 1 s | 40 s | 0.25% | 5.2 MiB | 2 |
 | 10 s, the default | 60 s | 0.02% | 4.9 MiB | 2 |
 
-The agent exited with status 0 on SIGTERM, and the release binary is 3.0 MB. `scripts/footprint.sh`, or `make footprint`, repeats the measurement with any binary, interval and duration. Over a short run at the default interval the CPU share is below the resolution of the clock ticks that `/proc` reports, so use a run of a minute or more.
+The agent exited with status 0 on SIGTERM. `scripts/footprint.sh`, or `make footprint`, repeats the measurement with any binary, interval and duration. Over a short run at the default interval the CPU share is below the resolution of the clock ticks that `/proc` reports, so use a run of a minute or more.
+
+The measurement did not record the commit it ran on, and it found a release binary of 3.0 MB. The release build at commit 8bc0352 is 3.5 MB (3,520,128 bytes): an x86_64 executable linked dynamically against glibc and stripped, built with the release profile of the workspace `Cargo.toml` (`lto = "thin"`, `codegen-units = 1`, `strip = "symbols"`). The CPU and memory figures above were not repeated on that build. The release workflow builds musl binaries, and their size was not measured.
 
 What this does not show: a long run in which the ring buffers fill, a host with thousands of series or hundreds of containers, a loaded model pack, incidents in progress, a 4 GB host, and the effect on a workload. The targets for those stay unmeasured.
 
