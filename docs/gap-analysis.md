@@ -84,7 +84,7 @@ This table is the baseline of the audit, the state of commit `83915d6`. It is no
 | Models | A pack format with integrity checks and a memory budget, a dense network forward pass (`mlp` only), and a model observer. No trained model exists |
 | Records | Findings and incident events as JSON lines on stdout and in a rotating file |
 | Operations | Status file, `sysora health` probe, `doctor`, strict TOML configuration, Dockerfile, hardened systemd unit and a DaemonSet |
-| Tests | 619, with fake hosts and fixtures. No fuzzing, no property tests, no benchmarks in CI. Now: 875 by the same count, which is 861 `#[test]` attributes and 14 README examples against 605 and 14 at the baseline. Among them is a damaged-file test of the collectors, `crates/collectors/tests/robustness.rs`, which runs every collector on randomly damaged files of a fake host. CI runs it with 400 seeds, and `.github/workflows/nightly.yml` runs it every day with 150,000 seeds, although that workflow has not run on GitHub yet. This is seeded random damage and not coverage-guided fuzzing |
+| Tests | 619, with fake hosts and fixtures. No fuzzing, no property tests, no benchmarks in CI. Now: 902 by the same count, which is 888 `#[test]` attributes and 14 README examples against 605 and 14 at the baseline. The last full run passed 899 of them and ignored 3. Among them is a damaged-file test of the collectors, `crates/collectors/tests/robustness.rs`, which runs every collector on randomly damaged files of a fake host. CI runs it with 400 seeds, and `.github/workflows/nightly.yml` runs it every day with 150,000 seeds, although that workflow has not run on GitHub yet. This is seeded random damage and not coverage-guided fuzzing |
 
 ## Findings
 
