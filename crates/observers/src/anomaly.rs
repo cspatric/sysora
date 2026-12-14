@@ -1,15 +1,14 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
-use sysora_event_engine::Series;
-use sysora_telemetry::Timestamp;
+use sysora_event_engine::{Freshness, Series};
 
 use crate::baseline::{Baseline, Direction};
 use crate::episodes::{Episodes, Hysteresis};
 use crate::format::number;
 use crate::rule::{
-    Evaluation, Origin, Rule, RuleProblem, Selector, check_hysteresis, check_identity,
-    check_positive, default_clear_after, default_raise_after, run_rule,
+    Evaluation, Origin, Rule, RuleProblem, Selector, Skip, check_hysteresis, check_identity,
+    check_positive, default_clear_after, default_raise_after, observe_window, run_rule,
 };
 use crate::{Domain, Observer, Output, Severity, Update};
 
@@ -103,16 +102,21 @@ impl AnomalyRule {
         }
     }
 
-    fn evaluate(&self, series: &Series, now: Timestamp) -> Evaluation {
-        let window = series.window_last(self.window.saturating_add(1));
-        let Some((current, history)) = window.points().split_last() else {
-            return Evaluation::quiet();
+    fn evaluate(&self, series: &Series, freshness: Freshness) -> Evaluation {
+        let window = match observe_window(
+            series,
+            self.window.saturating_add(1),
+            self.min_points.saturating_add(1),
+            freshness,
+        ) {
+            Ok(window) => window,
+            Err(skip) => return Evaluation::skipped(skip),
         };
-        if current.at != now || history.len() < self.min_points {
-            return Evaluation::quiet();
-        }
+        let Some((current, history)) = window.points().split_last() else {
+            return Evaluation::skipped(Skip::Insufficient);
+        };
         let Some(baseline) = Baseline::of(history, self.min_scale) else {
-            return Evaluation::quiet();
+            return Evaluation::skipped(Skip::Unavailable);
         };
         let deviation = self.direction.apply(baseline.deviation(current.value));
         Evaluation::new(
@@ -202,7 +206,7 @@ impl Observer for AnomalyObserver {
             };
             let selector = Selector { metric: &rule.metric, labels: &rule.labels };
             run_rule(&mut state.episodes, &origin, &selector, update, output, |series| {
-                rule.evaluate(series, update.at)
+                rule.evaluate(series, update.freshness())
             });
         }
     }
@@ -210,6 +214,9 @@ impl Observer for AnomalyObserver {
 
 #[cfg(test)]
 mod tests {
+    use sysora_event_engine::GapReason;
+    use sysora_telemetry::SeriesKey;
+
     use super::{AnomalyObserver, AnomalyRule};
     use crate::baseline::Direction;
     use crate::rule::{Rule, RuleProblem};
@@ -233,6 +240,38 @@ mod tests {
         let mut observer = AnomalyObserver::new(vec![latency_rule()]);
         let findings = harness.series(&mut observer, "disk.latency", &[0.01, 0.01, 5.0, 5.0, 5.0]);
         assert_eq!(findings, Vec::new());
+    }
+
+    #[test]
+    fn a_short_history_is_counted_as_insufficient() {
+        let mut harness = Harness::new();
+        let mut observer = AnomalyObserver::new(vec![latency_rule()]);
+        let mut insufficient = 0;
+        for value in [0.01, 0.01, 5.0, 5.0, 5.0] {
+            let output = harness.round(&mut observer, &[("disk.latency", value)]);
+            assert_eq!(output.findings().len(), 0);
+            insufficient += output.outcomes().insufficient;
+        }
+        assert_eq!(insufficient, 5);
+    }
+
+    #[test]
+    fn an_interruption_restarts_the_baseline() {
+        let mut harness = Harness::new();
+        let mut observer = AnomalyObserver::new(vec![latency_rule()]);
+        harness.series(&mut observer, "disk.latency", &steady_history());
+        harness.store.interrupt(
+            &SeriesKey::bare("disk.latency"),
+            harness.at,
+            GapReason::CounterReset,
+        );
+        let mut insufficient = 0;
+        for _ in 0..3 {
+            let output = harness.round(&mut observer, &[("disk.latency", 0.5)]);
+            assert_eq!(output.findings().len(), 0);
+            insufficient += output.outcomes().insufficient;
+        }
+        assert_eq!(insufficient, 3);
     }
 
     #[test]

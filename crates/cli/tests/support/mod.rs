@@ -1,8 +1,12 @@
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Output};
 use std::thread;
 use std::time::{Duration, Instant};
+
+use sysora_agent::{TraceHeader, TraceWriter};
+use sysora_telemetry::{Metric, Sample, Timestamp, Unit};
 
 pub struct Fixture {
     dir: tempfile::TempDir,
@@ -130,4 +134,21 @@ pub fn wait_for_exit(child: &mut Child, deadline: Duration) -> Option<ExitStatus
 
 pub fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
+}
+
+pub fn write_trace(path: &Path, rounds: u64, used: f64) {
+    let started = Timestamp::from_unix_millis(1_700_000_000_000);
+    let header = TraceHeader::new(
+        "0.1.0-dev",
+        "boot-test",
+        started,
+        Duration::from_secs(10),
+        BTreeMap::from([("host.name".to_owned(), "node-1".to_owned())]),
+    );
+    let mut writer = TraceWriter::create(path, 1 << 20, 1, header).unwrap();
+    let metric = Metric::gauge("mem.used_percent", Unit::Percent);
+    for round in 0..rounds {
+        let at = Timestamp::from_unix_millis(1_700_000_000_000 + round * 10_000);
+        writer.append(at, &[Sample::new(&metric, used, at)], &[]).unwrap();
+    }
 }

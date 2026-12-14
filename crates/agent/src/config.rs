@@ -105,6 +105,26 @@ impl Default for StatusConfig {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct RecorderConfig {
+    pub enabled: bool,
+    pub path: PathBuf,
+    pub max_bytes: u64,
+    pub keep: u32,
+}
+
+impl Default for RecorderConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            path: PathBuf::from("/var/lib/sysora/trace.jsonl"),
+            max_bytes: default_max_bytes(),
+            keep: default_keep(),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LogFormat {
@@ -137,6 +157,7 @@ pub struct Config {
     pub models: ModelsConfig,
     pub sinks: Vec<SinkConfig>,
     pub status: StatusConfig,
+    pub recorder: RecorderConfig,
     pub logging: LoggingConfig,
 }
 
@@ -151,6 +172,7 @@ impl Default for Config {
             models: ModelsConfig::default(),
             sinks: vec![SinkConfig::Stdout {}],
             status: StatusConfig::default(),
+            recorder: RecorderConfig::default(),
             logging: LoggingConfig::default(),
         }
     }
@@ -199,6 +221,23 @@ impl Config {
         }
         if self.models.enabled && self.models.memory_budget_mb == 0 {
             return Err(ConfigProblem::NoModelBudget);
+        }
+        if self.recorder.enabled {
+            if self.recorder.path.as_os_str().is_empty() {
+                return Err(ConfigProblem::EmptyRecorderPath);
+            }
+            if self.recorder.max_bytes == 0 {
+                return Err(ConfigProblem::EmptyRecorderLimit);
+            }
+        }
+        let names = &self.collectors.cgroup.names;
+        if names.enabled {
+            if names.socket.as_os_str().is_empty() {
+                return Err(ConfigProblem::EmptyNamesSocket);
+            }
+            if names.timeout.is_zero() {
+                return Err(ConfigProblem::NoNamesTimeout);
+            }
         }
         if !LOG_LEVELS.contains(&self.logging.level.as_str()) {
             return Err(ConfigProblem::LogLevel(self.logging.level.clone()));
@@ -331,6 +370,62 @@ format = "json"
         let mut config = Config::default();
         config.models.memory_budget_mb = 0;
         assert!(matches!(config.validate(), Err(ConfigProblem::NoModelBudget)));
+    }
+
+    #[test]
+    fn the_recorder_is_off_by_default_and_validated_only_when_on() {
+        assert!(!Config::default().recorder.enabled);
+        let mut config = Config::default();
+        config.recorder.path = PathBuf::new();
+        assert!(config.validate().is_ok());
+        config.recorder.enabled = true;
+        assert!(matches!(config.validate(), Err(ConfigProblem::EmptyRecorderPath)));
+        config.recorder.path = PathBuf::from("/var/lib/sysora/trace.jsonl");
+        config.recorder.max_bytes = 0;
+        assert!(matches!(config.validate(), Err(ConfigProblem::EmptyRecorderLimit)));
+    }
+
+    #[test]
+    fn container_names_are_off_by_default_and_validated_only_when_on() {
+        assert!(!Config::default().collectors.cgroup.names.enabled);
+        let mut config = Config::default();
+        config.collectors.cgroup.names.socket = PathBuf::new();
+        config.collectors.cgroup.names.timeout = Duration::ZERO;
+        assert!(config.validate().is_ok());
+        config.collectors.cgroup.names.enabled = true;
+        assert!(matches!(config.validate(), Err(ConfigProblem::EmptyNamesSocket)));
+        config.collectors.cgroup.names.socket = PathBuf::from("/run/docker.sock");
+        assert!(matches!(config.validate(), Err(ConfigProblem::NoNamesTimeout)));
+        config.collectors.cgroup.names.timeout = Duration::from_millis(500);
+        assert!(config.validate().is_ok());
+    }
+
+    #[test]
+    fn a_names_table_overrides_only_what_it_names() {
+        let config =
+            Config::from_toml("[collectors.cgroup.names]\nenabled = true\nretry = \"1m\"\n")
+                .unwrap();
+        let names = &config.collectors.cgroup.names;
+        assert!(names.enabled);
+        assert_eq!(names.retry, Duration::from_secs(60));
+        assert_eq!(names.timeout, Duration::from_millis(500));
+        assert_eq!(names.socket, PathBuf::from("/var/run/docker.sock"));
+        assert!(matches!(
+            Config::from_toml("[collectors.cgroup.names]\nsocked = \"x\"\n"),
+            Err(ConfigError::Syntax(_))
+        ));
+        assert!(matches!(
+            Config::from_toml("[collectors.cgroup.names]\nenabled = true\ntimeout = \"0s\"\n"),
+            Err(ConfigError::Invalid(ConfigProblem::NoNamesTimeout))
+        ));
+    }
+
+    #[test]
+    fn a_recorder_section_overrides_only_what_it_names() {
+        let config = Config::from_toml("[recorder]\nenabled = true\nkeep = 7\n").unwrap();
+        assert!(config.recorder.enabled);
+        assert_eq!(config.recorder.keep, 7);
+        assert_eq!(config.recorder.max_bytes, 64 * 1024 * 1024);
     }
 
     #[test]

@@ -1,12 +1,34 @@
 use std::collections::HashMap;
 use std::mem;
+use std::time::Duration;
 
-use sysora_telemetry::{Timestamp, lossy_f64};
+use sysora_telemetry::lossy_f64;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Step<T> {
+    Warming,
+    Stalled,
+    Reset,
+    Value(T),
+}
+
+impl<T> Step<T> {
+    pub fn value(self) -> Option<T> {
+        match self {
+            Self::Value(value) => Some(value),
+            Self::Warming | Self::Stalled | Self::Reset => None,
+        }
+    }
+
+    pub const fn is_reset(&self) -> bool {
+        matches!(self, Self::Reset)
+    }
+}
 
 #[derive(Clone, Copy, Debug)]
 struct Observation {
     value: u64,
-    at: Timestamp,
+    elapsed: Duration,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -19,16 +41,22 @@ impl RateTracker {
         Self::default()
     }
 
-    pub fn rate(&mut self, key: &str, value: u64, at: Timestamp) -> Option<f64> {
-        let previous = self.swap(key, Observation { value, at })?;
-        let increase = value.checked_sub(previous.value)?;
-        let seconds = at.seconds_since(previous.at);
-        (seconds > 0.0).then(|| lossy_f64(increase) / seconds)
+    pub fn rate(&mut self, key: &str, value: u64, elapsed: Duration) -> Step<f64> {
+        let Some(previous) = self.swap(key, Observation { value, elapsed }) else {
+            return Step::Warming;
+        };
+        let Some(increase) = value.checked_sub(previous.value) else {
+            return Step::Reset;
+        };
+        let seconds = elapsed.saturating_sub(previous.elapsed).as_secs_f64();
+        if seconds > 0.0 { Step::Value(lossy_f64(increase) / seconds) } else { Step::Stalled }
     }
 
-    pub fn delta(&mut self, key: &str, value: u64) -> Option<u64> {
-        let previous = self.swap(key, Observation { value, at: Timestamp::EPOCH })?;
-        value.checked_sub(previous.value)
+    pub fn delta(&mut self, key: &str, value: u64) -> Step<u64> {
+        let Some(previous) = self.swap(key, Observation { value, elapsed: Duration::ZERO }) else {
+            return Step::Warming;
+        };
+        value.checked_sub(previous.value).map_or(Step::Reset, Step::Value)
     }
 
     pub fn forget(&mut self, key: &str) {
@@ -58,43 +86,61 @@ impl RateTracker {
 
 #[cfg(test)]
 mod tests {
-    use sysora_telemetry::Timestamp;
+    use std::time::Duration;
 
-    use super::RateTracker;
+    use super::{RateTracker, Step};
 
-    fn at(seconds: u64) -> Timestamp {
-        Timestamp::from_unix_millis(seconds * 1_000)
+    fn at(seconds: u64) -> Duration {
+        Duration::from_secs(seconds)
+    }
+
+    fn close(step: Step<f64>, expected: f64) {
+        let value = step.value().unwrap_or_else(|| panic!("expected a value, got {step:?}"));
+        assert!((value - expected).abs() < 1e-9, "expected {expected}, got {value}");
     }
 
     #[test]
-    fn the_first_observation_has_no_rate() {
+    fn the_first_observation_is_warming() {
         let mut tracker = RateTracker::new();
-        assert_eq!(tracker.rate("faults", 100, at(0)), None);
+        assert_eq!(tracker.rate("faults", 100, at(0)), Step::Warming);
+        assert_eq!(tracker.delta("periods", 100), Step::Warming);
     }
 
     #[test]
     fn the_rate_is_the_increase_per_second() {
         let mut tracker = RateTracker::new();
         tracker.rate("faults", 100, at(0));
-        let rate = tracker.rate("faults", 600, at(10)).unwrap();
-        assert!((rate - 50.0).abs() < 1e-9);
+        close(tracker.rate("faults", 600, at(10)), 50.0);
     }
 
     #[test]
-    fn counter_resets_produce_no_rate_and_rebase() {
+    fn a_counter_that_decreases_is_a_reset_and_the_next_round_rebases() {
         let mut tracker = RateTracker::new();
         tracker.rate("faults", 500, at(0));
-        assert_eq!(tracker.rate("faults", 10, at(10)), None);
-        let rate = tracker.rate("faults", 110, at(20)).unwrap();
-        assert!((rate - 10.0).abs() < 1e-9);
+        assert_eq!(tracker.rate("faults", 10, at(10)), Step::Reset);
+        close(tracker.rate("faults", 110, at(20)), 10.0);
     }
 
     #[test]
-    fn time_that_does_not_advance_produces_no_rate() {
+    fn an_unchanged_counter_is_a_zero_rate_and_not_a_reset() {
+        let mut tracker = RateTracker::new();
+        tracker.rate("faults", 7, at(0));
+        close(tracker.rate("faults", 7, at(5)), 0.0);
+    }
+
+    #[test]
+    fn time_that_does_not_advance_is_stalled_and_never_a_value() {
         let mut tracker = RateTracker::new();
         tracker.rate("faults", 1, at(5));
-        assert_eq!(tracker.rate("faults", 9, at(5)), None);
-        assert_eq!(tracker.rate("faults", 19, at(4)), None);
+        assert_eq!(tracker.rate("faults", 9, at(5)), Step::Stalled);
+        assert_eq!(tracker.rate("faults", 19, at(4)), Step::Stalled);
+    }
+
+    #[test]
+    fn an_interval_is_measured_on_the_elapsed_clock_alone() {
+        let mut tracker = RateTracker::new();
+        tracker.rate("bytes", 0, Duration::from_millis(1_000));
+        close(tracker.rate("bytes", 500, Duration::from_millis(1_500)), 1_000.0);
     }
 
     #[test]
@@ -102,27 +148,26 @@ mod tests {
         let mut tracker = RateTracker::new();
         tracker.rate("a", 0, at(0));
         tracker.rate("b", 0, at(0));
-        let a = tracker.rate("a", 10, at(1)).unwrap();
-        let b = tracker.rate("b", 40, at(1)).unwrap();
-        assert!((a - 10.0).abs() < 1e-9);
-        assert!((b - 40.0).abs() < 1e-9);
+        close(tracker.rate("a", 10, at(1)), 10.0);
+        close(tracker.rate("b", 40, at(1)), 40.0);
     }
 
     #[test]
-    fn deltas_are_plain_differences() {
+    fn deltas_are_plain_differences_and_decreases_are_resets() {
         let mut tracker = RateTracker::new();
-        assert_eq!(tracker.delta("segments", 1_000), None);
-        assert_eq!(tracker.delta("segments", 1_250), Some(250));
-        assert_eq!(tracker.delta("segments", 100), None);
+        tracker.delta("segments", 1_000);
+        assert_eq!(tracker.delta("segments", 1_250), Step::Value(250));
+        assert_eq!(tracker.delta("segments", 100), Step::Reset);
+        assert_eq!(tracker.delta("segments", 130), Step::Value(30));
     }
 
     #[test]
     fn forgotten_keys_start_over() {
         let mut tracker = RateTracker::new();
-        tracker.rate("sda", 1, at(0));
+        tracker.rate("sda", 9, at(0));
         tracker.forget("sda");
         assert!(tracker.is_empty());
-        assert_eq!(tracker.rate("sda", 5, at(1)), None);
+        assert_eq!(tracker.rate("sda", 5, at(2)), Step::Warming);
     }
 
     #[test]
@@ -133,5 +178,13 @@ mod tests {
         }
         tracker.retain(|key| key.starts_with("eth0"));
         assert_eq!(tracker.len(), 2);
+    }
+
+    #[test]
+    fn only_a_reset_is_a_reset() {
+        assert!(Step::<f64>::Reset.is_reset());
+        assert!(!Step::<f64>::Warming.is_reset());
+        assert!(!Step::<f64>::Stalled.is_reset());
+        assert!(!Step::Value(1.0).is_reset());
     }
 }

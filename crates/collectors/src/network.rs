@@ -9,7 +9,7 @@ use crate::metric::{
     NET_RX_PACKETS_PER_SECOND, NET_TX_BYTES_PER_SECOND, NET_TX_DROPPED_PER_SECOND,
     NET_TX_ERRORS_PER_SECOND, NET_TX_PACKETS_PER_SECOND,
 };
-use crate::parse::{owned, read_optional, read_text};
+use crate::parse::{owned, read_noted, read_text};
 use crate::{CollectContext, CollectError, Collector, RateTracker};
 
 const MIN_FIELDS: usize = 12;
@@ -133,12 +133,15 @@ impl Collector for NetworkCollector {
             ];
             for (field, value, metric) in counted {
                 let key = format!("{name}/{field}");
-                if let Some(rate) = self.rates.rate(&key, value, context.at) {
+                let step = self.rates.rate(&key, value, context.elapsed);
+                if let Some(rate) = context.settle(metric, &labels, step) {
                     buffer.labeled(metric, &labels, rate);
                 }
             }
             let operstate = context.paths.sys_path(format!("class/net/{name}/operstate"));
-            if let Some(state) = read_optional(&operstate).ok().flatten() {
+            if let Some(state) =
+                read_noted(context, &operstate, &NET_LINK_UP, &labels).ok().flatten()
+            {
                 buffer.labeled(&NET_LINK_UP, &labels, link_state(&state));
             }
         }
@@ -152,9 +155,11 @@ impl Collector for NetworkCollector {
 
 #[cfg(test)]
 mod tests {
+    use sysora_telemetry::GapReason;
+
     use super::{NetworkCollector, NetworkSettings, parse_line};
     use crate::Collector;
-    use crate::testing::{FakeHost, assert_close, count, has, value_where};
+    use crate::testing::{FakeHost, assert_close, count, has, interruptions, signals, value_where};
 
     fn net_dev(rows: &[(&str, [u64; 8])]) -> String {
         let header = "Inter-|   Receive                                                |  Transmit\n \
@@ -222,6 +227,26 @@ mod tests {
     }
 
     #[test]
+    fn a_counter_reset_interrupts_only_the_series_that_went_backwards() {
+        let host = FakeHost::new();
+        let mut collector = NetworkCollector::default();
+        host.proc("net/dev", &net_dev(&[("eth0", [9_000, 90, 0, 0, 2_000, 20, 0, 0])]));
+        collector.collect(&host.context(0)).unwrap();
+        host.proc("net/dev", &net_dev(&[("eth0", [100, 95, 0, 0, 12_000, 120, 0, 0])]));
+        let context = host.context(10);
+        let samples = collector.collect(&context).unwrap();
+        assert!(!has(&samples, "net.rx_bytes_per_second"));
+        assert_close(
+            value_where(&samples, "net.tx_bytes_per_second", "interface", "eth0"),
+            1_000.0,
+        );
+        assert_eq!(
+            interruptions(&context),
+            [("net.rx_bytes_per_second".to_owned(), GapReason::CounterReset)]
+        );
+    }
+
+    #[test]
     fn link_states_map_to_zero_or_one() {
         let host = FakeHost::new();
         host.proc(
@@ -282,6 +307,26 @@ mod tests {
         let samples = collector.collect(&host.context(20)).unwrap();
         assert_eq!(count(&samples, "net.rx_bytes_per_second"), 1);
         assert!(samples.iter().all(|sample| sample.labels.get("interface") == Some("eth0")));
+    }
+
+    #[test]
+    fn a_denied_link_state_is_reported_and_the_counters_survive() {
+        let host = FakeHost::new();
+        host.proc("net/dev", &net_dev(&[("eth0", [100; 8])]))
+            .sys("class/net/eth0/operstate", "up\n");
+        if !host.deny_sys("class/net/eth0/operstate") {
+            return;
+        }
+        let mut collector = NetworkCollector::default();
+        collector.collect(&host.context(0)).unwrap();
+        let context = host.context(10);
+        let samples = collector.collect(&context).unwrap();
+        assert_eq!(count(&samples, "net.rx_bytes_per_second"), 1);
+        assert!(!has(&samples, "net.link_up"));
+        assert_eq!(
+            signals(&context),
+            [("net.link_up".to_owned(), sysora_telemetry::CapabilityState::Denied)]
+        );
     }
 
     #[test]

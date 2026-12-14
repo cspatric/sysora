@@ -1,15 +1,14 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
-use sysora_event_engine::{Point, Series};
-use sysora_telemetry::Timestamp;
+use sysora_event_engine::{Freshness, Point, Series};
 
 use crate::baseline::{Baseline, Direction};
 use crate::episodes::{Episodes, Hysteresis};
 use crate::format::number;
 use crate::rule::{
-    Evaluation, Origin, Rule, RuleProblem, Selector, check_hysteresis, check_identity,
-    check_positive, default_clear_after, default_raise_after, run_rule,
+    Evaluation, Origin, Rule, RuleProblem, Selector, Skip, check_hysteresis, check_identity,
+    check_positive, default_clear_after, default_raise_after, observe_window, run_rule,
 };
 use crate::{Domain, Observer, Output, Severity, Update};
 
@@ -112,17 +111,16 @@ impl ShiftRule {
         }
     }
 
-    fn evaluate(&self, series: &Series, now: Timestamp) -> Evaluation {
-        let window = series.window_last(self.baseline.saturating_add(self.recent));
+    fn evaluate(&self, series: &Series, freshness: Freshness) -> Evaluation {
+        let needed = self.baseline.saturating_add(self.recent);
+        let window = match observe_window(series, needed, needed, freshness) {
+            Ok(window) => window,
+            Err(skip) => return Evaluation::skipped(skip),
+        };
         let points = window.points();
-        if points.len() < self.baseline.saturating_add(self.recent)
-            || points.last().is_none_or(|latest| latest.at != now)
-        {
-            return Evaluation::quiet();
-        }
         let (history, recent) = points.split_at(points.len() - self.recent);
         let Some(baseline) = Baseline::of(history, self.min_scale) else {
-            return Evaluation::quiet();
+            return Evaluation::skipped(Skip::Unavailable);
         };
         let statistic = self.statistic(recent, &baseline);
         let recent_mean = recent.iter().map(|point| point.value).sum::<f64>()
@@ -216,7 +214,7 @@ impl Observer for ShiftObserver {
             };
             let selector = Selector { metric: &rule.metric, labels: &rule.labels };
             run_rule(&mut state.episodes, &origin, &selector, update, output, |series| {
-                rule.evaluate(series, update.at)
+                rule.evaluate(series, update.freshness())
             });
         }
     }

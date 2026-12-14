@@ -53,6 +53,10 @@ pub enum Command {
         #[command(subcommand)]
         command: ModelsCommand,
     },
+    #[command(about = "Run the analysis again over a recorded trace")]
+    Replay(TraceArgs),
+    #[command(about = "Summarise a recorded trace")]
+    Trace(TraceArgs),
     #[command(about = "Print the version")]
     Version,
 }
@@ -75,6 +79,14 @@ pub struct SnapshotArgs {
         help = "Keep only metrics whose name starts with this prefix"
     )]
     pub prefix: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct TraceArgs {
+    #[arg(value_name = "TRACE", help = "Trace file written by the recorder")]
+    pub trace: PathBuf,
+    #[arg(long, value_enum, default_value_t = Format::Text, help = "Output format")]
+    pub format: Format,
 }
 
 #[derive(Debug, Args)]
@@ -139,6 +151,21 @@ mod tests {
             parse(&["models", "verify"]).command,
             Command::Models { command: ModelsCommand::Verify }
         ));
+    }
+
+    #[test]
+    fn replay_and_trace_take_a_file_and_a_format() {
+        let Command::Replay(args) = parse(&["replay", "trace.jsonl", "--format", "json"]).command
+        else {
+            panic!("not a replay");
+        };
+        assert_eq!(args.trace, PathBuf::from("trace.jsonl"));
+        assert_eq!(args.format, Format::Json);
+        let Command::Trace(args) = parse(&["trace", "trace.jsonl"]).command else {
+            panic!("not a trace");
+        };
+        assert_eq!(args.format, Format::Text);
+        assert!(Cli::try_parse_from(["sysora", "replay"]).is_err());
     }
 
     #[test]

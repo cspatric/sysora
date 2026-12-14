@@ -2,10 +2,10 @@
 
 Collectors read Linux kernel interfaces and turn them into `sysora_telemetry::Sample`s.
 
-They need no root, no network, no external commands and no eBPF: only files under `/proc`, `/sys` and the cgroup v2 tree. Every path goes through `sysora_host::HostPaths`, so the same code observes a bare-metal host, a virtual machine, a container, or a whole Kubernetes node from a `DaemonSet`, and the tests run against fake directory trees.
+They need no root, no network, no external commands and no eBPF: only files under `/proc`, `/sys` and the cgroup v2 tree. The one optional exception is the container name lookup of the `cgroup` collector, which is off by default and reads from a container runtime's Unix socket, see [Container names](#container-names). Every path goes through `sysora_host::HostPaths`, so the same code observes a bare-metal host, a virtual machine, a container, or a whole Kubernetes node from a `DaemonSet`, and the tests run against fake directory trees.
 
 ```rust
-use sysora_collectors::{CollectContext, CollectorKind, CollectorsSettings};
+use sysora_collectors::{CollectorKind, CollectorsSettings};
 use sysora_host::HostPaths;
 use sysora_telemetry::Timestamp;
 
@@ -13,7 +13,7 @@ let mut collectors = CollectorsSettings::default().build();
 assert_eq!(collectors.len(), CollectorKind::ALL.len());
 
 let paths = HostPaths::system();
-let report = collectors.collect(&CollectContext { paths: &paths, at: Timestamp::now() });
+let report = collectors.collect(&paths, Timestamp::now());
 
 assert!(report.samples.iter().all(|sample| sample.value.is_finite()));
 assert_eq!(collectors.status().len(), collectors.len());
@@ -32,22 +32,35 @@ assert_eq!(collectors.status().len(), collectors.len());
 | `filesystem` | mount table and `statvfs` | size, free space, used and inode percentages, read-only state per mount |
 | `disk` | `/proc/diskstats` | throughput, operations, busy time, queue depth and latency per disk |
 | `network` | `/proc/net/dev` | throughput, packets, errors, drops and link state per interface |
-| `tcp` | `/proc/net/snmp` | established connections, retransmits, resets and errors |
+| `tcp` | `/proc/net/snmp`, `/proc/net/netstat` | established connections, retransmits, resets and errors, and the share of data segments that were retransmitted |
 | `limits` | `/proc/sys` | file handle, connection tracking and task table fill levels |
 | `cgroup` | cgroup v2 files | memory working set against its limit, OOM kills, CPU usage and throttling, pids, pressure |
 | `process` | `/proc/self` | the agent's own memory, CPU, open files and threads |
 
 `sysora_collectors::catalog()` lists every metric with its name, unit and kind. Names are dotted lower snake case, the unit follows the suffix (`_bytes`, `_percent`, `_seconds`, `_per_second`), and only counters end in `_total`.
 
-Rates and percentages that need two readings are produced from the second round on. A counter that goes backwards (a reset or a wrap) skips one round instead of producing a negative rate.
+Rates and percentages that need two readings are produced from the second round on. The interval of a rate is measured on a monotonic clock that each collector reads at its own turn, so a wall clock step, forwards or backwards, cannot distort a rate. The wall clock only stamps the samples.
 
-## Failure handling
+A counter that goes backwards (a reset or a wrap) produces no value for that round and is never replaced by a zero. The collector records the interruption, and `CollectionReport::discontinuities` lists it so that the series can start a new segment instead of bridging the gap.
 
-`CollectorSet` runs collectors in order and isolates them: an error or even a panic in one collector never affects the others. After `n` consecutive failures a collector is skipped for `min(2^(n-1), 32)` rounds, then retried, and one success resets the backoff. Each collector reports a health state:
+## Failure handling and capabilities
 
-- `Healthy`: the last round succeeded.
-- `Unavailable`: the source never worked here (no PSI, cgroup v1, no conntrack module). This is normal on some hosts and not an incident.
-- `Degraded`: the source worked before, or failed in an unexpected way.
+`CollectorSet` runs collectors in order and isolates them: an error or even a panic in one collector never affects the others. After `n` consecutive failures a collector is skipped for `min(2^(n-1), 32)` rounds, then retried, and one success resets the backoff.
+
+The set keeps a capability registry that says why a source, or one signal of a source, produces no data:
+
+- `available`: the source works.
+- `degraded`: it works partly, or it worked before and now fails.
+- `unsupported`: this kernel or host does not provide it (no PSI, cgroup v1, a counter the kernel does not print).
+- `denied`: the agent lacks the permission to read it.
+- `disabled`: the configuration turned it off.
+- `stuck`: a read did not finish in time.
+
+Every state carries a reason code and the time since it holds. `CollectorSet::capabilities` exposes the registry, `CollectorSet::status` reports the state of each collector, and `CollectionReport::changes` lists the transitions of a round, so an operator is told once when something changes and not every round.
+
+A collector reports a signal it cannot provide through `CollectContext::notes`, and the set keeps it registered for as long as the collector keeps noting it. Nothing is invented in its place: the sample is absent and the registry says why. A file the kernel refuses is noted as `denied` with its path, where a file that does not exist is not noted at all.
+
+`CollectorHealth` remains as a summary of the capability state: `Healthy` for `available`, `Degraded` for `degraded` and `stuck`, and `Unavailable` for `unsupported`, `denied` and `disabled`.
 
 ## Custom collectors
 
@@ -72,7 +85,7 @@ impl Collector for QueueCollector {
 
 let mut set = CollectorSet::new().with(QueueCollector);
 let paths = HostPaths::system();
-let report = set.collect(&CollectContext { paths: &paths, at: Timestamp::now() });
+let report = set.collect(&paths, Timestamp::now());
 assert_eq!(report.samples.len(), 1);
 ```
 
@@ -86,6 +99,7 @@ mounts_file = "self/mounts"
 include_fstypes = ["ext4", "xfs", "overlay"]
 exclude_mount_prefixes = ["/proc", "/sys", "/dev", "/var/lib/kubelet/pods"]
 max_mounts = 64
+probe_deadline = "1s"
 
 [disk]
 include_partitions = false
@@ -99,13 +113,27 @@ max_interfaces = 32
 
 [cgroup]
 include_self = true
-paths = ["system.slice/docker.service"]
+paths = ["system.slice/docker-*.scope"]
 max_cgroups = 16
+
+[cgroup.names]
+enabled = false
+socket = "/var/run/docker.sock"
+timeout = "500ms"
+retry = "30s"
 ```
 
 Every key is optional and unknown keys are rejected. `enabled` defaults to all collectors.
 
-The `max_*` caps keep the number of series bounded on busy nodes. When a cap is hit the first entries in a stable order are kept and nothing fails.
+The `max_*` caps keep the number of series bounded on busy nodes. When a cap is hit the first entries in a stable order are kept and nothing fails. The filesystem cap counts measured mounts, so mounts that cannot be read do not use its slots, and a cap that leaves mounts unexamined marks the collector degraded. The cgroup cap does the same and names the cgroups it left out, and a configured path that does not exist is reported in the same note.
+
+## Container names
+
+A path in `paths` may contain `*`, which matches any run of characters inside one path component, so `system.slice/docker-*.scope` follows the containers that exist. It is expanded against the live tree on every round, matches directories only, sorts the matches by name and scans at most 4096 entries per directory. A pattern that matches nothing is not an error.
+
+With `enabled = true` in `[cgroup.names]`, the collector sends one `GET /containers/json` request to the runtime's Unix socket and adds `container=<name>` to every series of a scope whose last path component is a container identifier: 64 lowercase hexadecimal digits, with an optional `docker-` or `libpod-` prefix and an optional `.scope` suffix. The `cgroup` label stays the path and the identity of the scope, so a series changes identity once, when its name first appears.
+
+It is off by default, because access to the Docker socket is equivalent to root on the host. The lookup runs on a short-lived thread, and a round waits at most `timeout` for it. Names are cached, a container without one is looked up again at most once per `retry`, and a name is accepted only if it matches `[A-Za-z0-9][A-Za-z0-9_.-]{0,127}`. A failure leaves the series unnamed and marks the collector degraded with `not_present`, `permission_denied`, `deadline_exceeded` or `malformed`. It never stops the collector. It was run against Docker only, and Podman's compatible API is **Verify**.
 
 ## Containers and Kubernetes
 
@@ -116,10 +144,16 @@ Run the agent with `hostPID: true` and `hostNetwork: true` so `/proc` and `/proc
 mounts_file = "1/mounts"
 ```
 
-Mount points are resolved below the host root, so the filesystem collector measures the node's disks and not the container's overlay. A private cgroup namespace makes the `self` cgroup the root of the container's own tree.
+Mount points are resolved below the host root, so the filesystem collector measures the node's disks and not the container's overlay. A private cgroup namespace makes the `self` cgroup the root of the container's own tree. When the agent reads the host's cgroup tree instead, `/proc/self/cgroup` can report the root cgroup, which the kernel marks by the absence of `cgroup.events`. That scope is labelled `root` and covers the whole host, and it is never presented as the agent's own.
 
 ## Limits
 
 - Only cgroup v2 is supported. On a cgroup v1 host the `cgroup` collector reports itself `Unavailable`.
-- `statvfs` on a hung network filesystem blocks until the kernel gives up. Remove `nfs`, `nfs4` and `cifs` from `include_fstypes` when their servers are unreliable.
+- Container names need a Docker or Podman compatible socket. CRI runtimes such as containerd and CRI-O are not supported, and their scopes keep the cgroup path as their only label.
+- At most one name lookup thread exists. A connection that cannot even be opened can keep it blocked until the kernel returns, and every round reports that as `deadline_exceeded`.
+- `statvfs` on a hung network filesystem blocks until the kernel gives up, so each mount is probed on its own thread under `probe_deadline`. A mount that misses the deadline is reported as stuck and keeps one blocked thread until the kernel returns the call; at most one thread per mount can be blocked.
+- Each file is read up to 8 MiB. A larger file marks the collector degraded with the reason `limited`.
+- A value that cannot be a measurement is rejected or omitted, and is never clamped: a load average that is not finite or is negative, a pressure average outside 0 to 100, and a `statvfs` count with its top bit set.
+- The four time columns of `/proc/diskstats` are 32 bit in the kernel's output. A wrap is bridged by a modular difference only when the earlier value was in the upper half of the range and the new one in the lower half. Any other decrease, and any decrease of an operation or sector count, is a counter reset.
+- In a container, load, task counts, `vmstat`, PSI and `meminfo` describe the host unless the runtime virtualizes them.
 - Disk, network and mount names are taken as the kernel reports them, so their label values are only as stable as the kernel's naming.

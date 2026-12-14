@@ -33,6 +33,16 @@ pub enum IncidentChange {
     Resolved,
 }
 
+impl IncidentChange {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Opened => "opened",
+            Self::Updated => "updated",
+            Self::Resolved => "resolved",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Member {
     pub finding: String,
@@ -241,6 +251,13 @@ mod tests {
 
     fn at(seconds: u64) -> Timestamp {
         Timestamp::from_unix_millis(seconds * 1_000)
+    }
+
+    #[test]
+    fn changes_are_named_as_they_are_serialized() {
+        for change in [IncidentChange::Opened, IncidentChange::Updated, IncidentChange::Resolved] {
+            assert_eq!(serde_json::to_string(&change).unwrap(), format!("\"{}\"", change.as_str()));
+        }
     }
 
     fn finding(

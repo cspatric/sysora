@@ -8,11 +8,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `pressure.some_stall_percent` and `pressure.full_stall_percent`, the share of each interval in which tasks were stalled, computed from the cumulative `total` of the pressure files. The default `cpu.pressure` rule reads it instead of the kernel's ten second average, which the first measurement showed to be slow to rise (`sysora-collectors`, `sysora-observers`).
+- npm packaging in `packages/npm`: the `sysora` launcher, one package with the static binary per platform, a build script that stages them from the release tarballs after checking checksum and ELF header, a publish script that publishes them in order and waits for the registry, tests that run in CI, and an `npm` job in the release workflow that publishes with provenance after an approval. Nothing is published.
 - Measurement types for samples: timestamps, metrics with a kind and a unit, labels, series keys and samples (`sysora-telemetry`).
 - A bounded in-memory series store with ring buffers, a series limit, eviction of series that stopped reporting, and windows with mean, standard deviation, median, MAD, minimum, maximum and a least-squares trend (`sysora-event-engine`).
 - `HostPaths`, which lets the agent read `/proc`, `/sys` and a root directory from other locations, so a container can observe its node through host mounts (`sysora-host`).
 - Offline detection of the cloud provider, the orchestrator, the container runtime and virtualization, from DMI files, `/proc`, cgroup text and environment variables, with no call to a metadata service (`sysora-cloud`).
-- Thirteen collectors over procfs, sysfs and cgroup v2, producing 80 metrics, with failure isolation and backoff per collector (`sysora-collectors`).
+- Thirteen collectors over procfs, sysfs and cgroup v2, producing 82 metrics, with failure isolation and backoff per collector (`sysora-collectors`).
 - Model packs: a `manifest.toml` of schema 1 with `safetensors` weights for multilayer perceptrons, SHA-256 verification before any weight is read, a memory budget, pure Rust inference, and a reason for every rejected model (`sysora-models`). No trained model exists.
 - The `Observer` trait and the `Pipeline`, which runs observers in a fixed order and isolates panics, disabling an observer after three in a row (`sysora-observers`).
 - Threshold, forecast, anomaly and shift detectors, with hysteresis counted in rounds, and 47 default rules.
@@ -29,5 +31,44 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `sysora-ml`, Python tooling that builds and verifies model packs, with a contract test against the Rust loader (`ml/`).
 - A `Makefile` with targets for build, test, lint, docs, cargo-deny, the container image and a footprint measurement, which `scripts/footprint.sh` runs against a release binary.
 - Documentation: references for configuration and the command line, guides for deployment and observers, a metric catalog, [ADRs 0007 to 0009](docs/adr/README.md), `SECURITY.md` and development notes in `CONTRIBUTING.md`.
+- A capability registry with six states and reason codes, for each collector and each signal, reported in the collection report, the status file and `sysora status`. A collector left out of the configuration is declared disabled ([ADR 0011](docs/adr/0011-explicit-data-quality-and-capability-registry.md)).
+- Series states and observed windows that say ready, insufficient or unavailable, and an interruption of a series on a counter reset or a clock step.
+- Evaluation outcomes per observer, evaluated, insufficient and unavailable, in the status file, and a freshness bound on `Update`.
+- A schema version, a boot identifier and a sequence number in every record.
+- A damaged-file robustness test for the collectors, with seeded mutations.
+- A nightly workflow, daily and on demand, that runs the damaged-file robustness test in release mode with 150,000 seeds. It is random mutation testing and not coverage-guided fuzzing, and it has not run yet.
+- `scripts/cross-check.sh`, also `make cross-check`, which compares the metrics of a host with `free`, `df`, `vmstat`, `iostat`, `ss` and `/proc`.
+- `scripts/lab-campaign.sh`, which runs `scripts/lab-run.sh` for a whole campaign: by default five runs of each of the two faults and three fault-free runs, in a fixed order and one directory per run. It refuses an output directory that is not empty, runs the remaining runs when one fails and exits with 1 at the end if any did.
+- A recorder that writes the samples and series interruptions of every round to a trace, off by default, and the `sysora replay` and `sysora trace` commands that run the analysis again over one. A replay reproduces the records of the recorded run, byte for byte ([recording and replay](docs/recording.md), [ADR 0016](docs/adr/0016-traces-as-the-input-of-the-analysis.md)).
+- `Agent::replay`, `AgentBuilder::replaying` and `sysora_agent::replay`, for feeding recorded rounds through an agent without reading the host.
+
+- `sysora-ml evaluate` scores the alerts of a detector against a fault timeline, with recall, precision, false alarms per day and detection delay, bootstrap intervals from five runs and the reason when a value is unavailable. It includes the robust z-score baseline B1, a reader for traces and alerts, and a golden trace that pins the format for both languages.
+- Wildcards in `collectors.cgroup.paths`. A `*` inside a path component matches any run of characters within it, and the pattern is expanded against the live cgroup tree on every round, so `system.slice/docker-*.scope` follows the containers that exist and survives a container being recreated (`sysora-collectors`).
+- Container names, off by default. `[collectors.cgroup.names]` makes the cgroup collector ask the Docker Engine API, over a Unix socket, for the list of containers and add a `container` label to the series of each container scope. The lookup is bounded by a timeout, the names are cached, a container without one is looked up again at most once per interval, and a failure leaves the series unnamed and degrades the source. It was verified against Docker only, and access to the Docker socket is equivalent to root on the host.
+
+### Changed
+
+- Rates use a monotonic interval and not the wall clock.
+- The detectors and the model observer hold an episode when a series is stale or has too little history since its last interruption, and no longer treat that as a quiet round that clears a finding.
+- `Record` variants carry a `header` field, `TickReport` a `discontinuities` count, `ObserverStats` three outcome counters and `Update` a `max_age`. Status files written by earlier versions still load.
+- `net.tcp_retransmit_percent` is measured against first-time data segments and only above 100 segments per interval.
+- Mounts are probed on separate threads under a deadline, and the mount cap counts measured mounts.
+- A round is split into collection and analysis, and `StatusReport` gained an optional `recorder` entry.
+- Changes of the state of a single signal are logged at debug, because one denied mount used to produce a warning for each of its signals. The change of the collector that owns them is still logged at its level.
+- A configured cgroup path that does not exist, or is not a directory, marks the cgroup source degraded with `not_present`, and cgroups left out by `max_cgroups` are reported with `limited`. Both used to disappear silently. The findings of a round form one note that names at most three paths and counts the rest.
+- `CgroupCollector` no longer implements `Clone`, because it owns the state of the name lookup, and `serde_json` is a dependency of `sysora-collectors` and not only a development dependency.
+
+### Fixed
+
+- `pressure.full_*{resource="cpu"}` is no longer emitted at the system level, where the kernel documents it as undefined.
+- The `cgroup="self"` series no longer describe the whole host when the agent reads the root cgroup.
+- A counter reset or a clock step no longer discards the readings of other series, and a wrap of the disk time columns no longer drops the device for a round.
+- An idle or iowait column that goes backwards no longer drops a CPU round.
+- `agent.cpu_percent` and `agent.open_files` no longer carry a wrong value when the tick rate is missing or the directory handle is counted.
+- A cgroup working set that cannot be computed is omitted and not shown as `memory.current`. An unlimited file table has no fill level. A kernel without `MemAvailable` still reports total and swap.
+- A load average that is not finite or is negative is a parse error and no longer an infinite sample.
+- Files larger than 8 MiB are refused.
+- A file that gates one series and that the kernel refuses is reported as a `denied` signal with its path, and no longer treated as a missing file. In the cgroup collector a refused file degrades the source with the `permission denied` reason and the scope keeps its other readings.
+- `sysora doctor` printed an empty detail for a collector that a note had degraded. It now prints the reason, as `sysora status` does.
 
 [Unreleased]: https://github.com/cspatric/sysora/commits/main

@@ -8,9 +8,9 @@ use sysora_cloud::Environment;
 use sysora_collectors::{CollectorHealth, CollectorStatus};
 use sysora_event_engine::SeriesStore;
 use sysora_observers::{Incident, ObserverStats};
-use sysora_telemetry::Timestamp;
+use sysora_telemetry::{CapabilityReport, CapabilityState, Reason, Timestamp};
 
-use crate::{ModelsStatus, SinkStatus, StatusError, TickReport};
+use crate::{ModelsStatus, RecorderStatus, SinkStatus, StatusError, TickReport};
 
 const STALE_AFTER_INTERVALS: u32 = 3;
 
@@ -36,6 +36,10 @@ impl From<CollectorHealth> for CollectorState {
 pub struct CollectorReport {
     pub name: String,
     pub state: CollectorState,
+    #[serde(default)]
+    pub capability: Option<CapabilityState>,
+    #[serde(default)]
+    pub reason: Option<Reason>,
     pub runs: u64,
     pub failures: u64,
     pub consecutive_failures: u32,
@@ -49,6 +53,8 @@ impl From<&CollectorStatus> for CollectorReport {
         Self {
             name: status.name.to_owned(),
             state: status.health.into(),
+            capability: Some(status.capability),
+            reason: status.reason.clone(),
             runs: status.runs,
             failures: status.failures,
             consecutive_failures: status.consecutive_failures,
@@ -105,9 +111,13 @@ pub struct StatusReport {
     pub environment: Environment,
     pub last_tick: Option<TickReport>,
     pub collectors: Vec<CollectorReport>,
+    #[serde(default)]
+    pub capabilities: Vec<CapabilityReport>,
     pub observers: Vec<ObserverStats>,
     pub models: ModelsStatus,
     pub sinks: Vec<SinkStatus>,
+    #[serde(default)]
+    pub recorder: Option<RecorderStatus>,
     pub store: StoreReport,
     pub incidents: Vec<Incident>,
 }
@@ -176,7 +186,8 @@ mod tests {
 
     use sysora_cloud::Environment;
     use sysora_models::LoadSummary;
-    use sysora_telemetry::Timestamp;
+    use sysora_observers::ObserverStats;
+    use sysora_telemetry::{CapabilityState, Timestamp};
 
     use super::{CollectorReport, CollectorState, Liveness, StatusFile, StatusReport, StoreReport};
     use crate::{ModelsStatus, SinkStatus, StatusError, TickReport};
@@ -196,6 +207,7 @@ mod tests {
                 findings: 1,
                 incident_events: 1,
                 collector_errors: 0,
+                discontinuities: 0,
                 observer_faults: 0,
                 sink_errors: 0,
                 duration: Duration::from_millis(12),
@@ -203,6 +215,8 @@ mod tests {
             collectors: vec![CollectorReport {
                 name: "memory".to_owned(),
                 state: CollectorState::Healthy,
+                capability: Some(CapabilityState::Available),
+                reason: None,
                 runs: 4,
                 failures: 0,
                 consecutive_failures: 0,
@@ -210,9 +224,11 @@ mod tests {
                 last_duration: Duration::from_micros(300),
                 last_samples: 6,
             }],
+            capabilities: Vec::new(),
             observers: Vec::new(),
             models: ModelsStatus::Loaded(LoadSummary::default()),
             sinks: vec![SinkStatus { name: "stdout".to_owned(), failing: false }],
+            recorder: None,
             store: StoreReport { series: 80, ..StoreReport::default() },
             incidents: Vec::new(),
         }
@@ -220,6 +236,46 @@ mod tests {
 
     fn now(seconds: u64) -> Timestamp {
         Timestamp::from_unix_millis(seconds * 1_000)
+    }
+
+    #[test]
+    fn a_status_file_from_an_earlier_version_still_loads() {
+        let mut current = report(true, 40);
+        current.observers.push(ObserverStats {
+            name: "threshold".to_owned(),
+            runs: 4,
+            findings: 0,
+            faults: 0,
+            evaluated: 3,
+            insufficient: 1,
+            unavailable: 0,
+            last_duration_micros: 9,
+            disabled: false,
+            last_fault: None,
+        });
+        let mut value = serde_json::to_value(&current).unwrap();
+        let object = |value: &mut serde_json::Value| value.as_object_mut().unwrap().clone();
+        let mut root = object(&mut value);
+        root.remove("capabilities");
+        let mut collectors = root["collectors"].clone();
+        for key in ["capability", "reason"] {
+            collectors[0].as_object_mut().unwrap().remove(key);
+        }
+        root.insert("collectors".to_owned(), collectors);
+        let mut tick = root["last_tick"].clone();
+        tick.as_object_mut().unwrap().remove("discontinuities");
+        root.insert("last_tick".to_owned(), tick);
+        let mut observers = root["observers"].clone();
+        for key in ["evaluated", "insufficient", "unavailable"] {
+            observers[0].as_object_mut().unwrap().remove(key);
+        }
+        root.insert("observers".to_owned(), observers);
+        let parsed: StatusReport = serde_json::from_value(serde_json::Value::Object(root)).unwrap();
+        assert_eq!(parsed.capabilities, []);
+        assert_eq!(parsed.collectors[0].capability, None);
+        assert_eq!(parsed.collectors[0].reason, None);
+        assert_eq!(parsed.last_tick.map(|tick| tick.discontinuities), Some(0));
+        assert_eq!(parsed.observers[0].evaluated, 0);
     }
 
     #[test]

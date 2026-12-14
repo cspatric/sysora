@@ -1,8 +1,8 @@
 use std::fmt;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Unit {
     Bytes,
@@ -57,6 +57,7 @@ mod tests {
         ] {
             let serialized = serde_json::to_string(&unit).unwrap();
             assert_eq!(serialized, format!("\"{unit}\""));
+            assert_eq!(serde_json::from_str::<Unit>(&serialized).unwrap(), unit);
         }
     }
 }

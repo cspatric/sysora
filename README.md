@@ -133,7 +133,7 @@ sysora stop
 | `sysora-cli` | [crates/cli](crates/cli/README.md) | The `sysora` binary |
 | `sysora-ml` | [ml](ml/README.md) | Python tooling that builds and verifies model packs. It has no training code yet |
 
-`deploy/` holds the systemd unit, the example configurations and the Kubernetes manifests.
+`deploy/` holds the systemd unit, the example configurations and the Kubernetes manifests. `packages/npm/` holds the npm launcher and the scripts that stage and publish the npm packages ([packages/npm](packages/npm/README.md)).
 
 ## Documentation
 
@@ -146,6 +146,8 @@ sysora stop
 | [docs/models.md](docs/models.md) | Micro-agents, model tiers, the 100 MB host budget, training and publication |
 | [docs/third-party-models.md](docs/third-party-models.md) | License review of candidate third-party models, pinned revisions and usage patterns |
 | [docs/configuration.md](docs/configuration.md) | Every key of `sysora.toml`, the default rules and custom rules |
+| [docs/recording.md](docs/recording.md) | The recorder, the trace format and `sysora replay` |
+| [docs/evaluation.md](docs/evaluation.md) | Scoring a detector on a recorded run, with the baseline B1 |
 | [docs/cli.md](docs/cli.md) | The `sysora` commands, their output and exit codes |
 | [docs/deployment.md](docs/deployment.md) | systemd, Docker and Kubernetes, probes, sizing and host-mount trade-offs |
 | [docs/security.md](docs/security.md) | Autonomy levels, remediation safety, threat model and privacy |

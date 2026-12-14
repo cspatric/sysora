@@ -28,6 +28,8 @@ define_metrics! {
     PRESSURE_FULL_AVG10 = gauge("pressure.full_avg10", Percent);
     PRESSURE_FULL_AVG60 = gauge("pressure.full_avg60", Percent);
     PRESSURE_FULL_AVG300 = gauge("pressure.full_avg300", Percent);
+    PRESSURE_SOME_STALL_PERCENT = gauge("pressure.some_stall_percent", Percent);
+    PRESSURE_FULL_STALL_PERCENT = gauge("pressure.full_stall_percent", Percent);
 
     LOAD_1M = gauge("load.1m", Count);
     LOAD_5M = gauge("load.5m", Count);

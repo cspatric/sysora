@@ -52,6 +52,12 @@ impl FakeHost {
     }
 }
 
+pub fn net_dev(rx_bytes: u64, tx_bytes: u64) -> String {
+    format!(
+        "Inter-|   Receive |  Transmit\n face |bytes packets errs drop fifo frame compressed multicast|bytes packets errs drop fifo colls carrier compressed\n  eth0: {rx_bytes} 10 0 0 0 0 0 0 {tx_bytes} 10 0 0 0 0 0 0\n"
+    )
+}
+
 pub fn at(round: u64) -> Timestamp {
     Timestamp::from_unix_millis(1_700_000_000_000 + round * 10_000)
 }

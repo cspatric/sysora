@@ -2,7 +2,7 @@
 
 > Proposal. Nothing here is published. Package names are unverified and may change.
 >
-> Status. The repository can build a static binary and a container image, and it has a systemd unit and Kubernetes manifests. [What exists today](#what-exists-today) separates those from the npm package, signing, model weights and the Hub, which are Conceptual.
+> Status. The repository can build a static binary and a container image, and it has a systemd unit and Kubernetes manifests. [What exists today](#what-exists-today) separates those from the npm packages, which are built and tested but not published, and from signing, model weights and the Hub, which are Conceptual.
 
 ## Ecosystem
 
@@ -14,7 +14,7 @@ Sysora Core (daemon), Nano (micro-agents), Predictor, Reasoner/Cortex, Verifier,
 |---|---|---|
 | GitHub | Source code and releases, in one monorepo ([ADR 0005](adr/0005-single-monorepo-under-apache-2-0.md)) | The source is published. The release workflow exists and has not run, so there are no releases. |
 | crates.io | Rust crates | Conceptual. The workspace sets `publish = false`. |
-| npm | CLI and SDK, plus per-platform binaries | Conceptual |
+| npm | The `sysora` launcher and one package with the binary per platform. The SDK is Conceptual. | Built and tested from the release artifacts in [`packages/npm`](../packages/npm/README.md). Nothing is published, and the first publication is manual, see [Publishing to npm](#publishing-to-npm). |
 | Hugging Face | Model weights, adapters and datasets | Conceptual. No weights exist. |
 | Docker Hub / other registry | Hub and Lab images | Conceptual. The agent image is built for `ghcr.io/cspatric/sysora`, see below. |
 | Project site | Documentation, installation, architecture, model cards, benchmarks, security guides | Conceptual. The documentation is in `docs/`. |
@@ -28,7 +28,7 @@ Sysora Core (daemon), Nano (micro-agents), Predictor, Reasoner/Cortex, Verifier,
 | systemd unit | `deploy/systemd/sysora.service`, in the tarball. |
 | Kubernetes DaemonSet | `deploy/kubernetes/`, in the repository only. |
 | Example configurations | `deploy/config/sysora.toml` and `deploy/kubernetes/sysora.toml`. |
-| npm package and JS wrapper | Conceptual |
+| npm packages `sysora`, `@sysora/cli-linux-x64` and `@sysora/cli-linux-arm64` | `packages/npm` holds the launcher, the script that stages the packages from the release tarballs, the script that publishes them and their tests, which run in CI. The `npm` job of the release workflow publishes after an approval, once the repository variable `NPM_PUBLISH` is `true`. Nothing is published. |
 | Signed releases and signed artifacts | Conceptual. The release workflow publishes SHA-256 files and signs nothing, so a checksum detects a damaged download and not a tampered one. |
 | Model weights, `sysora models pull` | Conceptual |
 | Hub and Lab images | Conceptual |
@@ -145,11 +145,55 @@ The agent keys are in [Configuration](configuration.md#models). The earlier sket
 
 ## Binaries and npm
 
-- Linux **x86_64** first; **ARM64** later. The release workflow already builds both as static musl binaries, but it has not run.
-- Delivered as optional per-platform packages or signed artifacts. Conceptual: the workflow publishes unsigned tarballs with SHA-256 files.
-- The npm `bin` entry points to a minimal JS wrapper that forwards arguments with `spawn` **without a shell** (or an equivalent distribution). Conceptual.
-- Before publishing: test `npm pack`, a clean install, and `npm publish --access public`. Prefer CI with OIDC / trusted publishing when configured. Conceptual.
-- The npm package name is **unverified**; a scoped name is the fallback.
+- Linux **x86_64** and **ARM64**. The release workflow builds both as static musl binaries, but it has not run.
+- The npm packages are `sysora`, a Node launcher, and one package with the binary for each platform, `@sysora/cli-linux-x64` and `@sysora/cli-linux-arm64`. The launcher lists the platform packages as optional dependencies pinned to its own version, so npm installs only the one that matches the host. The launcher forwards its arguments to the binary **without a shell**, forwards SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGUSR1, SIGUSR2 and SIGALRM, and exits with the status of the binary ([`packages/npm`](../packages/npm/README.md)). It is meant for interactive use and CI. A service runs the native binary, because the launcher stays resident (about 44 MiB) and Node does not start under the `MemoryDenyWriteExecute=yes` of the hardened unit.
+- No package runs an install script or downloads anything. Installing with `--omit=optional` leaves no binary, and the launcher says so. On another operating system npm refuses the install with `EBADPLATFORM`, because the launcher package is limited to `linux`.
+- `packages/npm/scripts/build.js` stages the packages from the release tarballs. It refuses a checksum mismatch, a missing artifact and a binary that is not a 64-bit ELF executable for the platform or that asks for a program interpreter, and it records the SHA-256 of each binary in the manifest. `packages/npm/scripts/publish.js` first checks that the staged packages are the ones in the manifest, with the digests that the build recorded, and then publishes the platform packages first, waits until the registry serves each one, and skips what is already published. A version with a hyphen is published under the dist-tag `next`.
+- Conceptual: the SDK package, packages with model weights, and signing beyond the provenance statement that npm generates for a publication made by CI. The workflow publishes unsigned tarballs with SHA-256 files.
+- The names `sysora`, `@sysora/cli-linux-x64` and `@sysora/cli-linux-arm64` returned 404 from the registry on 2026-12-14. A 404 does not show that nobody owns the `@sysora` scope ([naming](naming.md)).
+
+## Publishing to npm
+
+Nothing is published. The steps below follow npm's documentation as read on 2026-12-14. npm changed its rules for tokens, two-factor authentication and staged publishing several times in 2025 and 2026, so compare each screen with the current documentation. Verify every step that mentions an npm setting.
+
+**Once, by the maintainer**
+
+1. An npm account with a verified e-mail and two-factor authentication. npm asks for a security key or a passkey. Keep the default mode, which also asks for the second factor when publishing, and keep the recovery codes offline, because signing in with one puts a hold on publishing.
+2. An npm organization named `sysora`. It owns the `@sysora/` scope and is free for public packages.
+3. The trademark search that [naming](naming.md#trademarks) recommends before the first release.
+4. Node 24 on the machine that publishes by hand. Its npm is version 11.15 or newer, which is what `npm trust` and the sign-in flow need. Node 22 ships an older npm.
+
+**The first version is published by hand.** npm configures a trusted publisher only for a package that already exists, so the three packages get their first version from the maintainer's terminal, with the second factor. The input is the release tarballs, so the binaries are the ones that CI built and checksummed.
+
+1. Set `version` in the `[workspace.package]` table of `Cargo.toml` and run `cargo update --workspace`, so that `Cargo.lock` follows. The release workflow refuses a tag that differs from the version and builds with `--locked`. Merge to `main` with CI green and push the tag `v<version>`. The `npm` job is skipped while the repository variable `NPM_PUBLISH` is not `true`.
+2. Download the two tarballs and their `.sha256` files from the GitHub release into an empty directory.
+3. Stage the packages:
+
+   ```bash
+   node packages/npm/scripts/build.js --version <version> --artifacts <downloads> --out <staged>
+   ```
+
+4. Sign in with `npm login` and publish. Provenance exists only for publications made by GitHub Actions, so this first version has none:
+
+   ```bash
+   node packages/npm/scripts/publish.js --manifest <staged>/npm-manifest.json --no-provenance
+   ```
+
+5. Check the result: `npm view sysora@<version>`, install it in an empty directory, and run `sysora version` and `sysora doctor`.
+
+**Then CI publishes the later versions**
+
+1. On npmjs.com, add a trusted publisher in the settings of each of the three packages: GitHub Actions, owner `cspatric`, repository `sysora`, workflow file `release.yml`, environment `npm`. Allow publishing if npm offers a choice between publishing and staging. The workflow file name is case-sensitive, and npm expires a configuration that was never used.
+2. In the repository settings, create the environment `npm`, require the maintainer as a reviewer, limit it to the tags `v*`, and set the repository variable `NPM_PUBLISH` to `true`. Do not store an npm token as a secret.
+3. For each later version, bump, merge and tag. After the release job, the `npm` job waits for the approval of the environment, stages the packages from the release artifacts and publishes them with provenance.
+4. After the first publication made by CI, set each package to require two-factor authentication and disallow tokens. Trusted publishing keeps working.
+
+**Limits**
+
+- `publish.js` passes `--tag` on every publication, as npm 11 requires for a prerelease. The registry may still point `latest` at the first version of a new package, so ask for `sysora@next` while the versions are prereleases.
+- npm scans a new package before it serves it, which can take minutes. `publish.js` waits for each package before it publishes the next, so the launcher never goes live ahead of its binaries. The wait is 900 seconds per package unless `--wait` says otherwise, so that three packages fit in the 60 minute limit of the job. A package that is still not served after that stops the release, and running the job again skips what is already published.
+- A published version number is never reused. A version can be unpublished within 72 hours if nothing depends on it, and only deprecated after that.
+- If a job fails after it published some packages, run it again: what is already on the registry is skipped.
 
 ## Installation safety
 

@@ -1,10 +1,10 @@
 use std::path::Path;
 
-use sysora_telemetry::{Sample, count_as_f64};
+use sysora_telemetry::{Labels, Sample, count_as_f64};
 
 use crate::buffer::SampleBuffer;
 use crate::metric::{LOAD_1M, LOAD_5M, LOAD_15M, LOAD_PER_CORE_1M};
-use crate::parse::{parse_number, read_optional, read_text};
+use crate::parse::{parse_finite, read_noted, read_text};
 use crate::{CollectContext, CollectError, Collector};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -20,7 +20,11 @@ pub(crate) fn parse_loadavg(path: &Path, text: &str) -> Result<LoadAverages, Col
     let mut average = |name: &str| -> Result<f64, CollectError> {
         let token =
             fields.next().ok_or_else(|| CollectError::parse(path, format!("{name} is missing")))?;
-        parse_number(path, name, token)
+        let value = parse_finite(path, name, token)?;
+        if value < 0.0 {
+            return Err(CollectError::parse(path, format!("{name} is negative: {token:?}")));
+        }
+        Ok(value)
     };
     let one = average("the 1 minute average")?;
     let five = average("the 5 minute average")?;
@@ -71,7 +75,8 @@ impl Collector for LoadCollector {
         buffer.gauge(&LOAD_5M, load.five);
         buffer.gauge(&LOAD_15M, load.fifteen);
         let online = context.paths.sys_path("devices/system/cpu/online");
-        let cores = read_optional(&online)?.and_then(|list| count_cpus(&list));
+        let cores = read_noted(context, &online, &LOAD_PER_CORE_1M, &Labels::new())?
+            .and_then(|list| count_cpus(&list));
         if let Some(cores) = cores {
             buffer.gauge(&LOAD_PER_CORE_1M, load.one / count_as_f64(cores));
         }
@@ -85,9 +90,16 @@ mod tests {
 
     use super::{LoadCollector, count_cpus, parse_loadavg};
     use crate::Collector;
-    use crate::testing::{FakeHost, assert_close, has, value};
+    use crate::testing::{FakeHost, assert_close, has, signals, value};
 
     const LOADAVG: &str = "2.00 1.50 1.00 3/467 12345\n";
+
+    #[test]
+    fn averages_that_are_not_finite_or_are_negative_are_rejected() {
+        for text in ["inf 1.00 1.00 1/1 1\n", "1.00 NaN 1.00 1/1 1\n", "1.00 1.00 -0.5 1/1 1\n"] {
+            assert!(parse_loadavg(Path::new("/proc/loadavg"), text).is_err(), "{text}");
+        }
+    }
 
     #[test]
     fn parses_the_averages_and_the_task_count() {
@@ -140,6 +152,23 @@ mod tests {
         let samples = LoadCollector::new().collect(&host.context(0)).unwrap();
         assert!(!has(&samples, "load.per_core_1m"));
         assert_eq!(samples.len(), 3);
+    }
+
+    #[test]
+    fn a_denied_cpu_list_is_reported_and_the_averages_survive() {
+        let host = FakeHost::new();
+        host.proc("loadavg", LOADAVG).sys("devices/system/cpu/online", "0-3\n");
+        if !host.deny_sys("devices/system/cpu/online") {
+            return;
+        }
+        let context = host.context(0);
+        let samples = LoadCollector::new().collect(&context).unwrap();
+        assert!(!has(&samples, "load.per_core_1m"));
+        assert_eq!(samples.len(), 3);
+        assert_eq!(
+            signals(&context),
+            [("load.per_core_1m".to_owned(), sysora_telemetry::CapabilityState::Denied)]
+        );
     }
 
     #[test]

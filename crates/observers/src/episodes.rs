@@ -112,6 +112,12 @@ impl Episodes {
         }
     }
 
+    pub fn hold(&mut self, key: &SeriesKey) {
+        if let Some(entry) = self.entries.get_mut(key) {
+            entry.touched = self.round;
+        }
+    }
+
     pub fn finish_round(&mut self) -> Vec<Vanished> {
         let round = self.round;
         let mut vanished = Vec::new();
@@ -244,6 +250,46 @@ mod tests {
         episodes.begin_round();
         assert_eq!(episodes.finish_round(), Vec::new());
         assert_eq!(episodes.active(), 0);
+    }
+
+    #[test]
+    fn a_held_episode_stays_open_and_is_never_reported_as_vanished() {
+        let mut episodes = Episodes::new(Hysteresis::new(1, 2));
+        let series = key("a");
+        step(&mut episodes, &series, Some(Severity::Critical));
+        for _ in 0..6 {
+            episodes.begin_round();
+            episodes.hold(&series);
+            assert_eq!(episodes.finish_round(), Vec::new());
+        }
+        assert_eq!(episodes.active(), 1);
+        assert_eq!(step(&mut episodes, &series, None), None);
+        assert_eq!(step(&mut episodes, &series, None), Some((Phase::Cleared, Severity::Critical)));
+    }
+
+    #[test]
+    fn a_held_round_neither_advances_nor_resets_the_raise_streak() {
+        let mut episodes = Episodes::new(Hysteresis::new(2, 2));
+        let series = key("a");
+        step(&mut episodes, &series, Some(Severity::Warning));
+        episodes.begin_round();
+        episodes.hold(&series);
+        episodes.finish_round();
+        assert_eq!(
+            step(&mut episodes, &series, Some(Severity::Warning)),
+            Some((Phase::Raised, Severity::Warning))
+        );
+    }
+
+    #[test]
+    fn holding_an_unknown_series_creates_nothing() {
+        let mut episodes = Episodes::new(Hysteresis::new(1, 1));
+        episodes.begin_round();
+        episodes.hold(&key("never-seen"));
+        episodes.finish_round();
+        assert_eq!(episodes.active(), 0);
+        episodes.begin_round();
+        assert_eq!(episodes.finish_round(), Vec::new());
     }
 
     #[test]

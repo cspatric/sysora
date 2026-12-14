@@ -30,10 +30,39 @@ All documentation, commit messages and issues are written in **English**. The co
 | `make deny` | `cargo deny check`: licenses, advisories, bans and sources |
 | `make run`, `make snapshot` | `sysora run` and `sysora snapshot` through cargo |
 | `make footprint` | Builds the release binary and measures its CPU and memory with `scripts/footprint.sh`, see [Observability](docs/observability.md#first-measurement) |
+| `make cross-check` | Builds the release binary and compares its metrics with `free`, `df`, `vmstat`, `iostat`, `ss` and `/proc` on this host with `scripts/cross-check.sh`, see [Observability](docs/observability.md#cross-checking-the-values) |
 | `make docker` | Builds the container image as `ghcr.io/cspatric/sysora:dev` |
 | `make clean` | `cargo clean` |
 
-Run `make lint` and `make test` before you open a pull request. CI runs the same checks, plus `make doc`, `make deny`, the minimum Rust version and the Python checks of `ml/`, in `.github/workflows/ci.yml`.
+Run `make lint` and `make test` before you open a pull request. CI runs the same checks, plus `make doc`, `make deny`, the minimum Rust version and the Python checks of `ml/`, in `.github/workflows/ci.yml`. A second workflow, `.github/workflows/nightly.yml`, runs the [robustness test](#the-robustness-test) with many more seeds every day.
+
+### The robustness test
+
+`crates/collectors/tests/robustness.rs` damages the files that the collectors read and checks that nothing breaks. For each seed it writes a fake host into a temporary directory and runs the collectors for three rounds. Before each round it applies one to six mutations to files chosen at random: it cuts a file short, overwrites up to eight bytes, replaces a word with a hostile value such as `NaN`, `-1` or `18446744073709551616`, repeats or drops a line, empties the file, or appends up to 63 random bytes. The test fails when a collector panics, and when a sample is not finite, is negative, is a percentage above 100, or does not carry the time of its round. The percentages of the `kernel.`, `cgroup.` and `agent.` metrics may go above 100 and are exempt. A second test in the file replaces every file of the fake host with random bytes, once.
+
+This is random mutation testing of the parsers. It is not coverage-guided fuzzing: a seeded generator picks the damage, nothing measures which code the damage reaches, no corpus is kept, and only the files of that fake host are mutated. The coverage-guided fuzz targets for the parsers are still open. The [roadmap](docs/roadmap.md#m0-honest-data-and-a-versioned-record) lists the nightly hour of coverage-guided fuzzing as not done, and the [gap analysis](docs/gap-analysis.md#testing-and-evaluation) lists the gap as TE-1. This test stands in for them until they exist, and the nightly run does not replace them.
+
+`make test` runs the test with 400 seeds. `SYSORA_ROBUSTNESS_SEEDS` sets the number. A value that is not an unsigned integer is ignored, and the test then uses 400 without saying so.
+
+### The nightly run
+
+`.github/workflows/nightly.yml` runs the robustness test in release mode with 150,000 seeds every day, and on demand from the Actions tab with a seed count that you choose. It never runs on a pull request, it can only read the repository (`contents: read`), it keeps no credentials after the checkout and it uses no secrets. The step that reads the count accepts only an integer from 1 to 999999999, so that a typo is an error and not a silent run of 400 seeds.
+
+A run always takes the seeds from 0 up, so the nightly run repeats the damage of the night before until the code or the count changes. It checks a much wider range than `make test` and guards that range against regressions, and it does not try new damage from one night to the next. A start seed would change that, and the test has none.
+
+The default count is sized to take about 30 minutes on a 2-core runner. That is an estimate and not a measurement of a runner. In release mode on a development machine, 150,000 seeds took 661 seconds, and the runner is assumed to be 2.5 times slower, which makes about 28 minutes. More than four fifths of that time was system time, so the disk and the file system of the runner will matter. The workflow has not run on GitHub yet, so the real time and the time to build are Verify.
+
+### Reproducing a failing seed
+
+A failure names the seed and the round: `a collector panicked: seed 1234, round 1` for a panic, and `seed 1234, round 1: <metric> <labels> = <value>` for an impossible value. The seed fixes the damage. The generator starts from `seed * 31 + round` and the fake host is written by the same code, so the same code meets the same files.
+
+The test cannot start at a given seed. It runs every seed from 0 and stops at the first failure, so the seed that it names is the lowest one that fails. Run it with a count that is one more than that seed:
+
+```console
+$ SYSORA_ROBUSTNESS_SEEDS=1235 cargo test --release --locked -p sysora-collectors --test robustness
+```
+
+Use release mode, as the nightly run does. A debug build checks arithmetic overflow, so a failure can differ between the two profiles. After a fix, add a regression test with a `FakeHost` that holds the damaged file, and run the test again, because the next failing seed only shows when the first one passes.
 
 ### Rules that the tooling enforces
 

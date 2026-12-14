@@ -1,14 +1,13 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
-use sysora_event_engine::Series;
-use sysora_telemetry::Timestamp;
+use sysora_event_engine::{Freshness, Series};
 
 use crate::episodes::{Episodes, Hysteresis};
 use crate::format::number;
 use crate::rule::{
-    Evaluation, Origin, Rule, RuleProblem, Selector, check_finite, check_hysteresis,
-    check_identity, default_clear_after, default_raise_after, run_rule,
+    Evaluation, Origin, Rule, RuleProblem, Selector, Skip, check_finite, check_hysteresis,
+    check_identity, default_clear_after, default_raise_after, observe_window, run_rule,
 };
 use crate::{Domain, Observer, Output, Severity, Update};
 
@@ -21,15 +20,18 @@ pub enum Signal {
 }
 
 impl Signal {
-    fn read(self, series: &Series, now: Timestamp) -> Option<f64> {
+    fn read(self, series: &Series, freshness: Freshness) -> Result<f64, Skip> {
         match self {
-            Self::Latest => series.latest().map(|point| point.value),
+            Self::Latest => {
+                let window = observe_window(series, 1, 1, freshness)?;
+                window.last().map(|point| point.value).ok_or(Skip::Insufficient)
+            }
             Self::Delta => {
-                let window = series.window_last(2);
+                let window = observe_window(series, 2, 2, freshness)?;
                 let [previous, latest] = window.points() else {
-                    return None;
+                    return Err(Skip::Insufficient);
                 };
-                (latest.at == now).then_some(latest.value - previous.value)
+                Ok(latest.value - previous.value)
             }
         }
     }
@@ -151,9 +153,10 @@ impl ThresholdRule {
         }
     }
 
-    fn evaluate(&self, series: &Series, now: Timestamp) -> Evaluation {
-        let Some(value) = self.signal.read(series, now) else {
-            return Evaluation::quiet();
+    fn evaluate(&self, series: &Series, freshness: Freshness) -> Evaluation {
+        let value = match self.signal.read(series, freshness) {
+            Ok(value) => value,
+            Err(skip) => return Evaluation::skipped(skip),
         };
         let severity = self.severity_for(value);
         let limit = severity.and_then(|severity| self.limit_for(severity));
@@ -237,7 +240,7 @@ impl Observer for ThresholdObserver {
             };
             let selector = Selector { metric: &rule.metric, labels: &rule.labels };
             run_rule(&mut state.episodes, &origin, &selector, update, output, |series| {
-                rule.evaluate(series, update.at)
+                rule.evaluate(series, update.freshness())
             });
         }
     }
@@ -245,6 +248,9 @@ impl Observer for ThresholdObserver {
 
 #[cfg(test)]
 mod tests {
+    use sysora_event_engine::GapReason;
+    use sysora_telemetry::SeriesKey;
+
     use super::{Comparison, ThresholdObserver, ThresholdRule};
     use crate::rule::{Rule, RuleProblem};
     use crate::testing::Harness;
@@ -404,6 +410,77 @@ mod tests {
         assert_eq!(output.findings().len(), 1);
         assert_eq!(output.findings()[0].phase, Phase::Cleared);
         assert!(output.findings()[0].summary.ends_with("stopped reporting"));
+    }
+
+    #[test]
+    fn stale_data_holds_an_open_finding_instead_of_clearing_it() {
+        let mut harness = Harness::new();
+        let mut observer = observer(memory_rule());
+        harness.series(&mut observer, "mem.used_percent", &[95.0, 95.0]);
+        let mut unavailable = 0;
+        for _ in 0..6 {
+            let output = harness.observe(&mut observer);
+            harness.tick();
+            assert_eq!(output.findings().len(), 0);
+            unavailable += output.outcomes().unavailable;
+        }
+        assert_eq!(unavailable, 6);
+        let findings = harness.series(&mut observer, "mem.used_percent", &[40.0, 40.0]);
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0].phase, Phase::Cleared);
+    }
+
+    #[test]
+    fn stale_data_does_not_raise_a_finding() {
+        let mut harness = Harness::new();
+        let mut observer = observer(memory_rule());
+        harness.feed("mem.used_percent", &[], 99.0);
+        for _ in 0..6 {
+            harness.tick();
+            assert_eq!(harness.observe(&mut observer).findings().len(), 0);
+        }
+    }
+
+    #[test]
+    fn a_delta_waits_for_two_points_after_an_interruption() {
+        let rule = ThresholdRule::new(
+            "memory.oom_kill",
+            "The kernel killed a process",
+            "vm.oom_kills_total",
+            Domain::Memory,
+            Comparison::Above,
+        )
+        .crit(0.0)
+        .on_delta()
+        .sustain(1, 2);
+        let mut harness = Harness::new();
+        let mut observer = observer(rule);
+        harness.series(&mut observer, "vm.oom_kills_total", &[3.0, 3.0]);
+        harness.store.interrupt(
+            &SeriesKey::bare("vm.oom_kills_total"),
+            harness.at,
+            GapReason::CounterReset,
+        );
+        let output = harness.round(&mut observer, &[("vm.oom_kills_total", 9.0)]);
+        assert_eq!(output.findings().len(), 0);
+        assert_eq!(output.outcomes().insufficient, 1);
+        let output = harness.round(&mut observer, &[("vm.oom_kills_total", 12.0)]);
+        assert_eq!(output.findings().len(), 1);
+        assert_eq!(output.outcomes().evaluated, 1);
+    }
+
+    #[test]
+    fn a_relaxed_freshness_accepts_a_point_from_the_previous_round() {
+        let mut harness = Harness::new();
+        let mut observer = observer(memory_rule());
+        harness.feed("mem.used_percent", &[], 95.0);
+        harness.tick();
+        let update = crate::Update::new(harness.at, &[], &harness.store)
+            .max_age(std::time::Duration::from_secs(15));
+        let mut output = crate::Output::new();
+        crate::Observer::observe(&mut observer, &update, &mut output);
+        assert_eq!(output.outcomes().evaluated, 1);
+        assert_eq!(output.outcomes().unavailable, 0);
     }
 
     #[test]

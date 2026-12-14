@@ -5,7 +5,7 @@ use std::io;
 use std::thread;
 use std::time::Duration;
 
-use support::{FakeHost, at};
+use support::{FakeHost, at, net_dev};
 use sysora_agent::{
     Agent, AgentError, AgentSection, CollectorState, Config, Liveness, MemorySink, Record,
     Shutdown, Sink, SinkError, SinkStatus, StatusConfig, StatusFile,
@@ -13,7 +13,7 @@ use sysora_agent::{
 use sysora_observers::{
     Domain, Finding, IncidentChange, IncidentConfig, ObserversConfig, Phase, Severity,
 };
-use sysora_telemetry::SeriesKey;
+use sysora_telemetry::{GapReason, Labels, SeriesKey};
 
 struct Broken;
 
@@ -83,7 +83,7 @@ fn memory_pressure_raises_a_finding_and_opens_an_incident_carrying_the_resource(
     assert_eq!(finding.phase, Phase::Raised);
     assert_eq!(finding.severity, Severity::Warning);
     assert_eq!(finding.domain, Domain::Memory);
-    let Some(Record::Incident { resource, event }) =
+    let Some(Record::Incident { resource, event, .. }) =
         records.iter().find(|record| matches!(record, Record::Incident { .. }))
     else {
         panic!("no incident was recorded");
@@ -129,6 +129,55 @@ fn recovery_clears_the_finding_and_resolves_the_incident_after_the_cooldown() {
     assert_eq!(changes.first(), Some(&IncidentChange::Opened));
     assert_eq!(changes.last(), Some(&IncidentChange::Resolved));
     assert_eq!(agent.open_incidents().count(), 0);
+}
+
+#[test]
+fn records_carry_a_boot_identifier_and_a_gapless_sequence() {
+    let host = FakeHost::new();
+    host.set_memory_used(95);
+    let first = MemorySink::new();
+    let mut agent = Agent::builder(host.config()).sink(first.clone()).build().unwrap();
+    for round in 0..5 {
+        agent.tick(at(round));
+    }
+    let records = first.records();
+    assert!(records.len() >= 2);
+    let boot = records[0].header().boot_id.clone();
+    assert_ne!(boot, "");
+    for (index, record) in records.iter().enumerate() {
+        let header = record.header();
+        assert_eq!(header.schema, sysora_agent::RECORD_SCHEMA);
+        assert_eq!(header.boot_id, boot);
+        assert_eq!(header.seq, u64::try_from(index).unwrap() + 1);
+    }
+    let second = MemorySink::new();
+    let mut restarted = Agent::builder(host.config()).sink(second.clone()).build().unwrap();
+    for round in 0..5 {
+        restarted.tick(at(round));
+    }
+    assert_ne!(second.records()[0].header().boot_id, boot);
+    assert_eq!(second.records()[0].header().seq, 1);
+}
+
+#[test]
+fn a_counter_reset_interrupts_the_series_it_affects_and_no_other() {
+    let host = FakeHost::new();
+    host.set_memory_used(40);
+    host.write("proc/net/dev", &net_dev(9_000, 2_000));
+    let mut agent = Agent::new(host.config()).unwrap();
+    agent.tick(at(0));
+    host.write("proc/net/dev", &net_dev(12_000, 2_500));
+    assert_eq!(agent.tick(at(1)).discontinuities, 0);
+    host.write("proc/net/dev", &net_dev(100, 3_000));
+    let report = agent.tick(at(2));
+    assert_eq!(report.discontinuities, 1);
+    let series = |name: &'static str| {
+        agent.store().get(&SeriesKey::new(name, Labels::single("interface", "eth0"))).unwrap()
+    };
+    let received = series("net.rx_bytes_per_second");
+    assert_eq!(received.interruptions(), 1);
+    assert_eq!(received.last_interruption().map(|gap| gap.reason), Some(GapReason::CounterReset));
+    assert_eq!(series("net.tx_bytes_per_second").interruptions(), 0);
 }
 
 #[test]

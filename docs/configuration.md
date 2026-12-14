@@ -13,10 +13,10 @@ error: invalid configuration: TOML parse error at line 1, column 2
   |
 1 | [agnet]
   |  ^^^^^
-unknown field `agnet`, expected one of `agent`, `paths`, `store`, `collectors`, `observers`, `models`, `sinks`, `status`, `logging`
+unknown field `agnet`, expected one of `agent`, `paths`, `store`, `collectors`, `observers`, `models`, `sinks`, `status`, `recorder`, `logging`
 ```
 
-- The agent validates the whole configuration before it starts: an interval under 1 second, a `store.stale_after` under three intervals, `store.max_series = 0`, a file sink with an empty path or a zero `max_bytes`, an empty status path while the status file is enabled, a zero model budget while models are enabled, an unknown log level and any invalid observer rule are all refused.
+- The agent validates the whole configuration before it starts: an interval under 1 second, a `store.stale_after` under three intervals, `store.max_series = 0`, a file sink with an empty path or a zero `max_bytes`, an empty status path while the status file is enabled, an empty recorder path or a zero recorder `max_bytes` while the recorder is on, a zero model budget while models are enabled, an unknown log level and any invalid observer rule are all refused.
 - Durations are strings such as `"500ms"`, `"10s"`, `"1m 30s"` or `"2h"`. The units are `ns`, `us`, `ms`, `s`, `m`, `h`, `d` and `w`, the numbers are whole, and a bare number is rejected. The same form is used by `--wait` on the command line.
 - A list that you set replaces the built-in list. This holds for `collectors.enabled`, for the filter lists of each collector, and for `sinks`. Rules are the exception: custom rules are added to the default rules, as described in [Writing custom rules](#writing-custom-rules).
 - The file is read once, at start. Change it and restart the agent. Reloading on SIGHUP is Conceptual.
@@ -33,7 +33,14 @@ unknown field `agnet`, expected one of `agent`, `paths`, `store`, `collectors`, 
 | [`models`](#models) | whether to load the installed model pack, where it is, and the memory budget |
 | [`sinks`](#sinks) | where records go |
 | [`status`](#status) | the status file that `sysora status` and `sysora health` read |
+| [`recorder`](#recorder) | the trace of each round's input, for replay |
 | [`logging`](#logging) | the level and the format of the agent's own logs |
+
+## What the file does not control
+
+The agent in v0.1 reads kernel interfaces and writes its own files. The one optional exception is [container names](#collectorscgroupnames), which sends a read request to the container runtime's socket. It runs no command, restarts no service and changes nothing on the host, so the file has no setting for privileges, autonomy or remediation. `agent.mode`, `[remediation]`, `[privacy]` and `[reasoner]` are refused as unknown keys, because nothing would act on them. There is no `sudo` switch, and the agent does not need a privileged user to do what it does today.
+
+The design for acting on the host is a proposal that keeps permissions out of this file. [Security](security.md#executor-controls) describes a separate executor with minimum privileges and a policy that does not depend on any model. [ADR 0014](adr/0014-reasoning-separate-from-execution.md) starts the action catalog empty, and an action enters it only with a test, a review and a policy. The levels from L0 observe to L4 execute are defined in [Security](security.md#autonomy-levels), and the agent stays at L0 and L1.
 
 The complete default configuration, as `sysora config show` prints it, is:
 
@@ -101,6 +108,7 @@ exclude_mount_prefixes = [
     "/var/lib/kubelet/plugins",
 ]
 max_mounts = 64
+probe_deadline = "1s"
 
 [collectors.disk]
 include_partitions = false
@@ -136,6 +144,12 @@ max_interfaces = 32
 include_self = true
 paths = []
 max_cgroups = 16
+
+[collectors.cgroup.names]
+enabled = false
+socket = "/var/run/docker.sock"
+timeout = "500ms"
+retry = "30s"
 
 [observers.threshold]
 enabled = true
@@ -178,6 +192,12 @@ kind = "stdout"
 enabled = true
 path = "/run/sysora/status.json"
 
+[recorder]
+enabled = false
+path = "/var/lib/sysora/trace.jsonl"
+max_bytes = 67108864
+keep = 3
+
 [logging]
 level = "info"
 format = "text"
@@ -213,7 +233,7 @@ At the defaults the points of all series take at most 360 × 4096 × 16 bytes, a
 
 ## `collectors`
 
-`enabled` lists the collectors that run. Each collector isolates its own failures: one that fails is skipped for a few rounds with a growing back-off, up to 32 rounds, and the others keep running. A collector whose data source is missing on the host or cannot be read, and that has never worked, reports itself unavailable instead of failing.
+`enabled` lists the collectors that run. Each collector isolates its own failures: one that fails is skipped for a few rounds with a growing back-off, up to 32 rounds, and the others keep running. A collector whose data source is missing on the host or cannot be read, and that has never worked, reports itself unavailable instead of failing. A collector that is not listed does not run and is declared `disabled` in the capability registry, with the reason `disabled_by_configuration`.
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
@@ -232,7 +252,7 @@ At the defaults the points of all series take at most 360 × 4096 × 16 bytes, a
 | `network` | `<proc>/net/dev`, `<sys>/class/net/<name>/operstate` | `net.*` per interface |
 | `tcp` | `<proc>/net/snmp` | `net.tcp_*` |
 | `limits` | `<proc>/sys/fs/file-nr`, `<proc>/sys/net/netfilter/nf_conntrack_*`, `<proc>/loadavg`, `<proc>/sys/kernel/pid_max`, `threads-max` | `kernel.*` |
-| `cgroup` | cgroup v2 files under `<sys>/fs/cgroup` | `cgroup.*` |
+| `cgroup` | cgroup v2 files under `<sys>/fs/cgroup`, and the container runtime's socket when `names` is enabled | `cgroup.*` |
 | `process` | `<proc>/self/statm`, `stat`, `status`, `fd` | `agent.memory_rss_bytes`, `agent.cpu_percent`, `agent.open_files`, `agent.threads` |
 
 Rates and percentages that depend on the previous round, such as `cpu.usage_percent` and every `*_per_second` metric, appear from the second round. The full list of metrics, with their units and labels, is in [Observability](observability.md#what-the-v01-agent-collects).
@@ -244,7 +264,8 @@ Rates and percentages that depend on the previous round, such as `cpu.usage_perc
 | `mounts_file` | string | `"self/mounts"` | The mount table to read, relative to `paths.proc`. Use `"1/mounts"` in a pod with `hostPID`, so that the node's mounts are read and not the pod's. |
 | `include_fstypes` | array of strings | `ext2`, `ext3`, `ext4`, `xfs`, `btrfs`, `zfs`, `f2fs`, `vfat`, `exfat`, `ntfs`, `ntfs3`, `nfs`, `nfs4`, `cifs`, `fuseblk`, `virtiofs`, `overlay` | Only mounts of these filesystem types are measured. |
 | `exclude_mount_prefixes` | array of strings | `/proc`, `/sys`, `/dev`, `/run/containerd`, `/run/docker`, `/var/lib/docker`, `/var/lib/containerd`, `/var/lib/kubelet/pods`, `/var/lib/kubelet/plugins` | Mount points at or below one of these paths are skipped. |
-| `max_mounts` | integer | `64` | At most this many mounts are measured. |
+| `max_mounts` | integer | `64` | At most this many mounts are measured. Mounts that cannot be read do not use up these slots, and a cap that leaves mounts unexamined marks the collector degraded with the counts. |
+| `probe_deadline` | duration | `"1s"` | How long a round waits for the `statvfs` calls, all together. A mount that does not answer in time is reported as stuck, is not probed again while its earlier call is still blocked, and is measured again once that call returns. |
 
 A block device that is mounted in several places is measured once, at its first mount.
 
@@ -271,8 +292,66 @@ The collector needs cgroup v2. If `<sys>/fs/cgroup/cgroup.controllers` does not 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `include_self` | boolean | `true` | Measure the cgroup that the agent runs in. Its series carry `cgroup="self"`. |
-| `paths` | array of strings | `[]` | More cgroups to measure, as paths below the cgroup v2 root, for example `"system.slice/docker.service"`. Each series carries the path as written in the `cgroup` label. A path with `..` in it is ignored, and so is one that does not exist. |
-| `max_cgroups` | integer | `16` | At most this many cgroups are measured. |
+| `paths` | array of strings | `[]` | More cgroups to measure, as paths below the cgroup v2 root, for example `"system.slice/docker.service"`. Each series carries the path in the `cgroup` label. A `*` inside a component matches any run of characters, see [Wildcards in cgroup paths](#wildcards-in-cgroup-paths). A path with `..` in it is ignored. A path without `*` that does not exist, or is not a directory, marks the collector degraded, see [What the cgroup collector reports](#what-the-cgroup-collector-reports). |
+| `max_cgroups` | integer | `16` | At most this many cgroups are measured, the agent's own included. When more are selected, the first ones are kept, in the order of `paths` and by name within one wildcard, and the round says how many were left out. |
+| `names` | table | see [`collectors.cgroup.names`](#collectorscgroupnames) | Container names, off by default. |
+
+#### Wildcards in cgroup paths
+
+A `*` in a path stands for any run of characters, including none, inside one path component. It never matches a `/`. There is no `**`, no `?` and no character class, and a `?` or a `[` is an ordinary character. `system.slice/docker-*.scope` selects every container scope that Docker creates under the systemd cgroup driver.
+
+- The pattern is expanded against the live cgroup tree on every round. A container that starts is measured from the first round that sees its directory, and one that is gone stops being measured, with no restart.
+- Only directories match, and a symbolic link is not followed.
+- The matches of one pattern are sorted by name, so the selection stays the same from round to round while nothing changes.
+- A directory is scanned for at most 4096 entries. The limit is fixed in the code. A pattern that reaches it marks the collector degraded, see below.
+- A cgroup that several paths select is measured once.
+- The `cgroup` label of an expanded scope is its matched path below the cgroup root, for example `system.slice/docker-<id>.scope`.
+- A pattern that matches nothing is not an error and gives no note, because a host without containers is a normal state.
+- A pattern with `..` in it is ignored, like a literal path.
+
+#### What the cgroup collector reports
+
+A round is marked degraded, with one note, in the cases below. The series of every cgroup that can be read are still reported.
+
+| Case | Code | Example of the note |
+| --- | --- | --- |
+| A file of one cgroup cannot be read | the code of the error | `cgroup <path>: <error>` |
+| The agent may not list a directory that a wildcard walks through | `permission_denied`, or `faulted` for another error | `cannot list system.slice: permission denied` |
+| A path without `*` does not exist, or is not a directory | `not_present` | `1 configured cgroup directory not found: system.slice/docker-gone.scope` |
+| More cgroups are selected than `max_cgroups` | `limited` | `max_cgroups is 3: 2 cgroups not measured: <path>, <path>` |
+| A wildcard met a directory with more than 4096 entries | `limited` | `1 wildcard path reached the scan limit of 4096 entries per directory, so cgroups may be missing: pods/*` |
+| The container name lookup failed | see [`collectors.cgroup.names`](#collectorscgroupnames) | `container names on <socket>: <error>` |
+
+The collector set keeps one degradation per source and round, so all the findings of a round are joined into one note, separated by `; `, and the note carries the code of its first finding, in the order of the table. A note names at most three paths per finding and counts the rest, as in `5 configured cgroup directories not found: a, b, c and 2 more`, so it stays short however many paths are configured. A path with `..` in it is ignored without a note.
+
+`sysora status` prints the note in the `REASON` column of its capabilities table, and `sysora doctor` prints it as a warning. The source is available again on the first round that has no finding. A container that is recreated has a new identifier, so a literal path with the old one is reported on every round until you change it, and a wildcard follows the new container without any change.
+
+### `collectors.cgroup.names`
+
+Container names are off by default. When they are on, the collector asks the container runtime for its list of containers and adds each container's name to the series of its scope.
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `enabled` | boolean | `false` | Look up container names. When `false`, the agent opens no socket and the series carry only the `cgroup` label. |
+| `socket` | path | `"/var/run/docker.sock"` | The Unix socket of the runtime's HTTP API. It is used as written and is not moved below `paths.root`. It must not be empty when `enabled` is `true`. |
+| `timeout` | duration | `"500ms"` | The longest a lookup may take, from connecting to the last byte. A round never waits longer for it. It must be greater than zero when `enabled` is `true`. |
+| `retry` | duration | `"30s"` | The shortest time between two lookups while a container has no name. |
+
+`sysora config check` refuses an enabled table with an empty `socket` or a zero `timeout`. A disabled table is not validated.
+
+The agent needs permission to connect to the socket, and that permission is powerful. Read the Container names section of [Deployment](deployment.md) before you turn this on.
+
+- **What is looked up.** Only the last component of a `cgroup` label is considered. It must be exactly 64 lowercase hexadecimal characters, with an optional `docker-` or `libpod-` prefix and an optional `.scope` suffix: `system.slice/docker-<id>.scope` for Docker with the systemd cgroup driver, `machine.slice/libpod-<id>.scope` for Podman, or `docker/<id>` for the cgroupfs driver. Everything else gets no lookup and no name, among it `cri-containerd-<id>.scope`, `self` and `root`.
+- **The request.** One `GET /containers/json`, sent as HTTP/1.0 with `Connection: close`. The answer is read to the end of the connection, and an answer larger than 4 MiB or with a status other than 200 is refused. Only the `Id` and `Names` of each entry are used. The agent sends nothing else and changes nothing in the runtime.
+- **Names.** A name is used only if it matches `[A-Za-z0-9][A-Za-z0-9_.-]{0,127}`, because names come from outside the agent. One leading `/` is removed first, since Docker lists names with it, and a name that still contains a `/` is skipped, so a link alias such as `/db/alias` is never chosen. A container whose names are all refused, or that the runtime does not list, stays unnamed and produces no note.
+- **The label.** The name becomes a second label, `container=<name>`, on every series of that scope. The `cgroup` label stays the path and stays the identity. The names are resolved before the scopes are read, so the first round already carries them when the lookup succeeds.
+- **Identity.** A series is identified by its metric and all its labels. When a lookup fails and a later one succeeds, the series of that scope change identity once: the series without `container` ends and the one with it begins, without history. Rates are not lost, because they are tracked by the cgroup path.
+- **Cache and retry.** Names are cached by container identifier, and the entry of a container that is no longer selected is dropped. A scope that looks like a container and has no name causes a lookup at most once per `retry`, and when every scope has a name the agent makes no connection at all. A container that is renamed while it runs keeps its first name until it is recreated.
+- **Failures.** A failed lookup never stops the collector. The scopes are read without names, and the round carries one degradation: `not_present` when the socket does not exist or nothing listens on it, `permission_denied` when the agent may not open it, `deadline_exceeded` when the lookup did not finish within `timeout` or an earlier lookup is still running, `malformed` when the answer has a status other than 200, is not valid JSON or is too large, and `faulted` for any other error. The note repeats on every round while a container stays unnamed after a failure, and it stops when a lookup succeeds.
+- **Time.** The lookup runs on its own short-lived thread, named `sysora-container-names`, so a socket that accepts a connection and never answers delays a round by at most `timeout`. Only one such thread exists at a time: while it has not returned, no second one is started and the round reports `deadline_exceeded`. A connection that cannot even be opened, because the socket's queue is full, can keep that thread waiting, and it is reported on every round until it returns.
+- **Runtimes.** The agent speaks the Docker Engine API. Podman's compatible API is expected to answer the same request, which is **Verify**, see below. CRI runtimes are not supported: the agent does not talk to containerd, CRI-O or the kubelet, so the scopes of a Kubernetes node keep the cgroup path as their only label.
+
+The lookup was run against the Docker Engine API on one host with the systemd cgroup driver and cgroup v2. Podman's compatible API, rootless Podman and the cgroupfs driver are covered by tests against a fake server only. **Verify** them before you rely on them.
 
 ## `observers`
 
@@ -339,6 +418,21 @@ The agent rewrites the status file after every round, and once more when it stop
 | --- | --- | --- | --- |
 | `enabled` | boolean | `true` | Write the status file. With `false`, `sysora status` has nothing to read and `sysora health` always fails. |
 | `path` | path | `"/run/sysora/status.json"` | Where to write it. The directory is created if the agent may. In a container with a read-only root filesystem, mount a writable volume there. |
+
+## `recorder`
+
+The recorder writes the samples and the series interruptions of every round to a trace, so that `sysora replay` can run the analysis on them again. It is off by default. The trace format, what it costs and what a replay can and cannot test are in [Recording and replay](recording.md).
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `enabled` | boolean | `false` | Record each round. |
+| `path` | path | `"/var/lib/sysora/trace.jsonl"` | The trace file. The directory is created if it is missing. Every run starts a new file, and the file of the previous run becomes `<path>.1`. |
+| `max_bytes` | integer, above 0 | `67108864` (64 MiB) | When a round would take the file past this size, the file is rotated first, and the new file starts with its own header so that it replays alone. |
+| `keep` | integer | `3` | Rotated files kept, named `<path>.1` (newest) to `<path>.<keep>`. With `0`, the file is deleted at rotation. |
+
+A trace holds label values such as mount points, device names and the host name, so protect it like a log. At the default interval a trace grows by about 19 MB a day, and the defaults keep about 13 days.
+
+A recorder that cannot write is counted in the status, logged once and tried again on the next round. It does not stop the agent. A path that cannot be opened at start is an error, as for a file sink.
 
 ## `logging`
 
@@ -574,7 +668,7 @@ The agent starts with 47 rules: 39 threshold rules, 4 forecast rules and 4 anoma
 | `memory.reclaim_stalls` | `vm.reclaim_stalls_per_second` | memory | 5 | 50 |  |
 | `memory.pressure` | `pressure.some_avg10` | memory | 10 | 40 | labels `resource=memory` |
 | `memory.pressure_full` | `pressure.full_avg10` | memory | 5 | 20 | labels `resource=memory` |
-| `cpu.pressure` | `pressure.some_avg10` | cpu | 50 | 80 | labels `resource=cpu`; raise 6, clear 3 |
+| `cpu.pressure` | `pressure.some_stall_percent` | cpu | 50 | 80 | labels `resource=cpu`; raise 6, clear 3 |
 | `cpu.load` | `load.per_core_1m` | cpu | 2 | 4 | raise 6, clear 3 |
 | `cpu.steal` | `cpu.steal_percent` | cpu | 10 | 25 | raise 6, clear 3 |
 | `cpu.iowait` | `cpu.iowait_percent` | cpu | 30 | 60 | raise 6, clear 3 |
@@ -608,6 +702,8 @@ The agent starts with 47 rules: 39 threshold rules, 4 forecast rules and 4 anoma
 | `agent.observers_disabled` | `agent.observers_disabled` | agent | 0 | none | raise 1, clear 1 |
 | `agent.models_rejected` | `agent.models_rejected` | agent | 0 | none | raise 1, clear 1 |
 
+`cpu.pressure` reads the share of the interval in which tasks were stalled, because the [first measurement](evaluation.md#first-measurement) showed the kernel's ten second average to be slow to rise. The other pressure rules still read the kernel's average and have not been measured.
+
 ### Default forecast rules
 
 | Rule id | Metric | Domain | Limit | Warning within | Critical within |
@@ -617,7 +713,7 @@ The agent starts with 47 rules: 39 threshold rules, 4 forecast rules and 4 anoma
 | `memory.exhaustion_forecast` | `mem.available_bytes` | memory | 0 | 1h | 15m |
 | `container.memory_forecast` | `cgroup.memory_used_percent` | container | 100 | 1h | 15m |
 
-The other forecast keys keep their defaults: a `window` of 120 points, `min_points` of 30 and `min_r_squared` of 0.8.
+The default forecast rules set their own values and do not use the defaults of a custom rule: a `window` of 180 points, `min_points` of 60, `min_r_squared` of 0.9, and `raise_after` and `clear_after` of 6. At the default interval of 10 seconds a rule needs ten minutes of readings after every start before it can forecast.
 
 ### Default anomaly rules
 
@@ -628,7 +724,7 @@ The other forecast keys keep their defaults: a `window` of 120 points, `min_poin
 | `network.retransmit_anomaly` | `net.tcp_retransmit_percent` | network | 0.5 |
 | `cpu.load_anomaly` | `load.per_core_1m` | cpu | 0.25 |
 
-The other anomaly keys keep their defaults: a `window` of 60 points, `min_points` of 30, `warning_z` of 6 and `critical_z` of 12, looking `"up"`.
+The default anomaly rules keep a `window` of 60 points, a `min_points` of 30 and the direction `"up"`, and set `warning_z` to 8, `critical_z` to 16, and `raise_after` and `clear_after` to 3. The defaults of a custom rule are 6 and 12.
 
 ## Observing a node from a container
 

@@ -37,7 +37,7 @@ Once per `agent.interval`, 10 seconds by default, the agent runs its collectors 
 
 - A collector that fails does not stop the others. It is retried after skipping 1, then 2, then 4 rounds, and so on up to 32, and `sysora status` shows its state.
 - A collector whose data source is missing or cannot be read, and that has never worked, is shown as `unavailable` and is not counted as an error. One that worked before and then fails is `degraded`.
-- Rates and percentages that need two readings, such as `cpu.usage_percent` and every `*_per_second` metric, appear from the second round.
+- Rates and percentages that need two readings, such as `cpu.usage_percent`, the `*_stall_percent` metrics and every `*_per_second` metric, appear from the second round.
 - Samples stay in memory. Only findings and incidents leave the agent, as records.
 
 ### Collector metrics
@@ -63,6 +63,8 @@ Kind is `gauge` for a value that can rise and fall, and `counter` for a total th
 | pressure | `pressure.full_avg10` | gauge | `percent` | `resource` |
 | pressure | `pressure.full_avg60` | gauge | `percent` | `resource` |
 | pressure | `pressure.full_avg300` | gauge | `percent` | `resource` |
+| pressure | `pressure.some_stall_percent` | gauge | `percent` | `resource` |
+| pressure | `pressure.full_stall_percent` | gauge | `percent` | `resource` |
 | load | `load.1m` | gauge | `count` |  |
 | load | `load.5m` | gauge | `count` |  |
 | load | `load.15m` | gauge | `count` |  |
@@ -108,24 +110,46 @@ Kind is `gauge` for a value that can rise and fall, and `counter` for a total th
 | limits | `kernel.conntrack_percent` | gauge | `percent` |  |
 | limits | `kernel.tasks` | gauge | `count` |  |
 | limits | `kernel.tasks_percent` | gauge | `percent` |  |
-| cgroup | `cgroup.memory_current_bytes` | gauge | `bytes` | `cgroup` |
-| cgroup | `cgroup.memory_working_set_bytes` | gauge | `bytes` | `cgroup` |
-| cgroup | `cgroup.memory_limit_bytes` | gauge | `bytes` | `cgroup` |
-| cgroup | `cgroup.memory_used_percent` | gauge | `percent` | `cgroup` |
-| cgroup | `cgroup.memory_oom_kills_total` | counter | `count` | `cgroup` |
-| cgroup | `cgroup.memory_limit_hits_total` | counter | `count` | `cgroup` |
-| cgroup | `cgroup.cpu_usage_cores` | gauge | `cores` | `cgroup` |
-| cgroup | `cgroup.cpu_limit_cores` | gauge | `cores` | `cgroup` |
-| cgroup | `cgroup.cpu_throttled_percent` | gauge | `percent` | `cgroup` |
-| cgroup | `cgroup.pids_current` | gauge | `count` | `cgroup` |
-| cgroup | `cgroup.pids_limit` | gauge | `count` | `cgroup` |
-| cgroup | `cgroup.pids_used_percent` | gauge | `percent` | `cgroup` |
-| cgroup | `cgroup.pressure_some_avg10` | gauge | `percent` | `cgroup`, `resource` |
-| cgroup | `cgroup.pressure_full_avg10` | gauge | `percent` | `cgroup`, `resource` |
+| cgroup | `cgroup.memory_current_bytes` | gauge | `bytes` | `cgroup`, `container` (optional) |
+| cgroup | `cgroup.memory_working_set_bytes` | gauge | `bytes` | `cgroup`, `container` (optional) |
+| cgroup | `cgroup.memory_limit_bytes` | gauge | `bytes` | `cgroup`, `container` (optional) |
+| cgroup | `cgroup.memory_used_percent` | gauge | `percent` | `cgroup`, `container` (optional) |
+| cgroup | `cgroup.memory_oom_kills_total` | counter | `count` | `cgroup`, `container` (optional) |
+| cgroup | `cgroup.memory_limit_hits_total` | counter | `count` | `cgroup`, `container` (optional) |
+| cgroup | `cgroup.cpu_usage_cores` | gauge | `cores` | `cgroup`, `container` (optional) |
+| cgroup | `cgroup.cpu_limit_cores` | gauge | `cores` | `cgroup`, `container` (optional) |
+| cgroup | `cgroup.cpu_throttled_percent` | gauge | `percent` | `cgroup`, `container` (optional) |
+| cgroup | `cgroup.pids_current` | gauge | `count` | `cgroup`, `container` (optional) |
+| cgroup | `cgroup.pids_limit` | gauge | `count` | `cgroup`, `container` (optional) |
+| cgroup | `cgroup.pids_used_percent` | gauge | `percent` | `cgroup`, `container` (optional) |
+| cgroup | `cgroup.pressure_some_avg10` | gauge | `percent` | `cgroup`, `resource`, `container` (optional) |
+| cgroup | `cgroup.pressure_full_avg10` | gauge | `percent` | `cgroup`, `resource`, `container` (optional) |
 | process | `agent.memory_rss_bytes` | gauge | `bytes` |  |
 | process | `agent.cpu_percent` | gauge | `percent` |  |
 | process | `agent.open_files` | gauge | `count` |  |
 | process | `agent.threads` | gauge | `count` |  |
+
+### What the values mean
+
+A collector never replaces a missing or impossible reading with a number. The rules below say what that looks like in the series, and the capability registry says why.
+
+- **Rates** are the increase of a kernel counter divided by the interval between two readings of it. The interval comes from a monotonic clock that each collector reads at its own turn, so a wall clock step does not change a rate. The wall clock only stamps the samples.
+- **A counter that goes backwards**, a reset or a wrap, produces no value for that round and is never replaced by a zero. The series records an interruption with the reason `counter_reset`, and the windows that observers read start after it. The four time columns of `/proc/diskstats` are 32 bit in the kernel's output, so a wrap in one of them is bridged by a modular difference. Any other decrease is a reset.
+- **`pressure.some_stall_percent` and `pressure.full_stall_percent`** are the share of the time between two readings in which tasks were stalled, computed from the cumulative `total` that the kernel prints on each pressure line, in microseconds. The `avg10`, `avg60` and `avg300` fields are averages that the kernel smooths over 10, 60 and 300 seconds, so they lag behind a change. The stall share covers only the interval of the agent and follows a change within one round. The kernel documents `total` for "custom time frames" in its [PSI documentation](https://docs.kernel.org/accounting/psi.html). A value above 100 caused by the timing of the two reads is capped at 100, a total that goes backwards is an interruption like any other counter, and a pressure line that prints no `total` has no stall series: the registry lists them as `unsupported`.
+- **`pressure.full_*` with `resource="cpu"`** is not emitted at the system level. The kernel documents full CPU pressure as undefined there and prints zeros only for compatibility, so the registry lists the four series as `unsupported`.
+- **`net.tcp_retransmit_percent`** is the retransmitted segments divided by the retransmitted plus the first-time data segments (`TCPOrigDataSent` in `/proc/net/netstat`) over the interval. It is emitted only when that sum is at least 100, so a nearly idle host has no value and not a misleading one.
+- **`kernel.file_handles_percent`** has no value when `fs.file-max` is unlimited. A fill level above 100 is reported as read, which is possible when a limit is lowered below the current use.
+- **`mem.available_bytes` and `mem.used_percent`** are omitted on a kernel that does not print `MemAvailable`. Total and swap are still reported.
+- **`cgroup.memory_working_set_bytes`** and its percentage are omitted when `memory.stat` has no `inactive_file`, because without it the value would be `memory.current`.
+- **The `cgroup` label `self`** names the cgroup the agent runs in. When the agent reads the host's tree and that cgroup is the root, which the kernel marks by the absence of `cgroup.events`, the label is `root` and the series cover the whole host.
+- **The `container` label** is added to every `cgroup.*` series of a scope when `collectors.cgroup.names` is enabled and the container runtime lists the container. Its value is the container's name, limited to `[A-Za-z0-9][A-Za-z0-9_.-]{0,127}`. The `cgroup` label stays the path and is the identity of the scope. A scope that is not a container, a container that the runtime does not list, and a container whose lookups have all failed so far have no `container` label, and the agent never invents one. A name that was found stays on its series when a later lookup, made for another container, fails. When a lookup fails and a later one succeeds, the series of that scope change identity once, from `cgroup` alone to `cgroup` and `container`, and the new series starts without history. A renamed container keeps its first name until it is recreated. See [`collectors.cgroup.names`](configuration.md#collectorscgroupnames).
+- **Cgroup paths that are missing or cut by `max_cgroups`** mark the `cgroup` source degraded, with the reason `not_present` or `limited` and a note that names at most three paths. The series of the other cgroups are still reported. A wildcard that matches nothing is not reported. See [What the cgroup collector reports](configuration.md#what-the-cgroup-collector-reports).
+- **Scope.** In a container, load, task counts, `vmstat`, PSI and `meminfo` describe the host unless the runtime virtualizes them, and connection tracking is per network namespace. `cpu.cores` and `load.per_core_1m` count the host's CPUs and not the cgroup quota.
+- **Input limits.** A file larger than 8 MiB is refused and marks its collector degraded with the reason `limited`. A number that cannot be a measurement, such as a load average that is not finite or negative, is a parse error. A `statvfs` available count with its top bit set reads as zero available, as `df` does.
+
+### Capabilities
+
+Every collector, and every signal inside one, has a capability state: `available`, `degraded`, `unsupported`, `denied`, `disabled` or `stuck`. Each state has a reason code, a detail and the time since it holds. A collector that the configuration leaves out is declared `disabled`. The agent logs a change once, at a level that matches its severity, and `sysora status` lists everything that is not available. The status file carries the whole registry. A file that gates one series and that the kernel refuses is reported as a `denied` signal naming the series and the path, and the other series of the collector are still reported; a missing file is silent, because many kernels do not have it. The design is in [ADR 0011](adr/0011-explicit-data-quality-and-capability-registry.md).
 
 ### Agent vitals
 
@@ -295,3 +319,11 @@ A first measurement exists. It is a smoke test of the footprint, not the validat
 The agent exited with status 0 on SIGTERM, and the release binary is 3.0 MB. `scripts/footprint.sh`, or `make footprint`, repeats the measurement with any binary, interval and duration. Over a short run at the default interval the CPU share is below the resolution of the clock ticks that `/proc` reports, so use a run of a minute or more.
 
 What this does not show: a long run in which the ring buffers fill, a host with thousands of series or hundreds of containers, a loaded model pack, incidents in progress, a 4 GB host, and the effect on a workload. The targets for those stay unmeasured.
+
+### Cross-checking the values
+
+`scripts/cross-check.sh BINARY`, or `make cross-check`, takes a snapshot of three seconds and compares what it sees with other tools on the same host: `free` for memory and swap, `df` for every filesystem it can read, `/proc/loadavg` and `/proc/uptime`, `vmstat` for CPU, `ss` for established connections and `iostat` for the block devices. To give the disk collector something to measure, it writes a few hundred megabytes with direct I/O to the temporary directory while it runs. It exits 1 if any value is outside its tolerance, and it says which one.
+
+The tolerances are not zero, because the tools read the kernel at slightly different instants: nothing for totals, a percentage point for memory, half a point for filesystem fill, 15 points for CPU and for busy time, and 30% for disk rates. On the development machine (kernel 7.0, one NVMe device, one SATA device, a swap device and zram) four consecutive runs gave 39 checks and no difference. With a sustained write of about 115 MB/s, `iostat` and the agent gave 27,915 and 27,916 write operations a second, and 44.80% busy against 44.80%.
+
+That shows the formulas agree with the standard tools on one kernel and one set of devices. It does not show it for other distributions and kernels, other filesystems or cgroup layouts, and the golden files that the roadmap asks for from at least six combinations do not exist yet.

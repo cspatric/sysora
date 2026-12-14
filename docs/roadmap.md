@@ -112,6 +112,7 @@ The details of what exists are in [Observability](observability.md#what-the-v01-
 - **Acceptance.** Every evaluator has a test for each data state. No metric is emitted that the kernel documents as undefined, and the catalog test enforces it. A record can be checked for gaps and replays. Golden files from at least six distribution and kernel combinations pass. At least an hour of fuzzing per parser in the nightly build with no panic or hang. A hung mount, simulated, does not stop the round. *Target:* at most 0.5 MiB more resident memory and 0.05% of a core more than v0.1.
 - **Budget.** Within the [envelope](budgets.md#the-envelope), with the registry costing microseconds per round.
 - **Closes.** DM-1 to DM-5, SC-1, MC-1 to MC-4, MC-6 to MC-14, TE-1, TE-2.
+- **Status.** Partly done. Built, each with tests: the capability registry and its reporting through the collection report, the status file and `sysora status`; counters that reset interrupt their series, and every rate uses a monotonic interval; the detectors and the model observer hold an episode when data is stale or short, and count outcomes; records carry a schema version, a boot identifier and a sequence number; mounts are probed under a deadline; the defects MC-1 to MC-6 and MC-8 to MC-12 are fixed, and MC-14 for read size, ranges and sibling isolation; damaged-file tests replace the parser fuzzing for now; a cross-check script compares the metrics with `free`, `df`, `vmstat`, `iostat` and `ss`, and agreed on the one host it has run on. Not done: golden files from real kernels, the nightly hour of coverage-guided fuzzing, the cross-check on other hosts, evidence references and a data quality field on findings, the overhead measurement against v0.1, and MC-7, which waits for experiment E5. The acceptance below is therefore not met yet.
 
 ### M1. Governor, schedules and bounded flow
 
@@ -176,6 +177,7 @@ M8a comes right after M0. M8b comes after M7.
 
 - **M8a delivers.** A recorder sink, deterministic replay through `Agent::tick(at)`, the baselines B0 to B2, the metrics code with no point-adjust, a Lab runner for the fault catalog and a report generator.
 - **M8b delivers.** Datasets with data cards, the training pipeline under `ml/` for the self-supervised encoder, calibration and per-host adaptation, model cards, and export to packs.
+- **Status.** Partly done. The recorder and the replay are built, as a trace of each round's samples and series interruptions, the `sysora replay` and `sysora trace` commands and `Agent::replay` ([recording and replay](recording.md), [ADR 0016](adr/0016-traces-as-the-input-of-the-analysis.md)). Replaying a recorded run reproduces its records, and replaying a trace three times gives identical bytes, both checked by tests. The writer costs about 23 microseconds a round, and a round is about 2.2 kilobytes on a real host. The evaluation code reads traces, alerts and fault timelines, scores alerts per event with bootstrap intervals and no point-adjust, and implements the baseline B1; B0 is `sysora replay` ([evaluating a detector](evaluation.md)). Not built: the baseline B2, the Lab runner that injects faults and writes the timelines, the report generator, any result on real faults, and the training half, M8b.
 - **Judged by.** E0, then E6 and E7.
 - **Acceptance.** Replaying a trace three times gives byte-identical records. The recorder costs at most 0.1% of one core and 4 MiB. The baseline table exists with intervals. A model ships only if it meets E6, and the agent ships the statistical calibration alone if the personalization arms fail E7.
 - **Closes.** IN-3, IN-7, TE-4.
@@ -292,11 +294,12 @@ Written so far:
 |---|---|---|
 | [0001](adr/0001-record-architecture-decisions.md) to [0009](adr/0009-toml-configuration.md) | Record decisions, language split, self-contained stack, model memory budget, monorepo and licence, small models in the install, models as observers, cloud-native agent contract, TOML configuration | Accepted |
 | [0010](adr/0010-principles-for-autonomous-operation.md) | Principles for autonomous operation | Accepted |
-| [0011](adr/0011-explicit-data-quality-and-capability-registry.md) | Explicit data quality and the capability registry | Proposed |
+| [0011](adr/0011-explicit-data-quality-and-capability-registry.md) | Explicit data quality and the capability registry | Accepted |
 | [0012](adr/0012-agents-separate-from-sensing.md) | Agents are separate from sensing | Proposed |
 | [0013](adr/0013-host-and-intelligence-planes.md) | Host, intelligence and execution planes | Proposed |
 | [0014](adr/0014-reasoning-separate-from-execution.md) | Reasoning is separate from execution | Proposed |
 | [0015](adr/0015-model-providers-data-classes-and-egress.md) | Providers, data classes and egress | Proposed |
+| [0016](adr/0016-traces-as-the-input-of-the-analysis.md) | Traces as the input of the analysis | Accepted |
 
 Still to write, each before the work it governs:
 

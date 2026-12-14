@@ -1,7 +1,7 @@
 use std::io::{self, Write};
 
 use sysora_agent::{CollectorState, Config, Liveness, ModelsStatus, StatusFile, StatusReport};
-use sysora_telemetry::{Timestamp, count_as_f64};
+use sysora_telemetry::{CapabilityState, Timestamp, count_as_f64, lossy_f64};
 
 use crate::args::{Format, FormatArgs};
 use crate::render::{self, Table};
@@ -87,6 +87,20 @@ fn write_text(out: &mut dyn Write, report: &StatusReport, now: Timestamp) -> io:
         "sinks        {}",
         if sinks.is_empty() { "none".to_owned() } else { sinks.join(", ") }
     )?;
+    if let Some(recorder) = &report.recorder {
+        let state = match (recorder.failing, recorder.errors) {
+            (true, errors) => format!(", failing, {errors} errors"),
+            (false, 0) => String::new(),
+            (false, errors) => format!(", {errors} errors"),
+        };
+        writeln!(
+            out,
+            "recorder     {} rounds, {} written to {}{state}",
+            recorder.rounds,
+            render::bytes(lossy_f64(recorder.bytes)),
+            recorder.path.display()
+        )?;
+    }
     writeln!(
         out,
         "store        {} series, {} samples rejected",
@@ -96,6 +110,7 @@ fn write_text(out: &mut dyn Write, report: &StatusReport, now: Timestamp) -> io:
             + report.store.rejected_out_of_order
     )?;
     write_collectors(out, report)?;
+    write_capabilities(out, report, now)?;
     write_observers(out, report)?;
     write_incidents(out, report, now)
 }
@@ -117,15 +132,54 @@ fn write_collectors(out: &mut dyn Write, report: &StatusReport) -> io::Result<()
     table.write(out, 2)
 }
 
+fn write_capabilities(
+    out: &mut dyn Write,
+    report: &StatusReport,
+    now: Timestamp,
+) -> io::Result<()> {
+    writeln!(out, "\ncapabilities")?;
+    let mut table = Table::new(&["SOURCE", "SIGNAL", "STATE", "FOR", "REASON"]);
+    for capability in report
+        .capabilities
+        .iter()
+        .filter(|capability| capability.state != CapabilityState::Available)
+    {
+        table.row(vec![
+            capability.source.clone(),
+            capability.signal.clone().unwrap_or_else(|| "-".to_owned()),
+            capability.state.to_string(),
+            render::duration(now.duration_since(capability.since)),
+            capability.reason.as_ref().map(ToString::to_string).unwrap_or_default(),
+        ]);
+    }
+    if table.is_empty() {
+        return writeln!(out, "  every source is available");
+    }
+    table.write(out, 2)
+}
+
 fn write_observers(out: &mut dyn Write, report: &StatusReport) -> io::Result<()> {
     writeln!(out, "\nobservers")?;
-    let mut table = Table::new(&["NAME", "RUNS", "FINDINGS", "FAULTS", "LAST", "STATE"]);
+    let mut table = Table::new(&[
+        "NAME",
+        "RUNS",
+        "FINDINGS",
+        "FAULTS",
+        "EVALUATED",
+        "INSUFFICIENT",
+        "UNAVAILABLE",
+        "LAST",
+        "STATE",
+    ]);
     for observer in &report.observers {
         table.row(vec![
             observer.name.clone(),
             observer.runs.to_string(),
             observer.findings.to_string(),
             observer.faults.to_string(),
+            observer.evaluated.to_string(),
+            observer.insufficient.to_string(),
+            observer.unavailable.to_string(),
             format!("{} us", observer.last_duration_micros),
             if observer.disabled { "disabled".to_owned() } else { "active".to_owned() },
         ]);
@@ -161,7 +215,7 @@ mod tests {
         StoreReport,
     };
     use sysora_host::HostPaths;
-    use sysora_telemetry::Timestamp;
+    use sysora_telemetry::{CapabilityReport, CapabilityState, Reason, ReasonCode, Timestamp};
 
     use super::{execute, write_text};
     use crate::Outcome;
@@ -215,6 +269,32 @@ mod tests {
     }
 
     #[test]
+    fn an_available_host_says_so_and_an_impaired_source_is_listed_with_its_reason() {
+        let dir = tempfile::tempdir().unwrap();
+        let (config, now) = run_agent(dir.path(), 30);
+        let mut report = report_of(&config);
+        report.capabilities.retain(|capability| capability.state == CapabilityState::Available);
+        let mut out = Vec::new();
+        write_text(&mut out, &report, now).unwrap();
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.contains("capabilities\n  every source is available\n"), "{text}");
+        report.capabilities.push(CapabilityReport {
+            source: "pressure".to_owned(),
+            signal: Some("pressure.full_avg10{resource=\"cpu\"}".to_owned()),
+            state: CapabilityState::Unsupported,
+            reason: Some(Reason::new(ReasonCode::UndefinedByKernel, "cpu full is undefined")),
+            since: report.updated_at,
+        });
+        let mut out = Vec::new();
+        write_text(&mut out, &report, now).unwrap();
+        let text = String::from_utf8(out).unwrap();
+        assert!(!text.contains("every source is available"), "{text}");
+        assert!(text.contains("pressure.full_avg10"), "{text}");
+        assert!(text.contains("unsupported"), "{text}");
+        assert!(text.contains("undefined_by_kernel: cpu full is undefined"), "{text}");
+    }
+
+    #[test]
     fn a_calm_host_has_no_open_incidents() {
         let dir = tempfile::tempdir().unwrap();
         let (config, now) = run_agent(dir.path(), 30);
@@ -254,6 +334,8 @@ mod tests {
         report.collectors.push(CollectorReport {
             name: "cgroup".to_owned(),
             state: CollectorState::Degraded,
+            capability: Some(CapabilityState::Degraded),
+            reason: None,
             runs: 3,
             failures: 3,
             consecutive_failures: 3,

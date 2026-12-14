@@ -16,6 +16,7 @@ These facts define the attack surface a report is judged against.
 - The agent is read only. It reads `/proc`, `/sys` and the cgroup v2 hierarchy, and it writes only its own records (to stdout and, optionally, a rotating file), its logs and its status file.
 - It opens no port and makes no network call.
 - It needs no capability and runs as an unprivileged user.
+- One optional setting, `collectors.cgroup.names`, is off by default. When it is on, the agent sends a read request to the container runtime's Unix socket. That opens no port and makes no network call, but the permission to open a Docker socket is equivalent to root on the host.
 - Remediation features do not exist. Sysora cannot restart a service, change a setting or run a command on a host.
 - Components that the documentation describes as proposals, such as the Hub, the authenticated transport and the Reasoner, are not implemented.
 

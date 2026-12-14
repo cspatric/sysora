@@ -32,6 +32,8 @@ jobs:
             echo "tag $TAG does not match the workspace version v$version" >&2
             exit 1
           fi
+      - name: Check that the lock file agrees with the manifests
+        run: cargo metadata --locked --format-version 1 > /dev/null
 
   build:
     needs: verify
@@ -62,7 +64,7 @@ jobs:
           name="sysora-${TAG}-${TARGET}"
           mkdir -p "dist/${name}"
           cp "target/${TARGET}/release/sysora" LICENSE README.md deploy/systemd/sysora.service deploy/config/sysora.toml "dist/${name}/"
-          tar -C dist -czf "dist/${name}.tar.gz" "${name}"
+          tar --owner=0 --group=0 --numeric-owner -C dist -czf "dist/${name}.tar.gz" "${name}"
           rm -r "dist/${name}"
           (cd dist && sha256sum "${name}.tar.gz" > "${name}.tar.gz.sha256")
       - uses: actions/upload-artifact@v7
@@ -72,7 +74,7 @@ jobs:
           if-no-files-found: error
 
   image:
-    needs: verify
+    needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 120
     permissions:
@@ -133,3 +135,33 @@ jobs:
           generate_release_notes: true
           fail_on_unmatched_files: true
           prerelease: ${{ contains(github.ref_name, '-') }}
+
+  npm:
+    needs: release
+    if: ${{ vars.NPM_PUBLISH == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: sysora-*
+          path: dist
+          merge-multiple: true
+      - name: Stage the packages
+        env:
+          TAG: ${{ github.ref_name }}
+        run: node packages/npm/scripts/build.js --version "${TAG#v}" --artifacts dist --out dist/npm
+      - name: Publish the packages
+        run: node packages/npm/scripts/publish.js --manifest dist/npm/npm-manifest.json

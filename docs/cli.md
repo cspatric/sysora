@@ -35,6 +35,8 @@ sysora [--config <PATH>] <COMMAND>
 | [`config show`](#config-check-and-config-show) | Print the effective configuration as TOML. |
 | [`models list`](#models-list-and-models-verify) | List the models of the installed pack. |
 | [`models verify`](#models-list-and-models-verify) | Verify the SHA-256 digest of every model file. |
+| [`replay`](#replay-and-trace) | Run the analysis again over a recorded trace. |
+| [`trace`](#replay-and-trace) | Summarise a recorded trace. |
 | [`version`](#version) | Print the version and the build target. |
 
 ## `run`
@@ -107,6 +109,7 @@ rounds       412 every 10s (last: 134 samples, 6.358 ms, 0 findings)
 environment  aws virtual machine, kubernetes pod sysora-agent-x7k2p in namespace sysora on node ip-10-0-3-17 (containerd)
 models       no pack at /usr/share/sysora/models
 sinks        stdout ok
+recorder     412 rounds, 904.5 KiB written to /var/lib/sysora/trace.jsonl
 store        134 series, 0 samples rejected
 
 collectors
@@ -125,11 +128,15 @@ collectors
   cgroup      healthy  412   0         14       386 us
   process     healthy  412   0         4        178 us
 
+capabilities
+  SOURCE    SIGNAL                                   STATE        FOR  REASON
+  pressure  pressure.full_avg10{resource="cpu"}     unsupported  1h   undefined_by_kernel: the kernel documents full cpu pressure as undefined at the system level and prints zeros only for compatibility
+
 observers
-  NAME       RUNS  FINDINGS  FAULTS  LAST    STATE
-  threshold  412   0         0       587 us  active
-  forecast   412   0         0       46 us   active
-  anomaly    412   0         0       43 us   active
+  NAME       RUNS  FINDINGS  FAULTS  EVALUATED  INSUFFICIENT  UNAVAILABLE  LAST    STATE
+  threshold  412   0         0       19364      0             0            587 us  active
+  forecast   412   0         0       1236       2472          0            46 us   active
+  anomaly    412   0         0       9888       2472          0            43 us   active
 
 open incidents
   none
@@ -140,9 +147,11 @@ open incidents
 - **environment.** What detection found, offline. See [deployment.md](deployment.md#cloud-notes).
 - **models.** `disabled`, `no pack at <dir>`, `invalid pack at <dir>: <error>`, or `N loaded, M rejected, X of Y in use`, followed by one `rejected <id>: <reason>` line per rejected model.
 - **sinks.** Each sink and whether its last delivery worked, `ok` or `failing`.
+- **recorder.** Only when `recorder.enabled` is true: the rounds written, the bytes and the path of the trace, with `failing` and the number of errors when it cannot write. See [Recording and replay](recording.md).
 - **store.** Series held, and samples refused because of the series limit, a non-finite value or an out-of-order timestamp.
 - **collectors.** `healthy`, `degraded` (failing, and skipped for a growing number of rounds, up to 32) or `unavailable` (the data source is missing or cannot be read, and the collector has never worked), with the number of runs and failures, the samples of the last run, how long it took, and the last error.
-- **observers.** Rounds run and findings produced per observer, and whether it is `active` or `disabled` after repeated faults. A model appears as `model:<id>`.
+- **capabilities.** Every source or signal that is not `available`, with its state (`degraded`, `unsupported`, `denied`, `disabled` or `stuck`), how long that has held and the reason code with its detail. It says `every source is available` when there is nothing to list. A collector that the configuration leaves out is `disabled`. The JSON report has the whole registry.
+- **observers.** Rounds run and findings produced per observer, and whether it is `active` or `disabled` after repeated faults. `EVALUATED`, `INSUFFICIENT` and `UNAVAILABLE` count the series evaluations of each outcome: a series with too little history, or with data that is stale, is counted and its finding is held, not cleared. A model appears as `model:<id>`.
 - **open incidents.** Each open incident with its domain, current and peak severity, how long it has been open, and how many of its findings are still active.
 
 ## `health`
@@ -243,6 +252,19 @@ nano-memory  nano  memory  241         1.2 KiB  loaded
 ```
 
 No trained model exists yet, so the install ships an empty pack directory and both commands report that there is no pack. [observers.md](observers.md#the-model-pack) describes the format and the reasons a model is rejected.
+
+## `replay` and `trace`
+
+```console
+$ sysora replay TRACE [--format text|json]
+$ sysora trace TRACE [--format text|json]
+```
+
+`replay` runs the configured observers over a trace written by the [recorder](recording.md) and prints the findings and incident events they produce. With `--format json` the records go to stdout as the JSON lines a sink writes, and the summary of rounds, findings, incident events and series interruptions goes to stderr, so the output can be piped and compared. The replay uses the interval, the resource and the boot identifier stored in the trace. It does not read the host and does not write the configured sinks or the status file. Use `--config` to replay the same trace under other rules or another model pack.
+
+`trace` prints the header of a trace and counts its rounds, series, values and interruptions. With `--format json` it prints the same as one JSON object.
+
+Both exit 1 with a message that names the file and, for a damaged record, the line. A last line cut short, which is what a crash leaves, is not an error: the rounds before it are used and the output says so.
 
 ## `version`
 

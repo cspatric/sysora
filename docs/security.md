@@ -10,10 +10,11 @@ The v0.1 agent is read only, and there is nothing in it to authorize.
 
 - It has the behavior of L0 Observe and, with the forecast detector, L1 Predict. It cannot recommend or execute anything, so it has no autonomy setting.
 - It opens no port, makes no network call and needs no capability. The systemd unit and the container image run it as an unprivileged user. It writes its status file, its records and its logs, and nothing else.
+- One optional setting adds a permission. `collectors.cgroup.names`, off by default, makes the agent send a read request to a container runtime's Unix socket. Access to the Docker socket is equivalent to root on the host, so turn it on only where you accept that, and prefer a read-only filtering proxy. The names that come back are untrusted input: only `[A-Za-z0-9][A-Za-z0-9_.-]{0,127}` is accepted, the answer is capped at 4 MiB and the lookup is bounded in time. See [Container names](deployment.md#container-names).
 - The systemd unit and the Kubernetes DaemonSet harden it further. [Deployment](deployment.md) lists the settings, and [Security trade-offs of host mounts](deployment.md#security-trade-offs-of-host-mounts) states the exposure that observing a node from a pod needs.
 - A model pack is checked before use. The agent verifies the SHA-256 digest of every weight file before it reads a weight, applies a memory budget, and rejects a model that fails either check while it keeps running. See [The model pack](observers.md#the-model-pack).
 - The configuration refuses keys it does not know, so a mistyped security-relevant key fails at start instead of being ignored ([ADR 0009](adr/0009-toml-configuration.md)).
-- It collects numbers from procfs, sysfs and cgroup v2. It reads no request body, log or process command line. Series labels carry names taken from the host, such as mount points, device and interface names, cgroup paths and the host name, and records carry them. There is no redaction. If those names are sensitive on your hosts, treat the records as sensitive.
+- It collects numbers from procfs, sysfs and cgroup v2. It reads no request body, log or process command line. Series labels carry names taken from the host, such as mount points, device and interface names, cgroup paths, container names when you turn them on, and the host name, and records carry them. There is no redaction. If those names are sensitive on your hosts, treat the records as sensitive.
 
 The rest of this page is the design for the parts that do not exist.
 

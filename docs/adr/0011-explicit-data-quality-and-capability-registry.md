@@ -1,6 +1,6 @@
 # 0011. Explicit data quality and a capability registry
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-11
 - **Deciders:** Project owner
 
@@ -37,4 +37,5 @@ We will carry quality out of band and keep the numeric points lean.
 
 - **Positive:** consumers can distinguish healthy from blind. The status output can say which signals the host cannot provide. Models and agents can condition on what is unknown. The zero for CPU `full` pressure disappears.
 - **Negative:** the window and statistics APIs change, and that touches `event-engine`, `observers`, `models` and `agent`. Every evaluator needs a defined outcome for each state. Tests multiply, because each state is a case.
+- **Implementation:** the capability registry and its six states, the series states, the window results, honest handling of every state in the detectors and the model observer, the record header and the status output are implemented, with tests. The registry cost per round has not been measured, and the observers do not yet attach evidence references or a data quality field to findings.
 - **Follow-ups:** the milestone that implements this is M0 in the [roadmap](../roadmap.md). The registry's states and reasons need a stable vocabulary before the record schema is versioned. Check on the first measurement that registry updates cost no more than a few microseconds per round.

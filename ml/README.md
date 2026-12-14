@@ -24,6 +24,7 @@ The manifest declares each model's tier, domain, input window, per-feature norma
 | `sysora_ml.manifest` | Manifest dataclasses, validation and TOML rendering |
 | `sysora_ml.pack` | `PackBuilder` to write a pack and `verify` to check one |
 | `sysora_ml.fixture` | The deterministic pack used by the cross-language contract test |
+| `sysora_ml.evaluation` | Reads traces, alerts and fault timelines, scores alerts per event with bootstrap intervals, and runs the baseline B1 ([evaluating a detector](../docs/evaluation.md)) |
 | `sysora_ml.cli` | The `sysora-ml` command |
 
 ## Building a pack
@@ -106,4 +107,4 @@ $ PYTHONPATH=src python3 -m unittest discover -s tests
 
 ## Status
 
-The package covers the pack format only. Nothing here trains a model yet, and no trained weights are published: the agent falls back to its statistical observers until a pack is installed. The roadmap in [docs/roadmap.md](../docs/roadmap.md) tracks when training pipelines and datasets arrive.
+The package covers the pack format and the evaluation of detectors on recorded runs. Nothing here trains a model yet, and no trained weights are published: the agent falls back to its statistical observers until a pack is installed. The roadmap in [docs/roadmap.md](../docs/roadmap.md) tracks when training pipelines and datasets arrive.
