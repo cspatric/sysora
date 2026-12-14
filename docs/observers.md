@@ -21,12 +21,13 @@ pub struct Update<'a> {
     pub at: Timestamp,
     pub samples: &'a [Sample],
     pub store: &'a SeriesStore,
+    pub max_age: Duration,
 }
 ```
 
 - `name` identifies the observer in the status file and in logs.
 - `observe` runs once per round. The observer is `&mut self`, so it keeps its own state between rounds.
-- `Update::at` is the time of the round. `Update::samples` are the samples collected in this round, including the agent's own vitals. `Update::store` is the whole bounded history, which already contains this round's samples.
+- `Update::at` is the time of the round. `Update::samples` are the samples collected in this round, including the agent's own vitals. `Update::store` is the whole bounded history, which already contains this round's samples. `Update::max_age` is how old the newest point of a series may be before it counts as stale. `Update::new` sets it to zero, which accepts only points of the current round, and the agent sets it to one and a half intervals.
 - `Output` is where an observer writes. `output.finding(finding)` reports a finding. `output.sample(sample)` publishes a derived series, as a model does with its score. `output.fault(message)` reports that the observer could not do its work this round, without stopping it.
 
 Samples that an observer writes to `Output` enter the store after the pipeline has run, so observers see them from the next round.
@@ -132,6 +133,20 @@ An example with `raise_after = 3` and `clear_after = 3`:
 
 A model observer uses fixed counts: raise after 2 rounds and clear after 3.
 
+### Missing and short data
+
+A quiet round and a round without data are different, and the detectors keep them apart. Each series a rule looks at ends in one of three outcomes.
+
+| Outcome | When | Effect on the episode |
+| --- | --- | --- |
+| Evaluated | The series has a point from this round, and enough points since its last interruption | Counts as observed or quiet, as above |
+| Insufficient | The series has fewer points than the rule needs since it started or since its last interruption | The episode is held |
+| Unavailable | The newest point is older than `max_age`, or the model failed | The episode is held |
+
+A held episode is not raised, lowered or cleared, and its raise count is neither advanced nor reset. A stopped collector or a counter reset therefore cannot clear a real finding, and stale data cannot raise one. If the series never comes back it leaves the store after `store.stale_after` and the finding is cleared as "stopped reporting". A trend whose fit is too weak for a forecast counts as evaluated, because the observer did judge it. The model observer holds its episode the same way and publishes no score when a feature lacks a full window.
+
+The pipeline sums the outcomes per observer, and `sysora status` shows them as `EVALUATED`, `INSUFFICIENT` and `UNAVAILABLE`.
+
 ## Incidents and cooldown
 
 The `IncidentTracker` groups the findings of one domain into one incident, so a node that runs out of memory produces one incident and not one alert per symptom.
@@ -147,6 +162,14 @@ The `IncidentTracker` groups the findings of one domain into one incident, so a 
 ## Records
 
 The agent writes findings and incident changes as JSON lines. Each line has a `record` field, `finding` or `incident`, and a `resource` that says where it came from, so a log pipeline can route by cloud provider, node or pod. `at` is in Unix milliseconds. The values below are examples.
+
+Every record also carries a header, flattened into the object, so that a consumer can detect gaps:
+
+- `schema` is the record schema version, 2 at present. A record without it is read as schema 1.
+- `boot_id` is new for each agent run. It is built from the start time, the process id and a counter, and it is not a UUID.
+- `seq` starts at 1 in each run and counts findings and incident events together. A jump means missing records, a drop to 1 with a new `boot_id` means a restart, and a repeated pair means a replay.
+
+The examples below leave the header out for width. A real line starts `{"record":"finding","schema":2,"boot_id":"19b2f0c8a40-3a7f-0","seq":41,`.
 
 ```json
 {"record":"finding","resource":{"host.name":"node-1","service.name":"sysora-agent","service.version":"0.1.0-dev","virtualization":"virtual"},"at":1760000000000,"observer":"threshold","rule":"storage.filesystem_full","domain":"storage","severity":"critical","phase":"raised","metric":"fs.used_percent","labels":{"device":"/dev/vda1","fstype":"ext4","mount":"/"},"summary":"Filesystem is nearly full: fs.used_percent{device=\"/dev/vda1\",fstype=\"ext4\",mount=\"/\"} is 96.2 (above 95)","evidence":{"threshold":95.0,"value":96.2}}
