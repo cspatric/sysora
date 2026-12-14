@@ -97,6 +97,16 @@ That output comes from a real 61 second trace of a host whose two filesystems we
 
 Repeat `--run` for every run. `--format json` prints the same numbers for another tool, and `--seed` changes the bootstrap. The exit code is 2 for input that cannot be read.
 
+### Comparing two detectors
+
+`compare` scores the alerts of a run and a baseline on the same runs and prints both tables with the difference, paired by run:
+
+```console
+$ sysora-ml compare --run trace.jsonl timeline.toml alerts.jsonl
+```
+
+The difference is the first detector minus the second. Its interval resamples the runs of both detectors together, so a run that is hard for one is hard for the other, and it needs at least five runs. A statistic that one side cannot compute has no difference, and the report says why.
+
 ### Baseline B1
 
 `--baseline b1` makes the alerts from the trace and takes no alert file:
