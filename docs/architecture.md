@@ -40,7 +40,7 @@ The v0.1 release line builds the per-host part of the first diagram, up to the s
 | Compact models on the host | The model pack format, the loader, the checks and the inference are implemented and tested with synthetic weights. No trained model exists | `crates/models`, `ml/` |
 | Structured incident | Implemented as records | `crates/observers`, `crates/agent` |
 | Offline detection of the environment | Implemented | `crates/cloud`, `crates/host` |
-| The `sysora` command line | `run`, `snapshot`, `status`, `health`, `doctor`, `config`, `models` and `version`. There is no `sysora incidents` | `crates/cli` |
+| The `sysora` command line | `init`, `run`, `snapshot`, `status`, `health`, `doctor`, `config`, `models`, `replay`, `trace` and `version`, and a menu on a first run. `init` asks only for the settings that the agent reads today. There is no `sysora incidents` | `crates/cli`, `crates/prompt` |
 | eBPF, journald, systemd and runtime collectors | Conceptual | |
 | Redaction, log fingerprints, adaptive sampling | Conceptual | |
 | Hub, gRPC over mTLS, bounded spool, embedded store | Conceptual | |
@@ -373,7 +373,7 @@ sysora/
   Cargo.toml
   crates/
     telemetry/ event-engine/ host/ cloud/ collectors/
-    models/ observers/ agent/ cli/
+    models/ observers/ agent/ prompt/ cli/
   ml/
   deploy/
     config/ kubernetes/ systemd/
@@ -393,6 +393,7 @@ sysora/
 | `crates/models` | The model pack format, the integrity checks and the inference. |
 | `crates/observers` | The `Observer` trait, the pipeline, the detectors, the model observer, hysteresis, incidents and the default rules. |
 | `crates/agent` | The loop, the configuration, the sinks and the status file. |
+| `crates/prompt` | Terminal prompts, a spinner and a virtual screen for tests. |
 | `crates/cli` | The `sysora` binary. |
 | `ml/` | Python tooling that builds and verifies model packs. It holds no training code yet. |
 | `deploy/` | The systemd unit, the example configurations and the Kubernetes manifests. |
