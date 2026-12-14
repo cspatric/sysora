@@ -173,6 +173,10 @@ class BootstrapTests(unittest.TestCase):
         self.assertIsNone(result.value)
         self.assertIsNotNone(result.reason)
 
+    def test_the_caller_names_why_there_is_nothing_to_measure(self) -> None:
+        result = estimate([run()] * 6, recall, missing="the timelines have no faults")
+        self.assertEqual(result.reason, "the timelines have no faults")
+
     def test_a_paired_difference_compares_the_same_runs(self) -> None:
         better = self.runs([1] * 6)
         worse = self.runs([0, 0, 1, 0, 0, 0])

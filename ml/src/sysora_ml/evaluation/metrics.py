@@ -231,10 +231,11 @@ def estimate(
     *,
     resamples: int = DEFAULT_RESAMPLES,
     seed: int = 0,
+    missing: str = "there is nothing to measure it on",
 ) -> Estimate:
     value = statistic(runs)
     if value is None:
-        return Estimate(None, None, "there is nothing to measure it on")
+        return Estimate(None, None, missing)
     interval = bootstrap(runs, statistic, resamples=resamples, seed=seed)
     if interval is None:
         reason = (
