@@ -13,6 +13,7 @@ use sysora_prompt::{PromptError, Prompter};
 use crate::args::InitArgs;
 use crate::{CliError, Outcome};
 
+pub(crate) use flow::{TAGLINE, configure, settle};
 pub(crate) use session::{Session, open_terminal};
 pub use setup::SetupError;
 

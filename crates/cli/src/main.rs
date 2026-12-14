@@ -1,14 +1,17 @@
+use std::ffi::OsString;
 use std::io::{self, Write};
 use std::process::ExitCode;
 
 use clap::Parser;
-use sysora_cli::{Cli, execute, report};
+use sysora_cli::{Cli, execute, report, welcome};
 
 fn main() -> ExitCode {
-    let cli = Cli::parse();
+    let arguments: Vec<OsString> = std::env::args_os().collect();
     let mut out = io::stdout().lock();
     let mut err = io::stderr().lock();
-    match execute(cli, &mut out, &mut err) {
+    let result = welcome(&arguments, &mut out, &mut err)
+        .unwrap_or_else(|| execute(Cli::parse_from(&arguments), &mut out, &mut err));
+    match result {
         Ok(outcome) => outcome.exit_code(),
         Err(error) if error.is_broken_pipe() => ExitCode::SUCCESS,
         Err(error) => {

@@ -9,6 +9,7 @@ mod locations;
 mod logging;
 mod outcome;
 mod render;
+mod welcome;
 
 #[cfg(test)]
 mod testing;
@@ -23,3 +24,4 @@ pub use error::{CliError, report};
 pub use init::SetupError;
 pub use locations::Locations;
 pub use outcome::Outcome;
+pub use welcome::welcome;
