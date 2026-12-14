@@ -269,6 +269,8 @@ Rates and percentages that depend on the previous round, such as `cpu.usage_perc
 
 A block device that is mounted in several places is measured once, at its first mount.
 
+An `overlay` mount other than `/` that the agent may not read is noted as `denied` on its own series, and the collector is not marked degraded. An overlay answers `statvfs` with the figures of the filesystem under its upper directory (checked on a Linux 7.0 kernel, by mounting an overlay in an unprivileged user namespace and comparing the two `statfs` results), and that filesystem has its own mount. A non-root agent meets this with the root filesystems of containers when the runtime keeps its storage outside the default `/var/lib/docker`, which the default `exclude_mount_prefixes` does not cover. Every other failure, and a denied `/`, still degrades the collector.
+
 ### `collectors.disk`
 
 | Key | Type | Default | Meaning |
