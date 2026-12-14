@@ -2,9 +2,11 @@
 
 All notable changes to this project are documented in this file.
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The project will follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html) once it has a release. Nothing has been released yet, so everything built so far is listed under Unreleased.
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Version 0.1.0-alpha.1 is the first release, and until 1.0 anything can change between versions.
 
 ## [Unreleased]
+
+## [0.1.0-alpha.1] - 2026-12-14
 
 ### Added
 
@@ -81,4 +83,5 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The npm launcher installed its signal handlers after it started the binary, so a signal that arrived first ended the launcher and left the binary running. It installs them first, and a binary that ends with SIGUSR1 gives the status 138 and no longer starts the Node inspector in the launcher.
 - `scripts/lab-run.sh` read `SYSORA_LAB_CONDITIONS` only when it wrote the timeline, after the whole run, so an unreadable file lost the run. It now refuses that value with exit code 2 before it starts anything.
 
-[Unreleased]: https://github.com/cspatric/sysora/commits/main
+[Unreleased]: https://github.com/cspatric/sysora/compare/v0.1.0-alpha.1...HEAD
+[0.1.0-alpha.1]: https://github.com/cspatric/sysora/releases/tag/v0.1.0-alpha.1
