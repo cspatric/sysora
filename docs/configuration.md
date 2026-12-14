@@ -13,10 +13,10 @@ error: invalid configuration: TOML parse error at line 1, column 2
   |
 1 | [agnet]
   |  ^^^^^
-unknown field `agnet`, expected one of `agent`, `paths`, `store`, `collectors`, `observers`, `models`, `sinks`, `status`, `logging`
+unknown field `agnet`, expected one of `agent`, `paths`, `store`, `collectors`, `observers`, `models`, `sinks`, `status`, `recorder`, `logging`
 ```
 
-- The agent validates the whole configuration before it starts: an interval under 1 second, a `store.stale_after` under three intervals, `store.max_series = 0`, a file sink with an empty path or a zero `max_bytes`, an empty status path while the status file is enabled, a zero model budget while models are enabled, an unknown log level and any invalid observer rule are all refused.
+- The agent validates the whole configuration before it starts: an interval under 1 second, a `store.stale_after` under three intervals, `store.max_series = 0`, a file sink with an empty path or a zero `max_bytes`, an empty status path while the status file is enabled, an empty recorder path or a zero recorder `max_bytes` while the recorder is on, a zero model budget while models are enabled, an unknown log level and any invalid observer rule are all refused.
 - Durations are strings such as `"500ms"`, `"10s"`, `"1m 30s"` or `"2h"`. The units are `ns`, `us`, `ms`, `s`, `m`, `h`, `d` and `w`, the numbers are whole, and a bare number is rejected. The same form is used by `--wait` on the command line.
 - A list that you set replaces the built-in list. This holds for `collectors.enabled`, for the filter lists of each collector, and for `sinks`. Rules are the exception: custom rules are added to the default rules, as described in [Writing custom rules](#writing-custom-rules).
 - The file is read once, at start. Change it and restart the agent. Reloading on SIGHUP is Conceptual.
@@ -33,6 +33,7 @@ unknown field `agnet`, expected one of `agent`, `paths`, `store`, `collectors`, 
 | [`models`](#models) | whether to load the installed model pack, where it is, and the memory budget |
 | [`sinks`](#sinks) | where records go |
 | [`status`](#status) | the status file that `sysora status` and `sysora health` read |
+| [`recorder`](#recorder) | the trace of each round's input, for replay |
 | [`logging`](#logging) | the level and the format of the agent's own logs |
 
 The complete default configuration, as `sysora config show` prints it, is:
@@ -178,6 +179,12 @@ kind = "stdout"
 [status]
 enabled = true
 path = "/run/sysora/status.json"
+
+[recorder]
+enabled = false
+path = "/var/lib/sysora/trace.jsonl"
+max_bytes = 67108864
+keep = 3
 
 [logging]
 level = "info"
@@ -341,6 +348,21 @@ The agent rewrites the status file after every round, and once more when it stop
 | --- | --- | --- | --- |
 | `enabled` | boolean | `true` | Write the status file. With `false`, `sysora status` has nothing to read and `sysora health` always fails. |
 | `path` | path | `"/run/sysora/status.json"` | Where to write it. The directory is created if the agent may. In a container with a read-only root filesystem, mount a writable volume there. |
+
+## `recorder`
+
+The recorder writes the samples and the series interruptions of every round to a trace, so that `sysora replay` can run the analysis on them again. It is off by default. The trace format, what it costs and what a replay can and cannot test are in [Recording and replay](recording.md).
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `enabled` | boolean | `false` | Record each round. |
+| `path` | path | `"/var/lib/sysora/trace.jsonl"` | The trace file. The directory is created if it is missing. Every run starts a new file, and the file of the previous run becomes `<path>.1`. |
+| `max_bytes` | integer, above 0 | `67108864` (64 MiB) | When a round would take the file past this size, the file is rotated first, and the new file starts with its own header so that it replays alone. |
+| `keep` | integer | `3` | Rotated files kept, named `<path>.1` (newest) to `<path>.<keep>`. With `0`, the file is deleted at rotation. |
+
+A trace holds label values such as mount points, device names and the host name, so protect it like a log. At the default interval a trace grows by about 19 MB a day, and the defaults keep about 13 days.
+
+A recorder that cannot write is counted in the status, logged once and tried again on the next round. It does not stop the agent. A path that cannot be opened at start is an error, as for a file sink.
 
 ## `logging`
 
