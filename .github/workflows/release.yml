@@ -115,9 +115,7 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
 
   release:
-    needs:
-      - build
-      - image
+    needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
