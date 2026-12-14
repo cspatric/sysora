@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use sysora_telemetry::{Labels, Sample};
+use sysora_telemetry::{CapabilityState, Labels, Reason, ReasonCode, Sample};
 
 use crate::buffer::SampleBuffer;
 use crate::metric::{
@@ -11,6 +11,7 @@ use crate::parse::{parse_number, read_text};
 use crate::{CollectContext, CollectError, Collector};
 
 const RESOURCES: [&str; 3] = ["cpu", "memory", "io"];
+const CPU: &str = "cpu";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct PressureAverages {
@@ -65,6 +66,17 @@ fn parse_averages<'a>(
     }
 }
 
+fn note_undefined_full(context: &CollectContext<'_>, labels: &Labels) {
+    let reason = Reason::new(
+        ReasonCode::UndefinedByKernel,
+        "the kernel documents full cpu pressure as undefined at the system level and prints zeros \
+         only for compatibility",
+    );
+    for metric in [&PRESSURE_FULL_AVG10, &PRESSURE_FULL_AVG60, &PRESSURE_FULL_AVG300] {
+        context.notes().signal(metric, labels, CapabilityState::Unsupported, reason.clone());
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PressureCollector;
 
@@ -101,7 +113,9 @@ impl Collector for PressureCollector {
                 buffer.labeled(&PRESSURE_SOME_AVG60, &labels, some.avg60);
                 buffer.labeled(&PRESSURE_SOME_AVG300, &labels, some.avg300);
             }
-            if let Some(full) = pressure.full {
+            if resource == CPU {
+                note_undefined_full(context, &labels);
+            } else if let Some(full) = pressure.full {
                 buffer.labeled(&PRESSURE_FULL_AVG10, &labels, full.avg10);
                 buffer.labeled(&PRESSURE_FULL_AVG60, &labels, full.avg60);
                 buffer.labeled(&PRESSURE_FULL_AVG300, &labels, full.avg300);
@@ -118,9 +132,11 @@ impl Collector for PressureCollector {
 mod tests {
     use std::path::Path;
 
+    use sysora_telemetry::CapabilityState;
+
     use super::{PressureCollector, parse_pressure};
     use crate::Collector;
-    use crate::testing::{FakeHost, assert_close, count, has, value_where};
+    use crate::testing::{FakeHost, assert_close, count, has, signals, value_where};
 
     const MEMORY: &str = "\
 some avg10=1.50 avg60=0.75 avg300=0.25 total=123456
@@ -161,6 +177,32 @@ full avg10=0.50 avg60=0.20 avg300=0.10 total=9876
         assert_close(value_where(&samples, "pressure.full_avg60", "resource", "io"), 0.2);
         assert_eq!(count(&samples, "pressure.some_avg300"), 3);
         assert_eq!(count(&samples, "pressure.full_avg10"), 2);
+        assert_close(value_where(&samples, "pressure.full_avg10", "resource", "memory"), 0.5);
+    }
+
+    #[test]
+    fn the_system_level_cpu_full_line_is_never_emitted() {
+        let host = FakeHost::new();
+        host.proc(
+            "pressure/cpu",
+            "some avg10=12.00 avg60=8.00 avg300=4.00 total=555\n\
+             full avg10=0.00 avg60=0.00 avg300=0.00 total=0\n",
+        )
+        .proc("pressure/memory", MEMORY);
+        let context = host.context(0);
+        let samples = PressureCollector::new().collect(&context).unwrap();
+        assert_eq!(count(&samples, "pressure.full_avg10"), 1);
+        assert_close(value_where(&samples, "pressure.full_avg10", "resource", "memory"), 0.5);
+        assert!(!samples.iter().any(|sample| sample.metric.name().starts_with("pressure.full")
+            && sample.labels.get("resource") == Some("cpu")));
+        assert_eq!(
+            signals(&context),
+            [
+                ("pressure.full_avg10".to_owned(), CapabilityState::Unsupported),
+                ("pressure.full_avg60".to_owned(), CapabilityState::Unsupported),
+                ("pressure.full_avg300".to_owned(), CapabilityState::Unsupported),
+            ]
+        );
     }
 
     #[test]
