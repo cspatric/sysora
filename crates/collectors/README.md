@@ -58,7 +58,7 @@ The set keeps a capability registry that says why a source, or one signal of a s
 
 Every state carries a reason code and the time since it holds. `CollectorSet::capabilities` exposes the registry, `CollectorSet::status` reports the state of each collector, and `CollectionReport::changes` lists the transitions of a round, so an operator is told once when something changes and not every round.
 
-A collector reports a signal it cannot provide through `CollectContext::notes`, and the set keeps it registered for as long as the collector keeps noting it. Nothing is invented in its place: the sample is absent and the registry says why.
+A collector reports a signal it cannot provide through `CollectContext::notes`, and the set keeps it registered for as long as the collector keeps noting it. Nothing is invented in its place: the sample is absent and the registry says why. A file the kernel refuses is noted as `denied` with its path, where a file that does not exist is not noted at all.
 
 `CollectorHealth` remains as a summary of the capability state: `Healthy` for `available`, `Degraded` for `degraded` and `stuck`, and `Unavailable` for `unsupported`, `denied` and `disabled`.
 

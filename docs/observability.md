@@ -144,7 +144,7 @@ A collector never replaces a missing or impossible reading with a number. The ru
 
 ### Capabilities
 
-Every collector, and every signal inside one, has a capability state: `available`, `degraded`, `unsupported`, `denied`, `disabled` or `stuck`. Each state has a reason code, a detail and the time since it holds. A collector that the configuration leaves out is declared `disabled`. The agent logs a change once, at a level that matches its severity, and `sysora status` lists everything that is not available. The status file carries the whole registry. The design is in [ADR 0011](adr/0011-explicit-data-quality-and-capability-registry.md).
+Every collector, and every signal inside one, has a capability state: `available`, `degraded`, `unsupported`, `denied`, `disabled` or `stuck`. Each state has a reason code, a detail and the time since it holds. A collector that the configuration leaves out is declared `disabled`. The agent logs a change once, at a level that matches its severity, and `sysora status` lists everything that is not available. The status file carries the whole registry. A file that gates one series and that the kernel refuses is reported as a `denied` signal naming the series and the path, and the other series of the collector are still reported; a missing file is silent, because many kernels do not have it. The design is in [ADR 0011](adr/0011-explicit-data-quality-and-capability-registry.md).
 
 ### Agent vitals
 

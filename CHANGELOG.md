@@ -58,5 +58,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A cgroup working set that cannot be computed is omitted and not shown as `memory.current`. An unlimited file table has no fill level. A kernel without `MemAvailable` still reports total and swap.
 - A load average that is not finite or is negative is a parse error and no longer an infinite sample.
 - Files larger than 8 MiB are refused.
+- A file that gates one series and that the kernel refuses is reported as a `denied` signal with its path, and no longer treated as a missing file. In the cgroup collector a refused file degrades the source with the `permission denied` reason and the scope keeps its other readings.
 
 [Unreleased]: https://github.com/cspatric/sysora/commits/main
