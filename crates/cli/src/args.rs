@@ -78,6 +78,8 @@ pub enum Command {
     Version,
 }
 
+const ANSWERS: &str = "Answers (they need --non-interactive)";
+
 #[derive(Debug, Default, Args)]
 #[allow(clippy::struct_excessive_bools)]
 pub struct InitArgs {
@@ -95,6 +97,8 @@ pub struct InitArgs {
         long,
         value_parser = sysora_telemetry::duration::parse,
         value_name = "DURATION",
+        requires = "non_interactive",
+        help_heading = ANSWERS,
         help = "Time between two collection rounds (default: 10s)"
     )]
     pub interval: Option<Duration>,
@@ -103,25 +107,64 @@ pub struct InitArgs {
         value_delimiter = ',',
         value_parser = parse_collector,
         value_name = "LIST",
+        requires = "non_interactive",
+        help_heading = ANSWERS,
         help = "Collectors to enable, separated by commas (default: all of them)"
     )]
     pub collectors: Option<Vec<CollectorKind>>,
-    #[arg(long, value_enum, help = "Where the records go (default: stdout)")]
+    #[arg(
+        long,
+        value_enum,
+        requires = "non_interactive",
+        help_heading = ANSWERS,
+        help = "Where the records go (default: stdout)"
+    )]
     pub sink: Option<SinkChoice>,
-    #[arg(long, value_name = "PATH", help = "File for --sink file and --sink both")]
+    #[arg(
+        long,
+        value_name = "PATH",
+        requires = "non_interactive",
+        help_heading = ANSWERS,
+        help = "File for --sink file and --sink both"
+    )]
     pub sink_path: Option<PathBuf>,
-    #[arg(long, value_name = "PATH", help = "Status file (default depends on who runs it)")]
+    #[arg(
+        long,
+        value_name = "PATH",
+        requires = "non_interactive",
+        help_heading = ANSWERS,
+        help = "Status file (default depends on who runs it)"
+    )]
     pub status_path: Option<PathBuf>,
-    #[arg(long, conflicts_with = "status_path", help = "Do not write a status file")]
+    #[arg(
+        long,
+        conflicts_with = "status_path",
+        requires = "non_interactive",
+        help_heading = ANSWERS,
+        help = "Do not write a status file"
+    )]
     pub no_status: bool,
-    #[arg(long, help = "Record every round to a trace file")]
+    #[arg(
+        long,
+        requires = "non_interactive",
+        help_heading = ANSWERS,
+        help = "Record every round to a trace file"
+    )]
     pub record: bool,
-    #[arg(long, value_name = "PATH", requires = "record", help = "Trace file for --record")]
+    #[arg(
+        long,
+        value_name = "PATH",
+        requires_all = ["record", "non_interactive"],
+        help_heading = ANSWERS,
+        help = "Trace file for --record"
+    )]
     pub record_path: Option<PathBuf>,
     #[arg(
         long,
         value_parser = ["error", "warn", "info", "debug", "trace"],
         value_name = "LEVEL",
+        requires = "non_interactive",
+        help_heading = ANSWERS,
         help = "Log level (default: info)"
     )]
     pub log_level: Option<String>,
@@ -129,6 +172,8 @@ pub struct InitArgs {
         long,
         value_parser = ["text", "json"],
         value_name = "FORMAT",
+        requires = "non_interactive",
+        help_heading = ANSWERS,
         help = "Log format (default: text)"
     )]
     pub log_format: Option<String>,
@@ -250,15 +295,48 @@ mod tests {
 
     #[test]
     fn init_rejects_unknown_values_and_contradictory_options() {
+        fn with<'a>(extra: &[&'a str]) -> Vec<&'a str> {
+            ["init", "--non-interactive"].iter().chain(extra).copied().collect()
+        }
         let fail = |arguments: &[&str]| {
             Cli::try_parse_from(std::iter::once("sysora").chain(arguments.iter().copied())).is_err()
         };
-        assert!(fail(&["init", "--collectors", "memory,telepathy"]));
-        assert!(fail(&["init", "--interval", "soon"]));
-        assert!(fail(&["init", "--log-level", "loud"]));
-        assert!(fail(&["init", "--sink", "tape"]));
-        assert!(fail(&["init", "--no-status", "--status-path", "/tmp/s.json"]));
-        assert!(fail(&["init", "--record-path", "/tmp/t.jsonl"]));
+        assert!(fail(&with(&["--collectors", "memory,telepathy"])));
+        assert!(fail(&with(&["--interval", "soon"])));
+        assert!(fail(&with(&["--log-level", "loud"])));
+        assert!(fail(&with(&["--sink", "tape"])));
+        assert!(fail(&with(&["--no-status", "--status-path", "/tmp/s.json"])));
+        assert!(fail(&with(&["--record-path", "/tmp/t.jsonl"])));
+        assert!(!fail(&with(&["--record", "--record-path", "/tmp/t.jsonl"])));
+    }
+
+    #[test]
+    fn init_answer_options_are_refused_without_non_interactive() {
+        let parse_error = |arguments: &[&str]| {
+            Cli::try_parse_from(std::iter::once("sysora").chain(arguments.iter().copied()))
+                .unwrap_err()
+        };
+        let options: [&[&str]; 10] = [
+            &["--interval", "30s"],
+            &["--collectors", "memory"],
+            &["--sink", "file"],
+            &["--sink-path", "/tmp/records.jsonl"],
+            &["--status-path", "/tmp/status.json"],
+            &["--no-status"],
+            &["--record"],
+            &["--record", "--record-path", "/tmp/trace.jsonl"],
+            &["--log-level", "debug"],
+            &["--log-format", "json"],
+        ];
+        for extra in options {
+            let arguments: Vec<&str> = ["init"].iter().chain(extra).copied().collect();
+            let error = parse_error(&arguments);
+            assert_eq!(error.kind(), clap::error::ErrorKind::MissingRequiredArgument, "{extra:?}");
+            assert!(error.to_string().contains("--non-interactive"), "{extra:?}: {error}");
+        }
+        for flag in ["--dry-run", "--force", "--no-animation"] {
+            assert!(Cli::try_parse_from(["sysora", "init", flag]).is_ok(), "{flag}");
+        }
     }
 
     #[test]
