@@ -19,7 +19,7 @@ The original specification (`Sysora.md`) sketches the agent configuration in YAM
 
 The configuration is a **TOML** document, deserialized into Rust types by `serde`.
 
-- **File selection.** `--config <PATH>` or `SYSORA_CONFIG` names the file. Without either, `/etc/sysora/sysora.toml` is used when it exists, and the built-in defaults otherwise. An explicit path that cannot be read or parsed is an error.
+- **File selection.** `--config <PATH>` or `SYSORA_CONFIG` names the file. Without either, `/etc/sysora/sysora.toml` is used when it exists, and the built-in defaults otherwise. An explicit path that cannot be read or parsed is an error. Amended on 2026-12-14: the search gained a user file, see [Later change](#later-change).
 - **Per-key defaults.** Every key has a default, and an empty document equals the default configuration. A file lists only what it changes.
 - **Strict keys.** An unknown key is an error at every level: tables, sink entries and rule entries. The error names the key and its position. The model manifest is the one exception, because it is written by a different tool and has to stay readable by older agents (see [observers.md](../observers.md#the-model-pack)).
 - **Plain values.** Durations are strings such as `"10s"` or `"2m"`. Enumerations are lowercase strings. Lists are TOML arrays and arrays of tables.
@@ -55,3 +55,7 @@ The configuration is a **TOML** document, deserialized into Rust types by `serde
   - Decide whether to add a `schema` key once the keys settle.
   - Consider generating a JSON Schema from the Rust types, for editor validation (Conceptual).
   - Reload on SIGHUP (Conceptual) needs its own decision about which keys can change while the agent runs.
+
+## Later change
+
+**2026-12-14.** The file selection above gained a user file, which [ADR 0019](0019-interactive-setup-in-the-cli.md) proposes and the command line implements. Without `--config` or `SYSORA_CONFIG`, the first file that exists of these is used: `$XDG_CONFIG_HOME/sysora/sysora.toml` or `~/.config/sysora/sysora.toml`, which root never reads, and then `/etc/sysora/sysora.toml`. With none of them, the built-in defaults apply. A file that exists and cannot be read or parsed is an error, and the search does not go on to the next file. The rest of this decision stands, and the text above is kept as it was written, except for the pointer to this note.
