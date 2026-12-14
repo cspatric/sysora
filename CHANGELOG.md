@@ -9,14 +9,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - A release runbook, `docs/releasing.md`: the version pull request, the tag, the workflow, publishing to npm, the checks afterwards and what cannot be undone.
+- `sysora init`, a guided setup that writes the configuration file. On a terminal it shows a banner, looks at the host while a spinner turns, and asks for the interval, the collectors, the container groups, the sinks, the status file, the recorder, the log level and format, and the memory for models. It asks only for settings that the agent reads today, so it offers no provider, credential or authority setting. The file lists only what differs from the defaults, is parsed back and compared before anything is written, and is written atomically. An existing file is replaced only with `--force` or after a confirmation, and a backup named `<file>.bak-YYYYMMDD-HHMMSS` is kept. `--non-interactive` builds the same file from the defaults and the options `--interval`, `--collectors`, `--sink`, `--sink-path`, `--status-path`, `--no-status`, `--record`, `--record-path`, `--log-level` and `--log-format`, which are a usage error without it, `--dry-run` prints it, and `--output` chooses where it goes. Without a terminal and without `--non-interactive` it refuses. It does not load the current configuration, so it works when that file is broken (`sysora-cli`).
+- A menu on a first run. `sysora` with no argument, on a terminal, with `SYSORA_CONFIG` unset and no configuration file in any place of the search, offers to set up Sysora, check the host, show the commands or exit. npm runs no install script, so this is what a person sees after `npm install -g sysora@next`. Every other invocation behaves as before (`sysora-cli`).
+- `sysora-prompt`, the terminal prompts of the setup: single and multiple choice, yes or no and text input with validation, a spinner for a running task, an animated banner, and a scripted terminal with a virtual screen, so that every path is tested without a terminal. It adds no package to the lock file besides itself, and only `sysora-cli` depends on it (`sysora-prompt`).
+- A user configuration file. The commands look for `$XDG_CONFIG_HOME/sysora/sysora.toml` or `~/.config/sysora/sysora.toml` before `/etc/sysora/sysora.toml`, and root never reads the user file. A file that is found and is invalid is an error and never falls through to the next one (`sysora-cli`).
 
 ### Changed
 
 - The Kubernetes kustomization pins the image to the pre-release `0.1.0-alpha.1` instead of a placeholder tag.
+- `sysora doctor` shows the configuration line as information when no configuration file was found, as `` built-in defaults, no file found, `sysora init` creates one ``, and as a pass only when a file was loaded. The counts in its summary change with it (`sysora-cli`).
+- A command that the user cancels exits with 130. Only the setup of `sysora init` and the menu can be cancelled, with Esc, Ctrl-C, SIGINT, SIGTERM or SIGHUP, and they write nothing (`sysora-cli`).
 
 ### Fixed
 
 - The read-only container examples in the deployment guide mount `/run/sysora` with `uid=65532,gid=65532`. Without those options the agent could not write its status file in the volume, and the health check never passed.
+- The filesystem collector no longer reports itself degraded when an agent that is not root cannot read the overlay mount of a container, which happens when the container runtime keeps its storage outside `/var/lib/docker`. Such an overlay other than `/` is still noted as denied on its series, but it does not mark the collector degraded or count in the totals of a degradation. A denied `/` and every other failure are reported as before (`sysora-collectors`).
+- `sysora doctor` reports a missing model pack as information and not as a warning, because no pack has been published and the agent then runs on its statistical observers alone. A pack that is present but invalid still fails the check, and a model that the loader rejects still warns (`sysora-cli`).
 
 ## [0.1.0-alpha.1] - 2026-12-14
 
