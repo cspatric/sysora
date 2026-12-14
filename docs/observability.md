@@ -38,7 +38,7 @@ Once per `agent.interval`, 10 seconds by default, the agent runs its collectors 
 - A collector that fails does not stop the others. It is retried after skipping 1, then 2, then 4 rounds, and so on up to 32, and `sysora status` shows its state.
 - A collector whose data source is missing or cannot be read, and that has never worked, is shown as `unavailable` and is not counted as an error. One that worked before and then fails is `degraded`.
 - Rates and percentages that need two readings, such as `cpu.usage_percent`, the `*_stall_percent` metrics and every `*_per_second` metric, appear from the second round.
-- Samples stay in memory. Only findings and incidents leave the agent, as records.
+- Samples stay in memory. The recorder, which is off by default, is the exception: it writes the samples of every round to a trace file on the host, see [Recording and replay](recording.md). Only findings and incidents are written as records, to the sinks.
 
 ### Collector metrics
 
@@ -182,7 +182,7 @@ A loaded model publishes one series, `model.score`, with the label `model=<id>`.
 - Secrets, request bodies and sensitive content are **not collected by default**.
 - Every event identifies PID, cgroup, host, service, deployment and timestamp. The pipeline must cope with **PID reuse** and **divergent clocks**.
 
-In v0.1 the agent sees only what the kernel exports through procfs, sysfs and cgroup v2, and only for the namespaces it runs in. [What a container cannot see](deployment.md#what-a-container-cannot-see) lists what changes in a container. A sample carries a metric name, labels and a timestamp. It carries no PID or deployment, so PID reuse does not arise yet. The store rejects a sample whose timestamp goes backwards, and a clock that moves backwards does not make the agent unhealthy.
+In v0.1 the agent sees only what the kernel exports through procfs, sysfs and cgroup v2, and only for the namespaces it runs in. [What a container cannot see](deployment.md#what-a-container-cannot-see) lists what changes in a container. A sample carries a metric name, labels and a timestamp. It carries no PID or deployment, so PID reuse does not arise yet. The store rejects a sample that is up to one second older than the newest point of its series, and counts it in `agent.samples_rejected_total`. A larger step back is taken as a change of the clock: the sample is accepted, the series records an interruption with the reason `clock_step`, and the windows that observers read start at that sample. A clock that moves backwards does not make the agent unhealthy.
 
 ## Event Intelligence Engine
 
@@ -285,7 +285,7 @@ What exists in v0.1:
 
 | Design intent | In v0.1 |
 |---|---|
-| Tokio, bounded channels, ring buffers and batching | Ring buffers are implemented, one per series, bounded by `store.capacity_per_series` and `store.max_series`. The agent is synchronous. It has no async runtime and no channel between stages, and one extra thread waits for SIGINT and SIGTERM. Records go to the sinks once per round. Tokio, channels and batching are Conceptual. |
+| Tokio, bounded channels, ring buffers and batching | Ring buffers are implemented, one per series, bounded by `store.capacity_per_series` and `store.max_series`. The agent is synchronous. It has no async runtime and no channel between stages. Besides the main thread, a thread named `sysora-signals` waits for SIGINT and SIGTERM, and a round starts short-lived threads for two collectors, see the paragraph below the table. Records go to the sinks once per round. Tokio, channels and batching are Conceptual. |
 | Backpressure that never blocks applications | No application talks to the agent, so nothing can block one. Sinks are written inside the round, so a sink that never returns stalls the round. Hangs are not isolated. The status file stops updating, and `sysora health` fails. |
 | Adaptive sampling, priorities, TTLs, deduplication, circuit breakers and jitter | Partly. A failing collector backs off, which acts as a circuit breaker. A series that stops reporting expires after `store.stale_after`. Hysteresis and one incident per domain reduce repeats. The schedule has no jitter. Adaptive sampling and priorities are Conceptual. |
 | Bounded disk spool | Not implemented. The file sink is bounded to `keep` + 1 files of at most `max_bytes` each. It is a log, not a spool for delayed delivery. |
@@ -293,6 +293,8 @@ What exists in v0.1:
 | No continuous syscall tracing | Not applicable until eBPF exists. |
 | Bound label cardinality | Implemented. The store holds at most `store.max_series` series, and each collector caps the mounts, devices, interfaces or cgroups it measures. |
 | Watchdog, graceful shutdown and a health check | Graceful shutdown and the health check are implemented. SIGINT and SIGTERM flush the sinks and write a final status, and `sysora health` reads the status file. There is no watchdog. |
+
+**Threads.** The agent has its main thread and `sysora-signals`. Two collectors add short-lived threads inside a round, so that a read that blocks cannot stop it. The filesystem collector starts `sysora-statvfs`, one thread for each mount it probes, and starts all the threads of a batch before it reads any result, so up to `collectors.filesystem.max_mounts` of them can exist at the same time. When `collectors.cgroup.names` is enabled, the cgroup collector starts `sysora-container-names` for the request to the container runtime, at most once per `retry` while a container has no name and never more than one at a time, see [`collectors.cgroup.names`](configuration.md#collectorscgroupnames). Verify: the systemd unit sets `TasksMax=64`, which is also the default of `max_mounts`, so a host with many mounts may be unable to start every probe. The mount would then be skipped and the filesystem collector reported degraded. This comes from reading the code and has not been tested on such a host.
 
 ## Initial targets (to validate, not guarantees)
 
@@ -316,13 +318,15 @@ A first measurement exists. It is a smoke test of the footprint, not the validat
 | 1 s | 40 s | 0.25% | 5.2 MiB | 2 |
 | 10 s, the default | 60 s | 0.02% | 4.9 MiB | 2 |
 
-The agent exited with status 0 on SIGTERM, and the release binary is 3.0 MB. `scripts/footprint.sh`, or `make footprint`, repeats the measurement with any binary, interval and duration. Over a short run at the default interval the CPU share is below the resolution of the clock ticks that `/proc` reports, so use a run of a minute or more.
+The agent exited with status 0 on SIGTERM. The two threads are the main thread and `sysora-signals`. The short-lived threads that some collectors start inside a round, listed under [Performance and isolation](#performance-and-isolation), are not in that number. `scripts/footprint.sh`, or `make footprint`, repeats the measurement with any binary, interval and duration. Over a short run at the default interval the CPU share is below the resolution of the clock ticks that `/proc` reports, so use a run of a minute or more.
+
+The measurement did not record the commit it ran on, and it found a release binary of 3.0 MB. The release build at commit 8bc0352 is 3.5 MB (3,520,128 bytes): an x86_64 executable linked dynamically against glibc and stripped, built with the release profile of the workspace `Cargo.toml` (`lto = "thin"`, `codegen-units = 1`, `strip = "symbols"`). The CPU and memory figures above were not repeated on that build. The release workflow builds musl binaries, and their size was not measured.
 
 What this does not show: a long run in which the ring buffers fill, a host with thousands of series or hundreds of containers, a loaded model pack, incidents in progress, a 4 GB host, and the effect on a workload. The targets for those stay unmeasured.
 
 ### Cross-checking the values
 
-`scripts/cross-check.sh BINARY`, or `make cross-check`, takes a snapshot of three seconds and compares what it sees with other tools on the same host: `free` for memory and swap, `df` for every filesystem it can read, `/proc/loadavg` and `/proc/uptime`, `vmstat` for CPU, `ss` for established connections and `iostat` for the block devices. To give the disk collector something to measure, it writes a few hundred megabytes with direct I/O to the temporary directory while it runs. It exits 1 if any value is outside its tolerance, and it says which one.
+`scripts/cross-check.sh BINARY`, or `make cross-check`, takes a snapshot of three seconds and compares what it sees with other tools on the same host: `free` for memory and swap, `df` for every filesystem it can read, `/proc/loadavg` and `/proc/uptime`, `vmstat` for CPU, `ss` for established connections and `iostat` for the block devices. To give the disk collector something to measure, it writes with direct I/O to the temporary directory while it runs, at most 819 MB (200,000 blocks of 4 KiB) and for at most four seconds. It needs `free`, `df`, `vmstat`, `jq`, `awk` and `ss`, and exits 2 with a message that names the first one it does not find. `iostat` is optional: without it the check of the block devices is skipped, and the output says so. It exits 1 if any value is outside its tolerance, and it says which one.
 
 The tolerances are not zero, because the tools read the kernel at slightly different instants: nothing for totals, a percentage point for memory, half a point for filesystem fill, 15 points for CPU and for busy time, and 30% for disk rates. On the development machine (kernel 7.0, one NVMe device, one SATA device, a swap device and zram) four consecutive runs gave 39 checks and no difference. With a sustained write of about 115 MB/s, `iostat` and the agent gave 27,915 and 27,916 write operations a second, and 44.80% busy against 44.80%.
 

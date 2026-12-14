@@ -104,6 +104,24 @@ class EvaluationTests(RunFilesCase):
         self.assertEqual((score.faults, score.detected, score.relevant), (1, 1, 1))
         self.assertEqual(score.delays_ms, (5 * INTERVAL_MS,))
 
+    def test_a_finding_with_evidence_windows_is_scored_like_one_without(self) -> None:
+        at = START + 205 * INTERVAL_MS
+        record = json.loads(finding(at))
+        record["windows"] = [
+            {
+                "metric": "mem.used_percent",
+                "labels": {},
+                "from": at - 2 * INTERVAL_MS,
+                "to": at,
+                "points": 3,
+                "bounded_by": {"at": at - 2 * INTERVAL_MS, "reason": "counter_reset"},
+            }
+        ]
+        self.alerts.write_text(json.dumps(record) + "\n", encoding="utf-8")
+        score, _ = evaluate_run(RunFiles(self.trace, self.timeline, self.alerts), None)
+        self.assertEqual((score.faults, score.detected, score.relevant), (1, 1, 1))
+        self.assertEqual(score.delays_ms, (5 * INTERVAL_MS,))
+
     def test_the_baseline_makes_its_own_alerts(self) -> None:
         score, _ = evaluate_run(RunFiles(self.trace, self.timeline), "b1")
         self.assertEqual((score.faults, score.detected), (1, 1))

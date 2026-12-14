@@ -63,7 +63,7 @@ The arguments after the output directory are the lead, the fault and the tail in
 | `memory-cgroup` | A service under a 256 MiB limit that fills 240 MiB of tmpfs, so only the service is pressed | `container` |
 | `none` | Nothing, for a fault-free run | none |
 
-The onset and the end come from the clock at the moment of injection, and the tolerance is 15 seconds before and 120 seconds after, because the load average lags a burst. `SYSORA_LAB_CONDITIONS` names a file of `[[condition]]` tables to append to the timeline. The fault is stopped and its file is removed when the script exits, also on failure.
+The onset and the end come from the clock at the moment of injection, and the tolerance is 15 seconds before and 120 seconds after, because the load average lags a burst. `SYSORA_LAB_CONDITIONS` names a file of `[[condition]]` tables to append to the timeline, and a value that is not a readable file is refused with exit code 2 before anything starts. The fault is stopped and its file is removed when the script exits, also on failure.
 
 This is not the fault catalog of the research plan. It has two faults and no storage, network or process faults, which need more care on a host that is not disposable.
 
@@ -75,7 +75,7 @@ This is not the fault catalog of the research plan. It has two faults and no sto
 $ scripts/lab-campaign.sh target/release/sysora runs
 ```
 
-The arguments are the binary and the output directory, and then the runs per fault and the fault-free runs, which default to 5 and 3. Each count is an integer from 0 to 9999, and they cannot both be zero. Five is the fewest runs for which the report gives an interval. `scripts/lab-campaign.sh target/release/sysora runs 8 4` makes 20 runs. The script refuses to start, with exit code 2, when the output directory exists and is not empty, so a campaign never overwrites another, when the binary is not an executable file, when `lab-run.sh` is not an executable file next to the script, and when `SYSORA_LAB_CONDITIONS` names a file that cannot be read, which `lab-run.sh` would only notice at the end of its first run.
+The arguments are the binary and the output directory, and then the runs per fault and the fault-free runs, which default to 5 and 3. Each count is an integer from 0 to 9999, and they cannot both be zero. Five is the fewest runs for which the report gives an interval. `scripts/lab-campaign.sh target/release/sysora runs 8 4` makes 20 runs. The script refuses to start, with exit code 2, when the output directory exists and is not empty, so a campaign never overwrites another, when the binary is not an executable file, when `lab-run.sh` is not an executable file next to the script, and when `SYSORA_LAB_CONDITIONS` names a file that cannot be read, as `lab-run.sh` does too.
 
 The runs go in a fixed order: for each number from 1, `cpu-burn` and then `memory-cgroup`, and last the fault-free runs. Each one has its own directory, `<fault>-<number>`, with the files that `lab-run.sh` writes, and the campaign adds nothing else:
 
@@ -200,10 +200,40 @@ The agent also had 26 alerts that matched the known conditions and were ignored.
 
 It is one host, two kinds of small synthetic fault, five runs of each and 32 minutes without a fault, so a rate per day is an extrapolation from half an hour and one event. The runs are development data: the sealed test split of the plan does not exist, and B1 is untuned. Nothing here concerns storage, network or process faults, other kernels, containers on a cloud host or models.
 
-The collector now derives the stall of each interval from `total`, and the default `cpu.pressure` rule reads it. Not done yet: repeat the campaign on a host with no other work, to see what happens to the delay and to the false alarms. The numbers above are those of the kernel average.
+The collector now derives the stall of each interval from `total`, and the default `cpu.pressure` rule reads it. The [second measurement](#second-measurement) repeats the campaign with it. The numbers above are those of the kernel average.
+
+## Second measurement
+
+The campaign was repeated after the collector began to derive the stall of each interval from `total` and the default `cpu.pressure` rule began to read it. It is the same protocol on the same host: 13 runs of at least 300 seconds at a one second interval, five of `cpu-burn`, five of `memory-cgroup` and three without a fault, with the same two known conditions, the same scoring and the models off. The agent was a release build of the tree after the stall share change and the cgroup path work, and before the evidence windows. It differs from the build of the first campaign in the `cpu.pressure` rule, whose thresholds and hysteresis did not change, and in the commits made in between to the cgroup collector, which are not expected to change a default metric or rule. The build of the first campaign was not kept, so that cannot be checked. The traces stay outside the repository.
+
+| | Agent, first campaign | Agent, second campaign | B1, second campaign |
+| --- | --- | --- | --- |
+| Faults detected | 10 of 10 | 10 of 10 | 10 of 10 |
+| Alerts | 22 | 55 | 531 |
+| Relevant, unattributed, spurious | 15, 4, 3 | 16, 19, 20 | 69, 315, 147 |
+| Precision | 0.68 [0.36, 1.00] | 0.29 [0.19, 0.55] | 0.13 [0.08, 0.21] |
+| False alarms per day | 133 [0, 498] | 886 [222, 2314] | 6513 [3057, 12111] |
+| Median delay | 10.0 s [3.0, 22.0] | 4.5 s [3.0, 6.0] | 3.0 s [3.0, 3.0] |
+| Delay of `cpu-burn` | 17.0 s to 23.9 s | 6.0 s to 6.6 s | not computed |
+| Delay of `memory-cgroup` | 3.0 s | 3.0 s | not computed |
+
+The agent also had 26 alerts that matched the known conditions and were ignored. Paired by run, the agent minus B1 is -5627 false alarms per day [-9846, -2714], 0.161 more precision [0.095, 0.368] and +1.5 s of delay [0.0, 3.0]. Recall does not differ.
+
+### What the second campaign shows
+
+- **CPU saturation is detected in about 6 s, where it took 17 s to 24 s.** In all five `cpu-burn` runs the first relevant alert is `cpu.pressure` on `pressure.some_stall_percent`, 6.0 s to 6.6 s after the onset. In the first campaign it was the same rule on `pressure.some_avg10`. The rule waits for six readings above 50%, and six readings take 6 s at a one second interval. The delay of `memory-cgroup` is the same 3.0 s. The median of 4.5 s mixes the two kinds of fault, so the two lines that follow it in the table say more.
+- **The false alarms rose, and the rule that changed raised none of them.** The agent had 39 alerts that its timelines do not admit, against 7, and `cpu.pressure` is not among their rules. 25 of them come from two runs, each with a burst of memory pressure, reclaim stall, I/O pressure, disk latency and iowait findings within one minute. In `cpu-burn-5` there are 12, from 74 s to 44 s before the onset, so before the fault was injected. In `memory-cgroup-4` there are 13, from 19 s to 64 s after it. The `memory-cgroup` fault runs with swap off, so its own pages cannot cause swapping, and the host does swap. That fits other work on the machine, and the traces do not prove it. The other 14 are 6 TCP retransmit findings, which the first campaign did not have, 5 forecasts that the root filesystem will fill and 3 swap usage findings. The root filesystem was nearly full during every run, but the known conditions name `fs.used_percent` and `fs.inodes_used_percent` and not the forecast of `fs.avail_bytes`, so those 5 count against the agent although the condition was real.
+- **The data do not say whether the detector got worse.** The intervals of the two campaigns overlap, from 222 to 498 false alarms per day and from 0.36 to 0.55 of precision. The code of B1 did not change and its alerts went from 229 to 531. B1 also reads the stall series that the trace now holds, so that rise shows only that the two campaigns were not made under the same conditions.
+
+### What the second campaign does not show
+
+It is the same host, the same two faults and five runs of each. The rule was changed after the first campaign showed the delay, so the ten faults of the first campaign were development data for that change. The second campaign checks it on fresh runs, and it is still not a test of it. The delay is a number of readings, six, so at the default interval of two seconds it would be twice as long as at the one second of these runs. The machine was in use during the runs, which makes the false alarm rate a property of the machine and the detector together. The protocol counts raised findings, and a disturbance that raises findings in memory, storage and CPU counts once for each.
+
+Not done yet: repeat the campaign on a host with no other work, and count incidents and not findings.
 
 ## What is not built
 
+- Scoring by incident, so that one disturbance counts once.
 - The fault injection orchestrator and its catalog. Without it there are no timelines to score, except by hand.
 - B2, the seasonal baseline, and B3 to B7.
 - The metrics of diagnosis, calibration, cost and stability.

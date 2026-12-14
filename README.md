@@ -12,19 +12,19 @@ It is also meant to be a showcase of applied engineering: systems programming, a
 
 The v0.1 observer agent is one Rust binary, `sysora`. It only reads the host.
 
-- **Collects.** 13 collectors read procfs, sysfs and cgroup v2, every 10 seconds by default: memory, vmstat, pressure, load, uptime, CPU, filesystems, disks, network interfaces, TCP, kernel limits, cgroups and the agent's own process. They produce 80 metrics, listed in [docs/observability.md](docs/observability.md#what-the-v01-agent-collects).
+- **Collects.** 13 collectors read procfs, sysfs and cgroup v2, every 10 seconds by default: memory, vmstat, pressure, load, uptime, CPU, filesystems, disks, network interfaces, TCP, kernel limits, cgroups and the agent's own process. They produce 82 metrics, listed in [docs/observability.md](docs/observability.md#what-the-v01-agent-collects).
 - **Detects.** Threshold, forecast, anomaly and shift detectors, with 47 default rules, hysteresis and incidents grouped by domain. The rules are in [docs/configuration.md](docs/configuration.md#default-rules) and can be changed in the configuration file.
 - **Runs small models as observers.** A model pack format, a loader that checks a SHA-256 digest and a memory budget, a pure Rust inference and the model observer exist and are tested with synthetic weights. **No trained model exists yet.** A missing or tampered model is rejected and the agent keeps running ([docs/observers.md](docs/observers.md)).
 - **Reports.** Findings and incidents are JSON lines on stdout and, optionally, in a rotating file. Logs go to stderr. A status file and `sysora health` serve as a container probe.
 - **Knows where it runs.** It detects the cloud provider, the orchestrator, the container runtime and virtualization offline, with no call to a metadata service. A container can observe its node through host mounts.
-- **Is configured by one strict TOML file.** Unknown keys are errors, and every key has a default ([docs/configuration.md](docs/configuration.md)).
+- **Is configured by one strict TOML file.** Unknown keys are errors, and every key has a default except the few that the reference marks as required, such as the `kind` of a sink and the identity of a custom rule ([docs/configuration.md](docs/configuration.md)).
 - **Has packaging files.** A `Dockerfile`, a hardened systemd unit and a Kubernetes DaemonSet are in the repository, with CI and release workflows. No release or image has been published, and the manifests have not been run on a cluster ([docs/deployment.md](docs/deployment.md)).
 
 The agent has not been benchmarked. A first smoke measurement on one machine, with no model pack and no workload, shows about 5 MiB of resident memory and 0.02% of one core at the default interval ([docs/observability.md](docs/observability.md#first-measurement)). The targets for a 4 GB host under a real workload are still unmeasured.
 
 ## What does not exist yet
 
-All of this is Conceptual: the Hub, the gRPC and mTLS transport, the Reasoner and any LLM, remediation, the policy engine and the executor, eBPF and journald collection, configuration reload on SIGHUP, the npm package, trained model weights, signed releases, the Console and SDK, and the Lab. [docs/roadmap.md](docs/roadmap.md) has the v0.1 checklist and the milestones after it.
+All of this is Conceptual: the Hub, the gRPC and mTLS transport, the Reasoner and any LLM, remediation, the policy engine and the executor, eBPF and journald collection, configuration reload on SIGHUP, the published npm package, trained model weights, signed releases, the Console and SDK, and the Lab. The agent does not handle SIGHUP: the signal ends it at once, so restart the agent to apply a change to its configuration. [docs/roadmap.md](docs/roadmap.md) has the v0.1 checklist and the milestones after it.
 
 ## Quick start
 
@@ -103,6 +103,8 @@ These commands exist. [docs/cli.md](docs/cli.md) has the options, the output and
 | `sysora doctor` | Check the configuration, the host and the model pack |
 | `sysora config check`, `sysora config show` | Validate the configuration, or print the effective one |
 | `sysora models list`, `sysora models verify` | List the models of the pack, or verify their digests |
+| `sysora replay` | Run the analysis again over a recorded trace |
+| `sysora trace` | Summarise a recorded trace |
 | `sysora version` | Print the version and the build target |
 
 ### Planned CLI (conceptual — does not exist yet)

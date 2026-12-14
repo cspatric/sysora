@@ -74,15 +74,17 @@ The audit work has a limit that applies to every `audit` tag: it covered one ker
 
 ## What exists
 
+This table is the baseline of the audit, the state of commit `83915d6`. It is not updated as the work goes on: the [roadmap](roadmap.md) and the [changelog](../CHANGELOG.md) record what changed since. A line that is now clearly out of date keeps its baseline figure and adds the present state after `Now:`.
+
 | Area | State |
 |---|---|
-| Collectors | 13: CPU, memory, load, uptime, disk, filesystem, network, TCP, vmstat, pressure, cgroup, process, limits. About 76 metric names and 123 to 130 series per snapshot |
+| Collectors | 13: CPU, memory, load, uptime, disk, filesystem, network, TCP, vmstat, pressure, cgroup, process, limits. About 76 metric names and 123 to 130 series per snapshot. Now: 82 metrics in the catalog, four of them the `agent.*` metrics of the process collector |
 | Store | Ring buffer of 360 points per series, at most 4,096 series, first come first served, stale series evicted |
 | Evaluators | 47 default rules across threshold, forecast, anomaly and shift evaluators, with hysteresis, and incidents grouped by domain |
 | Models | A pack format with integrity checks and a memory budget, a dense network forward pass (`mlp` only), and a model observer. No trained model exists |
 | Records | Findings and incident events as JSON lines on stdout and in a rotating file |
 | Operations | Status file, `sysora health` probe, `doctor`, strict TOML configuration, Dockerfile, hardened systemd unit and a DaemonSet |
-| Tests | 619, with fake hosts and fixtures. No fuzzing, no property tests, no benchmarks in CI |
+| Tests | 619, with fake hosts and fixtures. No fuzzing, no property tests, no benchmarks in CI. Now: 902 by the same count, which is 888 `#[test]` attributes and 14 README examples against 605 and 14 at the baseline. The last full run passed 899 of them and ignored 3. Among them is a damaged-file test of the collectors, `crates/collectors/tests/robustness.rs`, which runs every collector on randomly damaged files of a fake host. CI runs it with 400 seeds, and `.github/workflows/nightly.yml` runs it every day with 150,000 seeds, although that workflow has not run on GitHub yet. This is seeded random damage and not coverage-guided fuzzing |
 
 ## Findings
 

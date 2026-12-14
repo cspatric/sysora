@@ -58,7 +58,7 @@ The unit is hardened:
 | Setting | Effect |
 | --- | --- |
 | `DynamicUser=yes` | Runs as a transient unprivileged user. No account to create. |
-| `RuntimeDirectory=sysora`, `LogsDirectory=sysora`, `StateDirectory=sysora` | Creates `/run/sysora` (status file), `/var/log/sysora` (file sink) and `/var/lib/sysora` for the user. The agent writes only the first two. |
+| `RuntimeDirectory=sysora`, `LogsDirectory=sysora`, `StateDirectory=sysora` | Creates `/run/sysora` (status file), `/var/log/sysora` (file sink) and `/var/lib/sysora` for the user. The agent writes the first two, and `/var/lib/sysora` only when the recorder is on, because the default trace path is `/var/lib/sysora/trace.jsonl`. |
 | `NoNewPrivileges=yes`, empty `CapabilityBoundingSet` and `AmbientCapabilities` | No privilege and no capability. |
 | `ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp=yes`, `PrivateDevices=yes` | The file system is read-only except the directories above. |
 | `ProtectKernelTunables`, `ProtectKernelModules`, `ProtectKernelLogs`, `ProtectControlGroups`, `ProtectClock`, `ProtectHostname` | The kernel interfaces are read-only or hidden. |
@@ -244,7 +244,7 @@ images:
     newTag: 0.1.0
 ```
 
-Image tags from the release workflow are the version without the leading `v`, such as `0.1.0` for the tag `v0.1.0`, and `major.minor`. Apply it:
+Image tags from the release workflow are the version without the leading `v`, such as `0.1.0` for the tag `v0.1.0`, and `major.minor`. The workflow also sets `latest=auto`, so a release that is not a pre-release should move `latest` too. The rule belongs to `docker/metadata-action`, which makes the tags, so **Verify** it on the first release. Apply it:
 
 ```console
 $ kubectl apply -k deploy/kubernetes
@@ -331,7 +331,7 @@ No trained model exists yet, so no pack ships with v0.1. The image and the insta
 
 1. Put the directory where `models.dir` points, `/usr/share/sysora/models` by default.
 2. Check it: `sysora models verify` compares every digest, and `sysora models list` shows which models load within `models.memory_budget_mb`.
-3. Restart the agent. The configuration and the pack are read once at start, and reloading is Conceptual.
+3. Restart the agent. The configuration and the pack are read once at start, and reloading is Conceptual. Do not send `SIGHUP` to ask for a reload: the agent does not handle it, and the signal ends the process.
 
 `sysora doctor` and the `models` line of `sysora status` show the result. A pack that fails a check is rejected and the agent keeps running.
 
@@ -430,6 +430,6 @@ Read the [changelog](../CHANGELOG.md) before you upgrade.
 
 Sysora installs no package, no kernel module and no user account, and writes only to the paths in its configuration.
 
-- **systemd.** Run `sudo systemctl disable --now sysora`. Remove `/etc/systemd/system/sysora.service`, `/usr/bin/sysora` and `/etc/sysora`, and `/etc/systemd/system/sysora.service.d` if you added a drop-in, then `sudo systemctl daemon-reload`. systemd removes `/run/sysora` when the service stops. Remove `/var/log/sysora` if you do not need the records, and `/var/lib/sysora`, which the agent does not write. systemd keeps both directories on after the service stops. With `DynamicUser` it may store them under `/var/log/private/sysora` and `/var/lib/private/sysora`, with the paths above as links to them. **Verify** on your systemd version.
+- **systemd.** Run `sudo systemctl disable --now sysora`. Remove `/etc/systemd/system/sysora.service`, `/usr/bin/sysora` and `/etc/sysora`, and `/etc/systemd/system/sysora.service.d` if you added a drop-in, then `sudo systemctl daemon-reload`. systemd removes `/run/sysora` when the service stops. Remove `/var/log/sysora` if you do not need the records, and `/var/lib/sysora`, which holds the trace only if the recorder was on. systemd keeps both directories on after the service stops. With `DynamicUser` it may store them under `/var/log/private/sysora` and `/var/lib/private/sysora`, with the paths above as links to them. **Verify** on your systemd version.
 - **Docker.** `docker rm -f sysora`, then `docker rmi` for the image.
 - **Kubernetes.** `kubectl delete -k deploy/kubernetes` removes the namespace and everything in it, including the ConfigMap. The agent leaves nothing on the nodes, because its only writable volume is in memory.

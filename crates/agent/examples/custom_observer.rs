@@ -39,6 +39,7 @@ impl MemoryCeiling {
                 ("value".to_owned(), value),
                 ("ceiling".to_owned(), self.ceiling),
             ]),
+            windows: Vec::new(),
         }
     }
 }

@@ -3,7 +3,7 @@
 Bounded in-memory storage for samples, with the windows and statistics that detectors and models need.
 
 - `RingBuffer` keeps the newest items and counts what it had to drop.
-- `Series` is a ring buffer of points that rejects non-finite values and out-of-order timestamps.
+- `Series` is a ring buffer of points that rejects non-finite values and timestamps up to one second older than its newest point (`CLOCK_STEP_TOLERANCE`). A larger step back is accepted and interrupts the series with the reason `ClockStep`.
 - `Window` is a snapshot of a series with `mean`, `std_dev`, `median`, `mad`, `min`, `max` and a least-squares `trend`.
 - `SeriesStore` indexes series by `SeriesKey`, caps the number of series, and evicts series that stopped reporting.
 

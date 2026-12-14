@@ -47,14 +47,14 @@ Nothing in a round can stop the agent. A collector that fails is isolated and ba
 
 ## Recording and replay
 
-With `recorder.enabled`, the agent writes the samples and series interruptions of each round to a trace before it analyses them. `sysora_agent::replay` runs a fresh agent over a trace, under any configuration, without reading the host, and hands the records to a sink. The same trace, configuration and model pack give the same records, byte for byte. See [Recording and replay](../../docs/recording.md).
+With `recorder.enabled`, the agent writes the samples and series interruptions of each round to a trace before it analyses them. `sysora_agent::replay` runs a fresh agent over a trace, under any configuration, with no collector, and hands the records to a sink. The configured sinks, the status file and the recorder are switched off. The agent still detects its environment, which does not change the records, and loads the model pack from `models.dir`. The same trace, configuration and model pack give the same records, byte for byte. See [Recording and replay](../../docs/recording.md).
 
 ## Records
 
-Records are one JSON object per line. `record` says what it is, and `resource` identifies where it came from, so a log pipeline can route by cloud provider, node or pod without parsing anything else.
+Records are one JSON object per line. `record` says what it is, and `resource` identifies where it came from, so a log pipeline can route by cloud provider, node or pod without parsing anything else. `schema`, `boot_id` and `seq` form a header that lets a consumer detect gaps and restarts, see [Records](../../docs/observers.md#records).
 
 ```json
-{"record":"finding","resource":{"cloud.provider":"aws","host.name":"ip-10-0-3-17","k8s.namespace":"sysora","k8s.pod":"sysora-agent-x7k2p","service.name":"sysora-agent","service.version":"0.1.0-dev"},"at":1760000000000,"observer":"threshold","rule":"memory.high_usage","domain":"memory","severity":"warning","phase":"raised","metric":"mem.used_percent","labels":{},"summary":"Memory usage is high: mem.used_percent is 93 (above 90)","evidence":{"threshold":90.0,"value":93.0}}
+{"record":"finding","schema":2,"boot_id":"19b2f0c8a40-3a7f-0","seq":41,"resource":{"cloud.provider":"aws","host.name":"ip-10-0-3-17","k8s.namespace":"sysora","k8s.pod":"sysora-agent-x7k2p","service.name":"sysora-agent","service.version":"0.1.0-dev"},"at":1760000000000,"observer":"threshold","rule":"memory.high_usage","domain":"memory","severity":"warning","phase":"raised","metric":"mem.used_percent","labels":{},"summary":"Memory usage is high: mem.used_percent is 93 (above 90)","evidence":{"threshold":90.0,"value":93.0},"windows":[{"metric":"mem.used_percent","labels":{},"from":1760000000000,"to":1760000000000,"points":1}]}
 ```
 
 An incident record carries the whole incident with every member finding, and `change` is `opened`, `updated` or `resolved`.
@@ -176,4 +176,4 @@ let mut agent = Agent::builder(Config::load("/etc/sysora/sysora.toml")?)
 agent.run(&shutdown);
 ```
 
-`Shutdown::listen` turns `SIGINT` and `SIGTERM` into a graceful stop. `Shutdown::new` gives a handle you can trigger yourself. Reloading the configuration without a restart is not implemented yet.
+`Shutdown::listen` turns `SIGINT` and `SIGTERM` into a graceful stop. `Shutdown::new` gives a handle you can trigger yourself. Reloading the configuration without a restart is not implemented yet, and the agent does not handle `SIGHUP`, so that signal ends it at once.

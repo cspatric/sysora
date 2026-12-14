@@ -162,6 +162,7 @@ mod tests {
                 },
                 summary: "CPU is busy".to_owned(),
                 evidence: BTreeMap::new(),
+                windows: Vec::new(),
             },
         }
     }

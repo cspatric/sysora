@@ -6,7 +6,7 @@
 
 ## Context
 
-The v0.1 agent is small because of what it leaves out: it has no async runtime, no HTTP or TLS stack, no model client and no parser for source code. It measures about 5 MiB resident and 3.0 MB on disk, and [ADR 0004](0004-host-model-memory-budget.md) and the [budgets](../budgets.md) are written around that.
+The v0.1 agent is small because of what it leaves out: it has no async runtime, no HTTP or TLS stack, no model client and no parser for source code. It measures about 5 MiB resident and 3.5 MB on disk, and [ADR 0004](0004-host-model-memory-budget.md) and the [budgets](../budgets.md) are written around that.
 
 The new direction needs a lot that does not fit there: model providers with TLS and streaming, a harness with session storage, a tool engine, code intelligence with syntax parsers, a sandbox runner for untrusted code, MCP in both directions, and later an executor with privileges. It also needs that code to be kept away from the places where authority lives. Linking it all into the per-host agent would make every monitored machine carry a model client, a code parser and a large dependency tree, and would put credentials for model providers next to a process that reads `/proc`.
 

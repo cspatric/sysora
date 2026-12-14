@@ -4,7 +4,7 @@ The recorder writes the input of the analysis of each round to a file. `sysora r
 
 ## What a trace holds
 
-A trace holds, for each round, the samples that went into the series store and the series interruptions that the collectors reported, such as a counter that reset. The samples include the agent's own `agent.*` series, because those are inputs to the rules too.
+A trace holds, for each round, the samples that the collectors and the agent's own vitals put into the series store, and the series interruptions that the collectors reported, such as a counter that reset. The samples include the agent's own `agent.*` series, because those are inputs to the rules too. The `model.score` series that the model observers publish also goes into the store, but it is not recorded: a replay computes it again from the samples.
 
 It does not hold the records. Sinks write those, and a replay produces them again. It does not hold the raw files of `/proc` either, so a replay cannot test a change to a collector. It tests everything after the collectors: the rules, the detectors, the incident grouping and the model pack.
 
@@ -32,7 +32,7 @@ A recorder that cannot write is counted, logged once and retried on the next rou
 | --- | --- | --- |
 | Time to encode and write one round | 23 microseconds | 150 series, release build, a development machine. At the default interval of 10 seconds that is 0.0002% of one core |
 | Size of one round | 2.2 kilobytes in a real run, 2.8 in the synthetic one | 130 series on a real host, 150 on the synthetic one |
-| Size per day at the default interval | about 19 megabytes | 8640 rounds at 2.2 kilobytes. The default limits keep about 256 megabytes, which is about 13 days |
+| Size per day at the default interval | about 19 megabytes | 8640 rounds at 2.2 kilobytes. The default limits keep up to 256 megabytes, which is between 10 and 14 days, depending on how full the current file is |
 
 Two runs of the agent for 60 rounds at a one second interval, one with the recorder and one without, used 0.22 and 0.20 CPU seconds and a peak of 5.8 and 5.9 MiB of resident memory. The clock ticks in hundredths of a second and the runs are short, so read that as "no difference that this measurement can see". The target of 0.1% of one core and 4 MiB is therefore met on time, with a wide margin, and has not been checked on memory with a measurement that could show a few hundred kilobytes.
 
@@ -63,7 +63,8 @@ With `--format json` the records go to stdout as the JSON lines that a sink writ
 
 - **The configuration decides what is detected.** Replay the same trace under a different rule set, thresholds or model pack to compare them. The default rules of a newer version can give a different answer on an old trace, and that is the point.
 - **The trace decides the rest.** The replay takes the boot identifier, the start time, the resource and the interval from the trace header. It uses that interval, because a freshness bound of one and a half intervals means something else at 60 seconds than at one.
-- **The host is not read.** A replay uses no collector, and it does not write the configured sinks or the status file, so it is safe on the machine that is recording.
+- **The configuration is validated with the interval of the trace.** The replay sets `agent.interval` to the interval in the header and then validates the configuration, so `store.stale_after` must be at least three times that interval. `sysora config check` cannot know the interval of a trace. A trace recorded at an interval of 5 minutes does not replay under the default `store.stale_after` of 10 minutes: the command exits 1 with `store.stale_after must be at least three times agent.interval`. Raise `store.stale_after` in the file that you give to `--config`.
+- **The metrics of the host are not read.** A replay runs no collector and opens no metric file. It still detects the environment, as a live agent does, from a few local files and environment variables, and the result does not enter its output, because the resource comes from the trace. It loads the model pack from `models.dir` when `models.enabled` is true, so the pack on the machine that replays takes part in the analysis. It writes no configured sink, no status file and no trace, so it is safe on the machine that is recording.
 
 `sysora trace FILE` prints the header and counts the rounds, series, values and interruptions of a trace, and tells you if the file ends in a torn line:
 
@@ -77,7 +78,9 @@ rounds         61 from 2026-12-14 13:31:32Z to 2026-12-14 13:32:32Z
 series         130
 values         7736
 interruptions  0
+resource       host.name = node-1
 resource       service.name = sysora-agent
+resource       service.version = 0.1.0-dev
 ```
 
 From Rust, `sysora_agent::replay(config, reader, sink)` does the same, and `Agent::replay` feeds one round at a time.
@@ -93,11 +96,11 @@ The guarantee holds because the analysis depends only on the samples, the times 
 A trace is JSON lines. There are three kinds of line, told apart by the `trace` field.
 
 ```json
-{"trace":"header","schema":1,"version":"0.1.0-dev","boot_id":"1a274c05aad-1eedf-0","started_at":1797255092910,"interval_ms":1000,"resource":{"host.name":"node-1","service.name":"sysora-agent"}}
+{"trace":"header","schema":1,"version":"0.1.0-dev","boot_id":"1a274c05aad-1eedf-0","started_at":1797255092910,"interval_ms":1000,"resource":{"host.name":"node-1","service.name":"sysora-agent","service.version":"0.1.0-dev"}}
 {"trace":"series","id":0,"metric":"mem.used_percent","unit":"percent","kind":"gauge","labels":{}}
 {"trace":"series","id":1,"metric":"fs.used_percent","unit":"percent","kind":"gauge","labels":{"device":"/dev/sda1","fstype":"ext4","mount":"/"}}
 {"trace":"tick","at":1797255092910,"values":[[0,41.5],[1,97.35]]}
-{"trace":"tick","at":1797255093910,"values":[[0,41.6],[1,97.35]],"interruptions":[{"metric":"net.rx_bytes_per_second","labels":{"device":"eth0"},"reason":"counter_reset"}]}
+{"trace":"tick","at":1797255093910,"values":[[0,41.6],[1,97.35]],"interruptions":[{"metric":"net.rx_bytes_per_second","labels":{"interface":"eth0"},"reason":"counter_reset"}]}
 ```
 
 - **Header.** The first line of every file: the schema version, the version of the agent, the boot identifier, the start time in Unix milliseconds, the interval in milliseconds and the resource.

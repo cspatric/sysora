@@ -18,7 +18,7 @@ Nothing here turns Sysora into a general autonomous operator. The defaults are r
 
 ## Two planes and an execution plane
 
-The per-host agent stays small. It has a budget of [100 MiB and 1% of a core](budgets.md#the-envelope) and a binary of about 3 MB. A provider client with TLS, an agent harness, a code parser and a sandbox runner do not fit in that, and a monitored host should not carry them. The design therefore splits the code into planes that link into different binaries.
+The per-host agent stays small. It has a budget of [100 MiB and 1% of a core](budgets.md#the-envelope) and a binary of about 3.5 MB. A provider client with TLS, an agent harness, a code parser and a sandbox runner do not fit in that, and a monitored host should not carry them. The design therefore splits the code into planes that link into different binaries.
 
 ```mermaid
 flowchart LR

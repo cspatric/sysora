@@ -2,7 +2,7 @@
 
 Collectors read Linux kernel interfaces and turn them into `sysora_telemetry::Sample`s.
 
-They need no root, no network, no external commands and no eBPF: only files under `/proc`, `/sys` and the cgroup v2 tree. The one optional exception is the container name lookup of the `cgroup` collector, which is off by default and reads from a container runtime's Unix socket, see [Container names](#container-names). Every path goes through `sysora_host::HostPaths`, so the same code observes a bare-metal host, a virtual machine, a container, or a whole Kubernetes node from a `DaemonSet`, and the tests run against fake directory trees.
+They need no root, no network, no external commands and no eBPF: only files under `/proc`, `/sys` and the cgroup v2 tree, plus a `statvfs` call on each mount point that the `filesystem` collector measures. The one optional exception is the container name lookup of the `cgroup` collector, which is off by default and reads from a container runtime's Unix socket, see [Container names](#container-names). The agent opens no socket for `statvfs`, but `nfs`, `nfs4` and `cifs` are in the default `include_fstypes`, so the call can reach a network filesystem, and the kernel may then contact the file server to answer it. **Verify** on a host that has such a mount. Every path goes through `sysora_host::HostPaths`, so the same code observes a bare-metal host, a virtual machine, a container, or a whole Kubernetes node from a `DaemonSet`, and the tests run against fake directory trees.
 
 ```rust
 use sysora_collectors::{CollectorKind, CollectorsSettings};
@@ -58,7 +58,7 @@ The set keeps a capability registry that says why a source, or one signal of a s
 
 Every state carries a reason code and the time since it holds. `CollectorSet::capabilities` exposes the registry, `CollectorSet::status` reports the state of each collector, and `CollectionReport::changes` lists the transitions of a round, so an operator is told once when something changes and not every round.
 
-A collector reports a signal it cannot provide through `CollectContext::notes`, and the set keeps it registered for as long as the collector keeps noting it. Nothing is invented in its place: the sample is absent and the registry says why. A file the kernel refuses is noted as `denied` with its path, where a file that does not exist is not noted at all.
+A collector reports a signal it cannot provide through `CollectContext::notes`, and the set keeps it registered for as long as the collector keeps noting it. Nothing is invented in its place: the sample is absent and the registry says why. A file the kernel refuses is noted as `denied` with its path. A file that does not exist is not noted where the collector treats it as optional, such as `/sys/devices/system/cpu/online` for `load.per_core_1m`: the series is absent and the registry has no entry for it. Where a collector knows what the file feeds, it notes the absence instead: a missing `/proc/net/netstat` is `unsupported` for `net.tcp_retransmit_percent`, and a missing file under `/proc/pressure` is `unsupported` for the series of its resource.
 
 `CollectorHealth` remains as a summary of the capability state: `Healthy` for `available`, `Degraded` for `degraded` and `stuck`, and `Unavailable` for `unsupported`, `denied` and `disabled`.
 

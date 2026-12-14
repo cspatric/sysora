@@ -54,7 +54,7 @@ Records go to stdout, or to the sinks in `[[sinks]]`. Logs go to stderr. A start
 2026-12-11T16:07:40.073520Z  INFO the agent started version="0.1.0-dev" interval=10s environment=bare metal host observers=3 sinks=1
 ```
 
-With `format = "json"`, each log is one object with `timestamp`, `level` and `fields`, and the message is in `fields.message`. `observers=3` counts the detectors that run: threshold, forecast and anomaly. A round that takes longer than the interval is logged, and the missed rounds are skipped instead of run in a burst.
+With `format = "json"`, each log is one object with `timestamp`, `level` and `fields`, and the message is in `fields.message`. `observers` counts the observers in the pipeline: 3 with the default rules and no loaded model, which are threshold, forecast and anomaly. The shift detector, once it has a rule, each loaded model and each observer that a program embedding the agent adds count too, and a detector that is disabled or has no rules does not. A round that takes longer than the interval is logged, and the missed rounds are skipped instead of run in a burst.
 
 ## `snapshot`
 
@@ -97,7 +97,7 @@ A collector that fails is reported on stderr as `collector <name> failed: <reaso
 $ sysora status [--format text|json]
 ```
 
-Reads the status file written by a running agent, at `status.path`, and prints it. With `--format json` it prints the whole report as JSON. It exits 1 when the file is missing or unreadable, with a message such as `error: cannot read /run/sysora/status.json: No such file or directory (os error 2)`.
+Reads the status file written by a running agent, at `status.path`, and prints it. With `--format json` it prints the whole report as JSON. It exits 1 when the file is missing or unreadable, with a message such as `error: cannot read /run/sysora/status.json: No such file or directory (os error 2)`, and when it is not a valid status file, with `error: <path> is not a valid status file: <cause>`.
 
 ### Reading the status
 
@@ -169,6 +169,7 @@ unhealthy: the status file was last updated 2m ago
 | Reason | Message |
 | --- | --- |
 | the file cannot be read | `unhealthy: cannot read <path>: <cause>` |
+| the file is not a valid status file | `unhealthy: <path> is not a valid status file: <cause>` |
 | the file is stale | `unhealthy: the status file was last updated <age> ago` |
 | the agent has stopped | `unhealthy: the agent has stopped` |
 | the status file is disabled | `unhealthy: the status file is disabled in the configuration, so health cannot be known` |
@@ -214,7 +215,7 @@ The values here are examples.
 | --- | --- |
 | `[ ok ]` | The check passed. |
 | `[info]` | A fact, not a problem. For example, a collector whose data source does not exist here, such as `cgroup` on a host without cgroup v2, shows its reason as `info`. |
-| `[warn]` | Something to look at: a degraded collector, no model pack, a stale or unreadable status file, no sink configured. |
+| `[warn]` | Something to look at: a degraded collector, no model pack, a model that the loader rejected, a stale or unreadable status file, no sink configured. |
 | `[FAIL]` | The agent cannot do its job: no collector has a data source (usually `/proc` is not mounted where `paths.proc` points), or the model pack is present but its manifest is invalid. |
 
 The collectors run once, so rate metrics have no value yet and `disk` says so. The `environment` line is what detection found. [deployment.md](deployment.md#cloud-notes) explains it for AWS, GCP and Azure.
@@ -260,11 +261,11 @@ $ sysora replay TRACE [--format text|json]
 $ sysora trace TRACE [--format text|json]
 ```
 
-`replay` runs the configured observers over a trace written by the [recorder](recording.md) and prints the findings and incident events they produce. With `--format json` the records go to stdout as the JSON lines a sink writes, and the summary of rounds, findings, incident events and series interruptions goes to stderr, so the output can be piped and compared. The replay uses the interval, the resource and the boot identifier stored in the trace. It does not read the host and does not write the configured sinks or the status file. Use `--config` to replay the same trace under other rules or another model pack.
+`replay` runs the configured observers over a trace written by the [recorder](recording.md) and prints the findings and incident events they produce. With `--format json` the records go to stdout as the JSON lines a sink writes, and the summary of rounds, findings, incident events and series interruptions goes to stderr, so the output can be piped and compared. The replay uses the interval, the resource and the boot identifier stored in the trace. It runs no collector and reads no metric file. It still detects the environment from a few local files and environment variables, which does not change its output, and it loads the model pack from `models.dir` when models are enabled. It does not write the configured sinks, the status file or a trace. Use `--config` to replay the same trace under other rules or another model pack.
 
 `trace` prints the header of a trace and counts its rounds, series, values and interruptions. With `--format json` it prints the same as one JSON object.
 
-Both exit 1 with a message that names the file and, for a damaged record, the line. A last line cut short, which is what a crash leaves, is not an error: the rounds before it are used and the output says so.
+Both exit 1 with `error: <message>`. The message names the file only when it cannot be read, as in `cannot read <path>: <cause>`. A damaged record, a second header and a reference to a series that the trace never declared are reported with their line number, as in `line 3 is not a valid trace line: <cause>`. An empty trace, a first line that is not a header and a schema that this build does not read are reported without the file name or a line. A last line cut short, which is what a crash leaves, is not an error: the rounds before it are used and the output says so.
 
 ## `version`
 

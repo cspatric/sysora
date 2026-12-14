@@ -28,6 +28,7 @@ impl Observer for Canary {
             subject: Subject::of(&SeriesKey::new("custom.signal", Labels::new())),
             summary: "The canary observer fired".to_owned(),
             evidence: BTreeMap::from([("signal".to_owned(), 1.0)]),
+            windows: Vec::new(),
         });
     }
 }

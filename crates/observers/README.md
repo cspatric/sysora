@@ -15,7 +15,7 @@ samples ──▶ SeriesStore ──▶ Pipeline ──▶ findings ──▶ In
 - Each round, every observer receives an `Update` with the time, the round's samples and the whole `SeriesStore`, and writes findings and derived samples to an `Output`.
 - A finding goes through `Raised`, optionally `Updated` when its severity changes, and `Cleared`. `Episodes` implements the hysteresis that keeps one noisy round from flapping: a condition must hold for `raise_after` rounds to be raised and be absent for `clear_after` rounds to be cleared, and escalation is immediate.
 - The `Pipeline` isolates observers. A panic is caught, reported as a `Fault`, and after three in a row the observer is disabled and the findings it had open are cleared, so one faulty model cannot take the agent down.
-- `IncidentTracker` groups concurrent findings of the same domain (memory, cpu, storage, network, kernel, container) into one incident that stays open through short recoveries.
+- `IncidentTracker` groups concurrent findings of the same domain (memory, cpu, storage, network, kernel, container, agent, other) into one incident that stays open through short recoveries.
 - A `ModelObserver` also publishes its score as the `model.score` series, so thresholds, forecasts and other observers can watch a model like any other metric.
 
 ```rust

@@ -1,11 +1,11 @@
 use std::collections::BTreeMap;
 
-use sysora_event_engine::{Freshness, Observed, Series, Window};
+use sysora_event_engine::{Freshness, Interruption, Observed, Series, Window};
 use sysora_telemetry::{SeriesKey, Timestamp};
 use thiserror::Error;
 
 use crate::episodes::{Episodes, Transition, Vanished};
-use crate::{Domain, Finding, Outcome, Output, Phase, Severity, Subject, Update};
+use crate::{Domain, EvidenceWindow, Finding, Outcome, Output, Phase, Severity, Subject, Update};
 
 pub const DEFAULT_RAISE_AFTER: u32 = 3;
 pub const DEFAULT_CLEAR_AFTER: u32 = 3;
@@ -84,6 +84,39 @@ pub(crate) struct Reading {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Span {
+    from: Timestamp,
+    to: Timestamp,
+    points: u32,
+    bounded_by: Option<Interruption>,
+}
+
+impl Span {
+    pub(crate) fn observed(series: &Series, window: &Window) -> Option<Self> {
+        let first = window.first()?;
+        let last = window.last()?;
+        let segment = series.segment_len();
+        let cut = window.len() == segment && segment < series.len();
+        Some(Self {
+            from: first.at,
+            to: last.at,
+            points: u32::try_from(window.len()).unwrap_or(u32::MAX),
+            bounded_by: series.last_interruption().filter(|_| cut),
+        })
+    }
+
+    pub(crate) fn describe(self, subject: Subject) -> EvidenceWindow {
+        EvidenceWindow {
+            subject,
+            from: self.from,
+            to: self.to,
+            points: self.points,
+            bounded_by: self.bounded_by,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Skip {
     Insufficient,
     Unavailable,
@@ -116,6 +149,7 @@ pub(crate) struct Evaluation {
     pub severity: Option<Severity>,
     pub reading: Option<Reading>,
     pub skip: Option<Skip>,
+    pub span: Option<Span>,
 }
 
 impl Evaluation {
@@ -133,7 +167,13 @@ impl Evaluation {
         evidence: &[(&str, f64)],
     ) -> Self {
         let evidence = evidence.iter().map(|(name, value)| ((*name).to_owned(), *value)).collect();
-        Self { severity, reading: Some(Reading { detail, evidence }), skip: None }
+        Self { severity, reading: Some(Reading { detail, evidence }), skip: None, span: None }
+    }
+
+    #[must_use]
+    pub(crate) fn within(mut self, span: Option<Span>) -> Self {
+        self.span = span;
+        self
     }
 }
 
@@ -151,6 +191,7 @@ impl Origin<'_> {
         key: &SeriesKey,
         transition: Transition,
         reading: Option<Reading>,
+        windows: Vec<EvidenceWindow>,
     ) -> Finding {
         let subject = Subject::of(key);
         let evidence = reading.as_ref().map(|reading| reading.evidence.clone()).unwrap_or_default();
@@ -159,7 +200,10 @@ impl Origin<'_> {
             (_, Some(reading)) => format!("{}: {subject} {}", self.description, reading.detail),
             (_, None) => format!("{}: {subject}", self.description),
         };
-        self.build(at, transition.phase, transition.severity, subject, summary, evidence)
+        let mut finding =
+            self.build(at, transition.phase, transition.severity, subject, summary, evidence);
+        finding.windows = windows;
+        finding
     }
 
     pub(crate) fn vanished(&self, at: Timestamp, vanished: &Vanished) -> Finding {
@@ -187,6 +231,7 @@ impl Origin<'_> {
             subject,
             summary,
             evidence,
+            windows: Vec::new(),
         }
     }
 }
@@ -217,10 +262,134 @@ pub(crate) fn run_rule(
         }
         output.record(Outcome::Evaluated);
         if let Some(transition) = episodes.observe(key, evaluation.severity) {
-            output.finding(origin.finding(update.at, key, transition, evaluation.reading));
+            let windows =
+                evaluation.span.map(|span| span.describe(Subject::of(key))).into_iter().collect();
+            output.finding(origin.finding(update.at, key, transition, evaluation.reading, windows));
         }
     }
     for vanished in episodes.finish_round() {
         output.finding(origin.vanished(update.at, &vanished));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::num::NonZeroUsize;
+    use std::time::Duration;
+
+    use sysora_event_engine::{Freshness, Interruption, Point, Series, Window};
+    use sysora_telemetry::{GapReason, Labels, SeriesKey, Timestamp};
+
+    use super::{Span, observe_window};
+    use crate::Subject;
+
+    fn series(capacity: usize) -> Series {
+        Series::new(NonZeroUsize::new(capacity).unwrap())
+    }
+
+    fn push(series: &mut Series, seconds: u64, value: f64) {
+        series.push(Point { at: Timestamp::from_unix_millis(seconds * 1_000), value });
+    }
+
+    fn span(series: &Series, count: usize) -> Span {
+        let now = series.latest().unwrap().at;
+        let freshness = Freshness::new(now, Duration::from_secs(30));
+        let window = observe_window(series, count, 1, freshness).unwrap();
+        Span::observed(series, &window).unwrap()
+    }
+
+    #[test]
+    fn a_span_reports_the_first_and_last_point_and_the_length() {
+        let mut series = series(16);
+        for second in 1..=5 {
+            push(&mut series, second, 1.0);
+        }
+        let span = span(&series, 3);
+        assert_eq!(span.from, Timestamp::from_unix_millis(3_000));
+        assert_eq!(span.to, Timestamp::from_unix_millis(5_000));
+        assert_eq!(span.points, 3);
+        assert_eq!(span.bounded_by, None);
+    }
+
+    #[test]
+    fn a_series_that_was_never_interrupted_is_never_bounded() {
+        let mut series = series(16);
+        for second in 1..=5 {
+            push(&mut series, second, 1.0);
+        }
+        assert_eq!(span(&series, 100).bounded_by, None);
+    }
+
+    #[test]
+    fn a_window_that_covers_the_whole_segment_names_the_interruption_that_cut_it() {
+        let mut series = series(16);
+        for second in 1..=4 {
+            push(&mut series, second, 1.0);
+        }
+        series.interrupt(Timestamp::from_unix_millis(4_500), GapReason::CounterReset);
+        for second in 5..=7 {
+            push(&mut series, second, 1.0);
+        }
+        let span = span(&series, 100);
+        assert_eq!(span.points, 3);
+        assert_eq!(span.from, Timestamp::from_unix_millis(5_000));
+        assert_eq!(
+            span.bounded_by,
+            Some(Interruption {
+                at: Timestamp::from_unix_millis(4_500),
+                reason: GapReason::CounterReset,
+            })
+        );
+    }
+
+    #[test]
+    fn a_window_shorter_than_the_segment_is_not_bounded_by_the_interruption() {
+        let mut series = series(16);
+        for second in 1..=4 {
+            push(&mut series, second, 1.0);
+        }
+        series.interrupt(Timestamp::from_unix_millis(4_500), GapReason::ClockStep);
+        for second in 5..=7 {
+            push(&mut series, second, 1.0);
+        }
+        let span = span(&series, 2);
+        assert_eq!(span.points, 2);
+        assert_eq!(span.bounded_by, None);
+    }
+
+    #[test]
+    fn an_interruption_whose_older_points_are_gone_bounds_nothing() {
+        let mut series = series(4);
+        push(&mut series, 1, 1.0);
+        push(&mut series, 2, 1.0);
+        series.interrupt(Timestamp::from_unix_millis(2_500), GapReason::CounterReset);
+        for second in 3..=6 {
+            push(&mut series, second, 1.0);
+        }
+        let span = span(&series, 100);
+        assert_eq!(span.points, 4);
+        assert_eq!(span.bounded_by, None);
+    }
+
+    #[test]
+    fn an_empty_window_has_no_extent() {
+        let series = series(4);
+        assert_eq!(Span::observed(&series, &Window::default()), None);
+    }
+
+    #[test]
+    fn describing_a_span_names_the_series_and_keeps_the_extent() {
+        let mut series = series(16);
+        for second in 1..=3 {
+            push(&mut series, second, 1.0);
+        }
+        let key = SeriesKey::new("cpu.busy_percent", Labels::single("cpu", "0"));
+        let window = span(&series, 3).describe(Subject::of(&key));
+        assert_eq!(window.subject.metric, "cpu.busy_percent");
+        assert_eq!(window.subject.labels["cpu"], "0");
+        assert_eq!(window.from, Timestamp::from_unix_millis(1_000));
+        assert_eq!(window.to, Timestamp::from_unix_millis(3_000));
+        assert_eq!(window.points, 3);
+        assert_eq!(window.bounded_by, None);
     }
 }

@@ -255,6 +255,7 @@ mod tests {
             subject: Subject::of(&SeriesKey::bare("a.b")),
             summary: "summary".to_owned(),
             evidence: BTreeMap::new(),
+            windows: Vec::new(),
         }
     }
 

@@ -5,7 +5,7 @@ The agent reads one TOML file, `sysora.toml`. Every key on this page is read by 
 ## How the file is loaded
 
 - `sysora --config <PATH>` or the `SYSORA_CONFIG` environment variable names the file. Without either, `/etc/sysora/sysora.toml` is used when it exists, and the built-in defaults otherwise. An explicit path that cannot be read or parsed is an error.
-- Every key has a default. An empty file, or no file, gives the default configuration. Write only what you change.
+- Every key has a default, except the ones that the tables mark as required: the `kind` of a sink, the `path` of a file sink, and the identity and condition keys of a custom rule, which [Writing custom rules](#writing-custom-rules) lists. An empty file, or no file, gives the default configuration. Write only what you change.
 - An unknown key is an error at every level. A misspelled table or key stops the agent with a message that names the key, its position and the valid choices:
 
 ```text
@@ -19,7 +19,7 @@ unknown field `agnet`, expected one of `agent`, `paths`, `store`, `collectors`, 
 - The agent validates the whole configuration before it starts: an interval under 1 second, a `store.stale_after` under three intervals, `store.max_series = 0`, a file sink with an empty path or a zero `max_bytes`, an empty status path while the status file is enabled, an empty recorder path or a zero recorder `max_bytes` while the recorder is on, a zero model budget while models are enabled, an unknown log level and any invalid observer rule are all refused.
 - Durations are strings such as `"500ms"`, `"10s"`, `"1m 30s"` or `"2h"`. The units are `ns`, `us`, `ms`, `s`, `m`, `h`, `d` and `w`, the numbers are whole, and a bare number is rejected. The same form is used by `--wait` on the command line.
 - A list that you set replaces the built-in list. This holds for `collectors.enabled`, for the filter lists of each collector, and for `sinks`. Rules are the exception: custom rules are added to the default rules, as described in [Writing custom rules](#writing-custom-rules).
-- The file is read once, at start. Change it and restart the agent. Reloading on SIGHUP is Conceptual.
+- The file is read once, at start. Change it and restart the agent. Reloading on SIGHUP is Conceptual: the agent handles only SIGINT and SIGTERM, so SIGHUP ends it at once, like any signal without a handler, and the status file keeps `running` set to true. The systemd unit has no `ExecReload`.
 
 `sysora config check` validates a file and exits 1 when it is invalid. `sysora config show` prints the effective configuration, the file merged over the defaults, as TOML. Both are described in [cli.md](cli.md).
 
@@ -40,7 +40,7 @@ unknown field `agnet`, expected one of `agent`, `paths`, `store`, `collectors`, 
 
 The agent in v0.1 reads kernel interfaces and writes its own files. The one optional exception is [container names](#collectorscgroupnames), which sends a read request to the container runtime's socket. It runs no command, restarts no service and changes nothing on the host, so the file has no setting for privileges, autonomy or remediation. `agent.mode`, `[remediation]`, `[privacy]` and `[reasoner]` are refused as unknown keys, because nothing would act on them. There is no `sudo` switch, and the agent does not need a privileged user to do what it does today.
 
-The design for acting on the host is a proposal that keeps permissions out of this file. [Security](security.md#executor-controls) describes a separate executor with minimum privileges and a policy that does not depend on any model. [ADR 0014](adr/0014-reasoning-separate-from-execution.md) starts the action catalog empty, and an action enters it only with a test, a review and a policy. The levels from L0 observe to L4 execute are defined in [Security](security.md#autonomy-levels), and the agent stays at L0 and L1.
+The design for acting on the host is a proposal that keeps permissions out of this file. [Security](security.md#executor-controls) describes a separate executor with minimum privileges and a policy that does not depend on any model. [ADR 0014](adr/0014-reasoning-separate-from-execution.md) starts the action catalog empty, and an action enters it only with a test, a review and a policy. [ADR 0018](adr/0018-operator-authority-in-a-policy-file.md) proposes where an operator would write that policy: a separate file that only root can write, with no `sudo` switch in it. None of this exists yet. The levels from L0 observe to L4 execute are defined in [Security](security.md#autonomy-levels), and the agent stays at L0 and L1.
 
 The complete default configuration, as `sysora config show` prints it, is:
 
@@ -244,15 +244,15 @@ At the defaults the points of all series take at most 360 × 4096 × 16 bytes, a
 | `memory` | `<proc>/meminfo` | `mem.*`, `swap.*` |
 | `vmstat` | `<proc>/vmstat` | `vm.*` |
 | `pressure` | `<proc>/pressure/cpu`, `memory`, `io` | `pressure.*` |
-| `load` | `<proc>/loadavg` | `load.*` |
+| `load` | `<proc>/loadavg`, `<sys>/devices/system/cpu/online` | `load.*` |
 | `uptime` | `<proc>/uptime` | `host.uptime_seconds` |
 | `cpu` | `<proc>/stat` | `cpu.*` |
 | `filesystem` | the mounts file under `<proc>`, then `statvfs` under `<root>` | `fs.*` |
 | `disk` | `<proc>/diskstats`, `<sys>/block` | `disk.*` |
 | `network` | `<proc>/net/dev`, `<sys>/class/net/<name>/operstate` | `net.*` per interface |
-| `tcp` | `<proc>/net/snmp` | `net.tcp_*` |
+| `tcp` | `<proc>/net/snmp`, `<proc>/net/netstat` | `net.tcp_*` |
 | `limits` | `<proc>/sys/fs/file-nr`, `<proc>/sys/net/netfilter/nf_conntrack_*`, `<proc>/loadavg`, `<proc>/sys/kernel/pid_max`, `threads-max` | `kernel.*` |
-| `cgroup` | cgroup v2 files under `<sys>/fs/cgroup`, and the container runtime's socket when `names` is enabled | `cgroup.*` |
+| `cgroup` | `<proc>/self/cgroup` when `include_self` is true, cgroup v2 files under `<sys>/fs/cgroup`, and the container runtime's socket when `names` is enabled | `cgroup.*` |
 | `process` | `<proc>/self/statm`, `stat`, `status`, `fd` | `agent.memory_rss_bytes`, `agent.cpu_percent`, `agent.open_files`, `agent.threads` |
 
 Rates and percentages that depend on the previous round, such as `cpu.usage_percent` and every `*_per_second` metric, appear from the second round. The full list of metrics, with their units and labels, is in [Observability](observability.md#what-the-v01-agent-collects).
@@ -265,7 +265,7 @@ Rates and percentages that depend on the previous round, such as `cpu.usage_perc
 | `include_fstypes` | array of strings | `ext2`, `ext3`, `ext4`, `xfs`, `btrfs`, `zfs`, `f2fs`, `vfat`, `exfat`, `ntfs`, `ntfs3`, `nfs`, `nfs4`, `cifs`, `fuseblk`, `virtiofs`, `overlay` | Only mounts of these filesystem types are measured. |
 | `exclude_mount_prefixes` | array of strings | `/proc`, `/sys`, `/dev`, `/run/containerd`, `/run/docker`, `/var/lib/docker`, `/var/lib/containerd`, `/var/lib/kubelet/pods`, `/var/lib/kubelet/plugins` | Mount points at or below one of these paths are skipped. |
 | `max_mounts` | integer | `64` | At most this many mounts are measured. Mounts that cannot be read do not use up these slots, and a cap that leaves mounts unexamined marks the collector degraded with the counts. |
-| `probe_deadline` | duration | `"1s"` | How long a round waits for the `statvfs` calls, all together. A mount that does not answer in time is reported as stuck, is not probed again while its earlier call is still blocked, and is measured again once that call returns. |
+| `probe_deadline` | duration | `"1s"` | How long a round waits for one batch of `statvfs` calls, all together. The first batch holds up to `max_mounts` mounts. When some of them are skipped, the next batch takes as many mounts as are still missing and starts a new deadline, so a round can wait for several deadlines. A mount that does not answer in time is reported as stuck, is not probed again while its earlier call is still blocked, and is measured again once that call returns. |
 
 A block device that is mounted in several places is measured once, at its first mount.
 
@@ -430,7 +430,7 @@ The recorder writes the samples and the series interruptions of every round to a
 | `max_bytes` | integer, above 0 | `67108864` (64 MiB) | When a round would take the file past this size, the file is rotated first, and the new file starts with its own header so that it replays alone. |
 | `keep` | integer | `3` | Rotated files kept, named `<path>.1` (newest) to `<path>.<keep>`. With `0`, the file is deleted at rotation. |
 
-A trace holds label values such as mount points, device names and the host name, so protect it like a log. At the default interval a trace grows by about 19 MB a day, and the defaults keep about 13 days.
+A trace holds label values such as mount points, device names and the host name, so protect it like a log. At the default interval a trace grows by about 19 MB a day, and the defaults keep between 10 and 14 days, depending on how full the current file is.
 
 A recorder that cannot write is counted in the status, logged once and tried again on the next round. It does not stop the agent. A path that cannot be opened at start is an error, as for a file sink.
 
@@ -595,7 +595,7 @@ min_scale = 0.25
 
 The values in these examples show the shape of each rule. They are not tuned recommendations: tune limits against your own hosts.
 
-The anomaly and shift detectors, and threshold rules with `signal = "delta"`, evaluate a series only in a round where it received a point.
+Every rule evaluates a series while its newest point is no older than one and a half intervals, so a series that misses one round is evaluated again on its newest point. Past that bound the series is unavailable, and its finding is held, neither raised nor cleared.
 
 ### Watching a model score
 

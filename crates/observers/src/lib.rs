@@ -24,7 +24,7 @@ pub use baseline::Direction;
 pub use config::{ConfigError, ObserverSection, ObserversConfig};
 pub use defaults::{default_anomaly_rules, default_forecast_rules, default_threshold_rules};
 pub use episodes::{Episodes, Hysteresis, Transition, Vanished};
-pub use finding::{Domain, Finding, Phase, Severity, Subject};
+pub use finding::{Domain, EvidenceWindow, Finding, Phase, Severity, Subject};
 pub use forecast::{ForecastObserver, ForecastRule};
 pub use incident::{
     Incident, IncidentChange, IncidentConfig, IncidentEvent, IncidentTracker, Member,

@@ -6,7 +6,7 @@ use sysora_event_engine::{Freshness, Series};
 use crate::episodes::{Episodes, Hysteresis};
 use crate::format::number;
 use crate::rule::{
-    Evaluation, Origin, Rule, RuleProblem, Selector, Skip, check_finite, check_hysteresis,
+    Evaluation, Origin, Rule, RuleProblem, Selector, Skip, Span, check_finite, check_hysteresis,
     check_identity, default_clear_after, default_raise_after, observe_window, run_rule,
 };
 use crate::{Domain, Observer, Output, Severity, Update};
@@ -20,18 +20,19 @@ pub enum Signal {
 }
 
 impl Signal {
-    fn read(self, series: &Series, freshness: Freshness) -> Result<f64, Skip> {
+    fn read(self, series: &Series, freshness: Freshness) -> Result<(f64, Option<Span>), Skip> {
         match self {
             Self::Latest => {
                 let window = observe_window(series, 1, 1, freshness)?;
-                window.last().map(|point| point.value).ok_or(Skip::Insufficient)
+                let latest = window.last().ok_or(Skip::Insufficient)?;
+                Ok((latest.value, Span::observed(series, &window)))
             }
             Self::Delta => {
                 let window = observe_window(series, 2, 2, freshness)?;
                 let [previous, latest] = window.points() else {
                     return Err(Skip::Insufficient);
                 };
-                Ok(latest.value - previous.value)
+                Ok((latest.value - previous.value, Span::observed(series, &window)))
             }
         }
     }
@@ -154,20 +155,21 @@ impl ThresholdRule {
     }
 
     fn evaluate(&self, series: &Series, freshness: Freshness) -> Evaluation {
-        let value = match self.signal.read(series, freshness) {
-            Ok(value) => value,
+        let (value, span) = match self.signal.read(series, freshness) {
+            Ok(read) => read,
             Err(skip) => return Evaluation::skipped(skip),
         };
         let severity = self.severity_for(value);
         let limit = severity.and_then(|severity| self.limit_for(severity));
-        match limit {
+        let evaluation = match limit {
             Some(limit) => Evaluation::new(
                 severity,
                 format!("is {} ({} {})", number(value), self.comparison.word(), number(limit)),
                 &[("value", value), ("threshold", limit)],
             ),
             None => Evaluation::new(severity, format!("is {}", number(value)), &[("value", value)]),
-        }
+        };
+        evaluation.within(span)
     }
 }
 
@@ -253,7 +255,7 @@ mod tests {
 
     use super::{Comparison, ThresholdObserver, ThresholdRule};
     use crate::rule::{Rule, RuleProblem};
-    use crate::testing::Harness;
+    use crate::testing::{Harness, STEP_MILLIS};
     use crate::{Domain, Phase, Severity};
 
     fn memory_rule() -> ThresholdRule {
@@ -549,5 +551,79 @@ warn = 1.0
 "#,
         );
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn a_raised_finding_names_the_latest_point_as_its_window() {
+        let mut harness = Harness::new();
+        let mut observer = observer(memory_rule().sustain(1, 1));
+        let findings = harness.series(&mut observer, "mem.used_percent", &[95.0]);
+        let finding = &findings[0];
+        assert_eq!(finding.windows.len(), 1);
+        let window = &finding.windows[0];
+        assert_eq!(window.subject.metric, "mem.used_percent");
+        assert_eq!(window.points, 1);
+        assert_eq!(window.from, finding.at);
+        assert_eq!(window.to, finding.at);
+        assert_eq!(window.bounded_by, None);
+    }
+
+    #[test]
+    fn a_delta_rule_names_the_two_points_it_compared() {
+        let rule = ThresholdRule::new(
+            "memory.oom_kill",
+            "The kernel killed a process",
+            "vm.oom_kills_total",
+            Domain::Memory,
+            Comparison::Above,
+        )
+        .crit(0.0)
+        .on_delta()
+        .sustain(1, 1);
+        let mut harness = Harness::new();
+        let mut observer = observer(rule);
+        let findings =
+            harness.series(&mut observer, "vm.oom_kills_total", &[3.0, 3.0, 4.0, 4.0, 4.0]);
+        let phases: Vec<Phase> = findings.iter().map(|finding| finding.phase).collect();
+        assert_eq!(phases, [Phase::Raised, Phase::Cleared]);
+        for finding in &findings {
+            assert_eq!(finding.windows.len(), 1);
+            let window = &finding.windows[0];
+            assert_eq!(window.points, 2);
+            assert_eq!(window.to, finding.at);
+            assert_eq!(window.from.as_unix_millis(), finding.at.as_unix_millis() - STEP_MILLIS);
+        }
+    }
+
+    #[test]
+    fn a_window_carries_the_labels_of_its_series() {
+        let rule = ThresholdRule::new(
+            "storage.fs_full",
+            "Filesystem is nearly full",
+            "fs.used_percent",
+            Domain::Storage,
+            Comparison::Above,
+        )
+        .warn(85.0)
+        .sustain(1, 1);
+        let mut harness = Harness::new();
+        harness.feed("fs.used_percent", &[("mount", "/data")], 95.0);
+        let mut observer = observer(rule);
+        let output = harness.observe(&mut observer);
+        assert_eq!(output.findings()[0].windows[0].subject.labels["mount"], "/data");
+    }
+
+    #[test]
+    fn a_series_that_stopped_reporting_has_no_window_to_show() {
+        let mut harness = Harness::new();
+        let mut observer = observer(memory_rule().sustain(1, 5));
+        harness.series(&mut observer, "mem.used_percent", &[95.0]);
+        harness.store.evict_stale(
+            sysora_telemetry::Timestamp::from_unix_millis(u64::MAX / 2),
+            std::time::Duration::from_secs(1),
+        );
+        let output = harness.observe(&mut observer);
+        assert_eq!(output.findings().len(), 1);
+        assert_eq!(output.findings()[0].windows, Vec::new());
     }
 }

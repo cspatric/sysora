@@ -165,7 +165,7 @@ Nothing is published. The steps below follow npm's documentation as read on 2026
 
 **The first version is published by hand.** npm configures a trusted publisher only for a package that already exists, so the three packages get their first version from the maintainer's terminal, with the second factor. The input is the release tarballs, so the binaries are the ones that CI built and checksummed.
 
-1. Set `version` in the `[workspace.package]` table of `Cargo.toml` and run `cargo update --workspace`, so that `Cargo.lock` follows. The release workflow refuses a tag that differs from the version and builds with `--locked`. Merge to `main` with CI green and push the tag `v<version>`. The `npm` job is skipped while the repository variable `NPM_PUBLISH` is not `true`.
+1. Set `version` in the `[workspace.package]` table of `Cargo.toml` and run `cargo update --workspace`, so that `Cargo.lock` follows. The release workflow refuses a tag that differs from the version and builds with `--locked`. Merge to `main` with CI green and push the tag `v<version>`. The `npm` job is skipped while the repository variable `NPM_PUBLISH` is not `true`. The `image` job runs beside the `release` job and does not hold it back: when the image fails, the GitHub release and its tarballs still exist, and the failed job can be run again by itself.
 2. Download the two tarballs and their `.sha256` files from the GitHub release into an empty directory.
 3. Stage the packages:
 

@@ -94,6 +94,9 @@ A finding says that something about one series needs attention.
 | `metric`, `labels` | The series the finding is about. |
 | `summary` | One sentence for a person. |
 | `evidence` | Numbers behind the finding, such as `value` and `threshold`, as a map from name to number. |
+| `windows` | The window of each series that the verdict rests on, left out when there is none. Each entry names the series (`metric` and `labels`), the time of its first and last point (`from` and `to`, in Unix milliseconds) and the number of `points`. |
+
+A threshold rule reads one point, or two for a delta. A forecast, anomaly or shift rule reads the whole window it fits or compares, and a model lists one window per input series, in the order of its features. A window never crosses an interruption of its series. When a counter reset or a clock step cut the series and older points were left out, the window has `bounded_by`, with the `at` and the `reason` of that interruption, so a reader can tell that the history before it was not used. A finding that closes because its series stopped reporting has no window, because nothing was evaluated. The windows say where the verdict came from. They do not say that the inputs were healthy, and a finding does not yet list an input whose collector was degraded or denied.
 
 The identity of a finding is `observer/rule/series`, for example `threshold/storage.filesystem_full/fs.used_percent{device="/dev/vda1",fstype="ext4",mount="/"}`. One rule on a labeled metric keeps one finding per series.
 
@@ -139,7 +142,7 @@ A quiet round and a round without data are different, and the detectors keep the
 
 | Outcome | When | Effect on the episode |
 | --- | --- | --- |
-| Evaluated | The series has a point from this round, and enough points since its last interruption | Counts as observed or quiet, as above |
+| Evaluated | The newest point is no older than `max_age` (one and a half intervals in the agent), and there are enough points since the last interruption | Counts as observed or quiet, as above |
 | Insufficient | The series has fewer points than the rule needs since it started or since its last interruption | The episode is held |
 | Unavailable | The newest point is older than `max_age`, or the model failed | The episode is held |
 
@@ -165,14 +168,14 @@ The agent writes findings and incident changes as JSON lines. Each line has a `r
 
 Every record also carries a header, flattened into the object, so that a consumer can detect gaps:
 
-- `schema` is the record schema version, 2 at present. A record without it is read as schema 1.
+- `schema` is the record schema version, 2 at present. A record without it is read as schema 1. A field can be added without changing the number, so a reader ignores the fields it does not know, as `sysora-ml` does. The number changes when a field is removed or changes its meaning.
 - `boot_id` is new for each agent run. It is built from the start time, the process id and a counter, and it is not a UUID.
 - `seq` starts at 1 in each run and counts findings and incident events together. A jump means missing records, a drop to 1 with a new `boot_id` means a restart, and a repeated pair means a replay.
 
 The examples below leave the header out for width. A real line starts `{"record":"finding","schema":2,"boot_id":"19b2f0c8a40-3a7f-0","seq":41,`.
 
 ```json
-{"record":"finding","resource":{"host.name":"node-1","service.name":"sysora-agent","service.version":"0.1.0-dev","virtualization":"virtual"},"at":1760000000000,"observer":"threshold","rule":"storage.filesystem_full","domain":"storage","severity":"critical","phase":"raised","metric":"fs.used_percent","labels":{"device":"/dev/vda1","fstype":"ext4","mount":"/"},"summary":"Filesystem is nearly full: fs.used_percent{device=\"/dev/vda1\",fstype=\"ext4\",mount=\"/\"} is 96.2 (above 95)","evidence":{"threshold":95.0,"value":96.2}}
+{"record":"finding","resource":{"host.name":"node-1","service.name":"sysora-agent","service.version":"0.1.0-dev","virtualization":"virtual"},"at":1760000000000,"observer":"threshold","rule":"storage.filesystem_full","domain":"storage","severity":"critical","phase":"raised","metric":"fs.used_percent","labels":{"device":"/dev/vda1","fstype":"ext4","mount":"/"},"summary":"Filesystem is nearly full: fs.used_percent{device=\"/dev/vda1\",fstype=\"ext4\",mount=\"/\"} is 96.2 (above 95)","evidence":{"threshold":95.0,"value":96.2},"windows":[{"metric":"fs.used_percent","labels":{"device":"/dev/vda1","fstype":"ext4","mount":"/"},"from":1760000000000,"to":1760000000000,"points":1}]}
 ```
 
 An incident record carries the whole incident with its members. `change` is `opened`, `updated` or `resolved`.
@@ -246,7 +249,7 @@ The manifest adds a few details that the format leaves implicit:
 
 ### What gets rejected
 
-A problem in the manifest rejects the whole pack: a missing or unreadable file, a TOML error, a `schema` other than 1, an empty or duplicate model id, a `file` that is not a plain file name, a malformed digest, an invalid input specification, or thresholds out of range. Anything else rejects only the model concerned, with a reason, and the other models still load.
+A directory without a `manifest.toml` is not a pack. The agent logs that at info level and runs without models, `sysora models list` says there is no pack and succeeds, and `sysora doctor` warns. A problem in the manifest rejects the whole pack: a manifest that cannot be read, a TOML error, a `schema` other than 1, an empty or duplicate model id, a `file` that is not a plain file name, a malformed digest, an invalid input specification, or thresholds out of range. Anything else rejects only the model concerned, with a reason, and the other models still load.
 
 | Reason for rejecting one model | Meaning |
 | --- | --- |
@@ -254,12 +257,12 @@ A problem in the manifest rejects the whole pack: a missing or unreadable file, 
 | the weight file cannot be read | An I/O error other than not found. |
 | the digest does not match | The SHA-256 of the file differs from `sha256`. Checked before any weight is parsed. |
 | architecture is not supported | `architecture` is not `mlp`. |
-| the weights are invalid | The file is not valid safetensors, a tensor is missing, has another dtype than `f32` or has the wrong shape, or the file holds more layers than `activations`. |
+| the weights are invalid | The file is not valid safetensors, a tensor is missing, has another dtype than `f32` or has the wrong shape, a weight or bias is not finite, a layer has a dimension of zero or does not take as many inputs as the previous layer produces, the file holds more layers than `activations`, or the manifest lists no activations. |
 | the network takes N inputs but the manifest describes M | The first layer does not match `window * features`. |
 | the network produces N outputs | A score needs exactly one. |
-| it needs N bytes but only M remain in the memory budget | The model does not fit. |
+| it needs N bytes but only M remain in the memory budget | The model does not fit. N is the size of the file when it is refused before it is read, which happens when it exceeds what remains by more than 64 KiB, and the size of the loaded network otherwise. |
 
-In every case the agent keeps running on its statistical observers. The outcome is in `sysora models list` and `sysora models verify`, in the status file, in `agent.models_loaded` and `agent.models_rejected`, and in the `agent.models_rejected` default rule, which raises a finding when a model is refused.
+In every case the agent keeps running on its statistical observers. A model that the loader refuses shows in `sysora models list`, `sysora models verify`, the status file and `agent.models_rejected`, and the `agent.models_rejected` default rule raises a finding for it. A pack whose manifest is invalid loads nothing and counts nothing, so that rule stays quiet. It is `invalid` in the status file, which `sysora status` prints as `invalid pack at <dir>: <error>`. It is also a failure in `sysora doctor`, an exit 1 from `sysora models list` and `sysora models verify`, and a warning in the log.
 
 No trained weights exist yet. The format, the loader, the verification and the observer are implemented and tested with synthetic weights, and the install ships an empty pack directory.
 
@@ -269,7 +272,7 @@ A loaded model becomes a `ModelObserver`. Each round it gathers the `window` new
 
 - The score is the series `model.score`, a gauge with unit `ratio` and the label `model` set to the model id. It is clamped to `[0, 1]`. A network that fails or produces a value that is not finite produces a soft fault and no score.
 - The score is compared with the manifest's `thresholds`: at or above `critical` is critical, at or above `warning` is a warning. It then goes through hysteresis, raise after 2 rounds and clear after 3, like any other series.
-- The finding has `observer` set to `model`, `rule` set to the model id, and the subject `model.score{model="<id>"}`. Its evidence holds `score`, `warning` and `critical`. In the status file the observer is named `model:<id>`.
+- The finding has `observer` set to `model`, `rule` set to the model id, and the subject `model.score{model="<id>"}`. Its evidence holds `score`, `warning` and `critical`, and its windows name the points of each input series that the network read. In the status file the observer is named `model:<id>`.
 - The score is a series like any other, kept in the store. A threshold, forecast, anomaly or shift rule can watch it, as in [Watching a model score](configuration.md#watching-a-model-score).
 
 ## How a model is trained and exported
