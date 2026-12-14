@@ -2,7 +2,7 @@
 
 **Autonomous infrastructure intelligence for Linux servers.**
 
-> **Status: a proposal with one part built.** The per-host observer agent, version `0.1.0-alpha.1`, exists and runs, and it has a pre-release on GitHub. Nothing else does: there is no Hub, no LLM, no remediation and no trained model, and nothing is published to npm. Every performance figure in this repository is an experimental *target*, not a result. See [What works today](#what-works-today) and [docs/roadmap.md](docs/roadmap.md) for what is built, what is planned and in what order.
+> **Status: a proposal with one part built.** The per-host observer agent, version `0.1.0-alpha.1`, exists and runs, and its pre-release is on GitHub, on `ghcr.io` and on npm. Nothing else does: there is no Hub, no LLM, no remediation and no trained model, and nothing is published to crates.io. Every performance figure in this repository is an experimental *target*, not a result. See [What works today](#what-works-today) and [docs/roadmap.md](docs/roadmap.md) for what is built, what is planned and in what order.
 
 Sysora is a planned open-source, local-first, cloud-independent platform that turns Linux servers into a network of distributed intelligence. It aims to continuously observe hosts, predict failures, diagnose root causes, propose and (when explicitly authorized) execute remediations, verify the outcome, and communicate incidents — while connecting infrastructure signals to source code without ever changing production arbitrarily.
 
@@ -24,7 +24,7 @@ The agent has not been benchmarked. A first smoke measurement on one machine, wi
 
 ## What does not exist yet
 
-All of this is Conceptual: the Hub, the gRPC and mTLS transport, the Reasoner and any LLM, remediation, the policy engine and the executor, eBPF and journald collection, configuration reload on SIGHUP, the published npm package, trained model weights, signed releases, the Console and SDK, and the Lab. The agent does not handle SIGHUP: the signal ends it at once, so restart the agent to apply a change to its configuration. [docs/roadmap.md](docs/roadmap.md) has the v0.1 checklist and the milestones after it.
+All of this is Conceptual: the Hub, the gRPC and mTLS transport, the Reasoner and any LLM, remediation, the policy engine and the executor, eBPF and journald collection, configuration reload on SIGHUP, trained model weights, signed releases, the Console and SDK, and the Lab. The agent does not handle SIGHUP: the signal ends it at once, so restart the agent to apply a change to its configuration. [docs/roadmap.md](docs/roadmap.md) has the v0.1 checklist and the milestones after it.
 
 ## Quick start
 
@@ -53,6 +53,8 @@ path = "/tmp/sysora-status.json"
 Then run `sysora run --config sysora.toml` in one terminal, and `sysora status --config sysora.toml` in another. [docs/cli.md](docs/cli.md) is the command reference.
 
 **Pre-release binary.** The [release](https://github.com/cspatric/sysora/releases/tag/v0.1.0-alpha.1) has a static binary for x86_64 and one for aarch64. Download the tarball and its `.sha256` file, check it with `sha256sum --check`, unpack it and run `./sysora doctor` in that directory. [docs/deployment.md](docs/deployment.md#bare-metal-or-vm-with-systemd) covers the systemd install.
+
+**npm.** `npm install -g sysora@next` installs a Node launcher and the static binary for the CPU of the host, x86_64 or aarch64, and needs Node 20 or newer. Use `@next` while every version is a pre-release. The launcher stays resident next to the binary, so run the native binary as a service ([docs/distribution.md](docs/distribution.md#binaries-and-npm)).
 
 **Docker.** `docker pull ghcr.io/cspatric/sysora:0.1.0-alpha.1` pulls the pre-release image, and `make docker` builds `ghcr.io/cspatric/sysora:dev`. [docs/deployment.md](docs/deployment.md#containers-with-docker) shows how to run it read only, and how to observe the host from a container.
 
@@ -112,7 +114,6 @@ These commands exist. [docs/cli.md](docs/cli.md) has the options, the output and
 ### Planned CLI (conceptual — does not exist yet)
 
 ```bash
-npm install -g sysora
 sysora init
 sysora agent start
 sysora diagnose
