@@ -2,7 +2,7 @@
 
 **Autonomous infrastructure intelligence for Linux servers.**
 
-> **Status: a proposal with one part built.** The per-host observer agent, version `0.1.0-dev`, exists and runs. Nothing else does: there is no Hub, no LLM, no remediation, no trained model and no release. Every performance figure in this repository is an experimental *target*, not a result. See [What works today](#what-works-today) and [docs/roadmap.md](docs/roadmap.md) for what is built, what is planned and in what order.
+> **Status: a proposal with one part built.** The per-host observer agent, version `0.1.0-alpha.1`, exists and runs. Nothing else does: there is no Hub, no LLM, no remediation, no trained model and no release. Every performance figure in this repository is an experimental *target*, not a result. See [What works today](#what-works-today) and [docs/roadmap.md](docs/roadmap.md) for what is built, what is planned and in what order.
 
 Sysora is a planned open-source, local-first, cloud-independent platform that turns Linux servers into a network of distributed intelligence. It aims to continuously observe hosts, predict failures, diagnose root causes, propose and (when explicitly authorized) execute remediations, verify the outcome, and communicate incidents — while connecting infrastructure signals to source code without ever changing production arbitrarily.
 
