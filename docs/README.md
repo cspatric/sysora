@@ -35,6 +35,7 @@ These three describe what exists and are checked against the code.
 
 - [Configuration](configuration.md) — every key of `sysora.toml`, the default rules, and how to write your own.
 - [CLI](cli.md) — the `sysora` commands, their output and their exit codes.
+- [Recording and replay](recording.md) — the recorder, the trace format and `sysora replay`, with what they cost and what they do not cover.
 - [Deployment](deployment.md) — systemd, Docker and Kubernetes, health probes, sizing and the security trade-offs of host mounts.
 
 The [README](../README.md) has the quick start, and [CONTRIBUTING](../CONTRIBUTING.md) explains how to build, test and extend the code.
