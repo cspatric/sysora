@@ -139,7 +139,7 @@ A quiet round and a round without data are different, and the detectors keep the
 
 | Outcome | When | Effect on the episode |
 | --- | --- | --- |
-| Evaluated | The series has a point from this round, and enough points since its last interruption | Counts as observed or quiet, as above |
+| Evaluated | The newest point is no older than `max_age` (one and a half intervals in the agent), and there are enough points since the last interruption | Counts as observed or quiet, as above |
 | Insufficient | The series has fewer points than the rule needs since it started or since its last interruption | The episode is held |
 | Unavailable | The newest point is older than `max_age`, or the model failed | The episode is held |
 

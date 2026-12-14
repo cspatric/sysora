@@ -595,7 +595,7 @@ min_scale = 0.25
 
 The values in these examples show the shape of each rule. They are not tuned recommendations: tune limits against your own hosts.
 
-The anomaly and shift detectors, and threshold rules with `signal = "delta"`, evaluate a series only in a round where it received a point.
+Every rule evaluates a series while its newest point is no older than one and a half intervals, so a series that misses one round is evaluated again on its newest point. Past that bound the series is unavailable, and its finding is held, neither raised nor cleared.
 
 ### Watching a model score
 
