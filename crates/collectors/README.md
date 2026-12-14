@@ -2,7 +2,7 @@
 
 Collectors read Linux kernel interfaces and turn them into `sysora_telemetry::Sample`s.
 
-They need no root, no network, no external commands and no eBPF: only files under `/proc`, `/sys` and the cgroup v2 tree. Every path goes through `sysora_host::HostPaths`, so the same code observes a bare-metal host, a virtual machine, a container, or a whole Kubernetes node from a `DaemonSet`, and the tests run against fake directory trees.
+They need no root, no network, no external commands and no eBPF: only files under `/proc`, `/sys` and the cgroup v2 tree. The one optional exception is the container name lookup of the `cgroup` collector, which is off by default and reads from a container runtime's Unix socket, see [Container names](#container-names). Every path goes through `sysora_host::HostPaths`, so the same code observes a bare-metal host, a virtual machine, a container, or a whole Kubernetes node from a `DaemonSet`, and the tests run against fake directory trees.
 
 ```rust
 use sysora_collectors::{CollectorKind, CollectorsSettings};
@@ -113,13 +113,27 @@ max_interfaces = 32
 
 [cgroup]
 include_self = true
-paths = ["system.slice/docker.service"]
+paths = ["system.slice/docker-*.scope"]
 max_cgroups = 16
+
+[cgroup.names]
+enabled = false
+socket = "/var/run/docker.sock"
+timeout = "500ms"
+retry = "30s"
 ```
 
 Every key is optional and unknown keys are rejected. `enabled` defaults to all collectors.
 
-The `max_*` caps keep the number of series bounded on busy nodes. When a cap is hit the first entries in a stable order are kept and nothing fails. The filesystem cap counts measured mounts, so mounts that cannot be read do not use its slots, and a cap that leaves mounts unexamined marks the collector degraded.
+The `max_*` caps keep the number of series bounded on busy nodes. When a cap is hit the first entries in a stable order are kept and nothing fails. The filesystem cap counts measured mounts, so mounts that cannot be read do not use its slots, and a cap that leaves mounts unexamined marks the collector degraded. The cgroup cap does the same and names the cgroups it left out, and a configured path that does not exist is reported in the same note.
+
+## Container names
+
+A path in `paths` may contain `*`, which matches any run of characters inside one path component, so `system.slice/docker-*.scope` follows the containers that exist. It is expanded against the live tree on every round, matches directories only, sorts the matches by name and scans at most 4096 entries per directory. A pattern that matches nothing is not an error.
+
+With `enabled = true` in `[cgroup.names]`, the collector sends one `GET /containers/json` request to the runtime's Unix socket and adds `container=<name>` to every series of a scope whose last path component is a container identifier: 64 lowercase hexadecimal digits, with an optional `docker-` or `libpod-` prefix and an optional `.scope` suffix. The `cgroup` label stays the path and the identity of the scope, so a series changes identity once, when its name first appears.
+
+It is off by default, because access to the Docker socket is equivalent to root on the host. The lookup runs on a short-lived thread, and a round waits at most `timeout` for it. Names are cached, a container without one is looked up again at most once per `retry`, and a name is accepted only if it matches `[A-Za-z0-9][A-Za-z0-9_.-]{0,127}`. A failure leaves the series unnamed and marks the collector degraded with `not_present`, `permission_denied`, `deadline_exceeded` or `malformed`. It never stops the collector. It was run against Docker only, and Podman's compatible API is **Verify**.
 
 ## Containers and Kubernetes
 
@@ -135,6 +149,8 @@ Mount points are resolved below the host root, so the filesystem collector measu
 ## Limits
 
 - Only cgroup v2 is supported. On a cgroup v1 host the `cgroup` collector reports itself `Unavailable`.
+- Container names need a Docker or Podman compatible socket. CRI runtimes such as containerd and CRI-O are not supported, and their scopes keep the cgroup path as their only label.
+- At most one name lookup thread exists. A connection that cannot even be opened can keep it blocked until the kernel returns, and every round reports that as `deadline_exceeded`.
 - `statvfs` on a hung network filesystem blocks until the kernel gives up, so each mount is probed on its own thread under `probe_deadline`. A mount that misses the deadline is reported as stuck and keeps one blocked thread until the kernel returns the call; at most one thread per mount can be blocked.
 - Each file is read up to 8 MiB. A larger file marks the collector degraded with the reason `limited`.
 - A value that cannot be a measurement is rejected or omitted, and is never clamped: a load average that is not finite or is negative, a pressure average outside 0 to 100, and a `statvfs` count with its top bit set.
