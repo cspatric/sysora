@@ -208,6 +208,14 @@ fn limits(run: &Run) -> Vec<String> {
     limits
 }
 
+fn nearest_second(elapsed: Duration) -> Duration {
+    if elapsed.as_secs() == 0 {
+        return elapsed;
+    }
+    let seconds = u64::try_from(elapsed.as_millis().saturating_add(500) / 1_000);
+    Duration::from_secs(seconds.unwrap_or(u64::MAX))
+}
+
 fn write_text(out: &mut dyn Write, report: &Report) -> io::Result<()> {
     let run = &report.run;
     let status = &report.status;
@@ -221,7 +229,7 @@ fn write_text(out: &mut dyn Write, report: &Report) -> io::Result<()> {
         out,
         "sysora diagnose: {rounds}, {} apart, {} in all",
         render::duration(run.interval),
-        render::duration(Duration::from_millis(run.elapsed_millis))
+        render::duration(nearest_second(Duration::from_millis(run.elapsed_millis)))
     )?;
     writeln!(out, "environment  {}", status.environment.summary())?;
     write_collector_summary(out, status)?;
@@ -375,6 +383,25 @@ mod tests {
         let moment = at(0).saturating_add(Duration::from_secs(seconds));
         Sample::new(&Metric::owned_gauge(name, unit), value, moment)
             .labeled(Labels::single(label.0.to_owned(), label.1.to_owned()))
+    }
+
+    #[test]
+    fn the_time_of_a_run_is_rounded_to_the_nearest_second_and_not_cut() {
+        let host = Host::new();
+        let mut report = run(&host, 2);
+        for (millis, expected) in [
+            (400, "400ms"),
+            (999, "999ms"),
+            (1_499, "1s"),
+            (1_500, "2s"),
+            (4_999, "5s"),
+            (5_001, "5s"),
+        ] {
+            report.run.elapsed_millis = millis;
+            let shown = text(&report);
+            let header = shown.lines().next().unwrap();
+            assert!(header.ends_with(&format!(", {expected} in all")), "{millis}: {header}");
+        }
     }
 
     #[test]
