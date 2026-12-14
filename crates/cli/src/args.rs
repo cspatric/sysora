@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use clap::{Args, Parser, Subcommand, ValueEnum};
+use clap::{Args, Parser, Subcommand, ValueEnum, ValueHint};
 use sysora_collectors::CollectorKind;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
@@ -39,6 +39,7 @@ pub struct Cli {
         global = true,
         env = "SYSORA_CONFIG",
         value_name = "PATH",
+        value_hint = ValueHint::FilePath,
         help = "Configuration file (default: the user file, then /etc/sysora/sysora.toml, when one exists)"
     )]
     pub config: Option<PathBuf>,
@@ -212,7 +213,11 @@ pub struct SnapshotArgs {
 
 #[derive(Debug, Args)]
 pub struct TraceArgs {
-    #[arg(value_name = "TRACE", help = "Trace file written by the recorder")]
+    #[arg(
+        value_name = "TRACE",
+        value_hint = ValueHint::FilePath,
+        help = "Trace file written by the recorder"
+    )]
     pub trace: PathBuf,
     #[arg(long, value_enum, default_value_t = Format::Text, help = "Output format")]
     pub format: Format,
@@ -331,7 +336,11 @@ pub enum ModelsCommand {
 
 #[derive(Debug, Args)]
 pub struct InstallArgs {
-    #[arg(value_name = "DIR", help = "Directory with manifest.toml and the weight files")]
+    #[arg(
+        value_name = "DIR",
+        value_hint = ValueHint::DirPath,
+        help = "Directory with manifest.toml and the weight files"
+    )]
     pub source: PathBuf,
     #[arg(long, help = "Replace a model directory that already holds files, keeping a backup")]
     pub force: bool,
