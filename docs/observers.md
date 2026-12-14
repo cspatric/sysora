@@ -257,7 +257,7 @@ A problem in the manifest rejects the whole pack: a missing or unreadable file, 
 | the weights are invalid | The file is not valid safetensors, a tensor is missing, has another dtype than `f32` or has the wrong shape, a weight or bias is not finite, a layer has a dimension of zero or does not take as many inputs as the previous layer produces, the file holds more layers than `activations`, or the manifest lists no activations. |
 | the network takes N inputs but the manifest describes M | The first layer does not match `window * features`. |
 | the network produces N outputs | A score needs exactly one. |
-| it needs N bytes but only M remain in the memory budget | The model does not fit. |
+| it needs N bytes but only M remain in the memory budget | The model does not fit. N is the size of the file when it is refused before it is read, which happens when it exceeds what remains by more than 64 KiB, and the size of the loaded network otherwise. |
 
 In every case the agent keeps running on its statistical observers. The outcome is in `sysora models list` and `sysora models verify`, in the status file, in `agent.models_loaded` and `agent.models_rejected`, and in the `agent.models_rejected` default rule, which raises a finding when a model is refused.
 
