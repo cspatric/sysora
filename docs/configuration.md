@@ -214,7 +214,7 @@ At the defaults the points of all series take at most 360 × 4096 × 16 bytes, a
 
 ## `collectors`
 
-`enabled` lists the collectors that run. Each collector isolates its own failures: one that fails is skipped for a few rounds with a growing back-off, up to 32 rounds, and the others keep running. A collector whose data source is missing on the host or cannot be read, and that has never worked, reports itself unavailable instead of failing.
+`enabled` lists the collectors that run. Each collector isolates its own failures: one that fails is skipped for a few rounds with a growing back-off, up to 32 rounds, and the others keep running. A collector whose data source is missing on the host or cannot be read, and that has never worked, reports itself unavailable instead of failing. A collector that is not listed does not run and is declared `disabled` in the capability registry, with the reason `disabled_by_configuration`.
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |

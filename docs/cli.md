@@ -125,11 +125,15 @@ collectors
   cgroup      healthy  412   0         14       386 us
   process     healthy  412   0         4        178 us
 
+capabilities
+  SOURCE    SIGNAL                                   STATE        FOR  REASON
+  pressure  pressure.full_avg10{resource="cpu"}     unsupported  1h   undefined_by_kernel: the kernel documents full cpu pressure as undefined at the system level and prints zeros only for compatibility
+
 observers
-  NAME       RUNS  FINDINGS  FAULTS  LAST    STATE
-  threshold  412   0         0       587 us  active
-  forecast   412   0         0       46 us   active
-  anomaly    412   0         0       43 us   active
+  NAME       RUNS  FINDINGS  FAULTS  EVALUATED  INSUFFICIENT  UNAVAILABLE  LAST    STATE
+  threshold  412   0         0       19364      0             0            587 us  active
+  forecast   412   0         0       1236       2472          0            46 us   active
+  anomaly    412   0         0       9888       2472          0            43 us   active
 
 open incidents
   none
@@ -142,7 +146,8 @@ open incidents
 - **sinks.** Each sink and whether its last delivery worked, `ok` or `failing`.
 - **store.** Series held, and samples refused because of the series limit, a non-finite value or an out-of-order timestamp.
 - **collectors.** `healthy`, `degraded` (failing, and skipped for a growing number of rounds, up to 32) or `unavailable` (the data source is missing or cannot be read, and the collector has never worked), with the number of runs and failures, the samples of the last run, how long it took, and the last error.
-- **observers.** Rounds run and findings produced per observer, and whether it is `active` or `disabled` after repeated faults. A model appears as `model:<id>`.
+- **capabilities.** Every source or signal that is not `available`, with its state (`degraded`, `unsupported`, `denied`, `disabled` or `stuck`), how long that has held and the reason code with its detail. It says `every source is available` when there is nothing to list. A collector that the configuration leaves out is `disabled`. The JSON report has the whole registry.
+- **observers.** Rounds run and findings produced per observer, and whether it is `active` or `disabled` after repeated faults. `EVALUATED`, `INSUFFICIENT` and `UNAVAILABLE` count the series evaluations of each outcome: a series with too little history, or with data that is stale, is counted and its finding is held, not cleared. A model appears as `model:<id>`.
 - **open incidents.** Each open incident with its domain, current and peak severity, how long it has been open, and how many of its findings are still active.
 
 ## `health`
