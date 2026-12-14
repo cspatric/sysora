@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use sysora_telemetry::Sample;
+use sysora_telemetry::{CapabilityState, Labels, Reason, ReasonCode, Sample};
 
 use crate::buffer::SampleBuffer;
 use crate::math::percent_of;
@@ -23,7 +23,7 @@ impl MemoryCollector {
 #[derive(Clone, Copy, Debug)]
 struct MemInfo {
     total: u64,
-    available: u64,
+    available: Option<u64>,
     swap_total: Option<u64>,
     swap_free: Option<u64>,
 }
@@ -44,8 +44,6 @@ impl MemInfo {
             }
         }
         let total = total.ok_or_else(|| CollectError::parse(path, "MemTotal is missing"))?;
-        let available =
-            available.ok_or_else(|| CollectError::parse(path, "MemAvailable is missing"))?;
         if total == 0 {
             return Err(CollectError::parse(path, "MemTotal is zero"));
         }
@@ -63,6 +61,17 @@ fn bytes_of(path: &Path, key: &str, value: &str) -> Result<u64, CollectError> {
     }
 }
 
+fn note_without_available(context: &CollectContext<'_>) {
+    let reason = Reason::new(
+        ReasonCode::NotPresent,
+        "this kernel does not print MemAvailable in /proc/meminfo",
+    );
+    let unlabeled = Labels::new();
+    for metric in [&MEM_AVAILABLE_BYTES, &MEM_USED_PERCENT] {
+        context.notes().signal(metric, &unlabeled, CapabilityState::Unsupported, reason.clone());
+    }
+}
+
 impl Collector for MemoryCollector {
     fn name(&self) -> &'static str {
         "memory"
@@ -73,9 +82,15 @@ impl Collector for MemoryCollector {
         let info = MemInfo::parse(&path, &read_text(&path)?)?;
         let mut buffer = SampleBuffer::new(context.at);
         buffer.count(&MEM_TOTAL_BYTES, info.total);
-        buffer.count(&MEM_AVAILABLE_BYTES, info.available);
-        if let Some(percent) = percent_of(info.total.saturating_sub(info.available), info.total) {
-            buffer.gauge(&MEM_USED_PERCENT, percent);
+        match info.available {
+            Some(available) => {
+                buffer.count(&MEM_AVAILABLE_BYTES, available);
+                if let Some(percent) = percent_of(info.total.saturating_sub(available), info.total)
+                {
+                    buffer.gauge(&MEM_USED_PERCENT, percent);
+                }
+            }
+            None => note_without_available(context),
         }
         if let (Some(total), Some(free)) = (info.swap_total, info.swap_free) {
             let used = total.saturating_sub(free);
@@ -92,8 +107,10 @@ impl Collector for MemoryCollector {
 #[cfg(test)]
 mod tests {
     use super::MemoryCollector;
+    use sysora_telemetry::CapabilityState;
+
     use crate::Collector;
-    use crate::testing::{FakeHost, assert_close, has, value};
+    use crate::testing::{FakeHost, assert_close, has, signals, value};
 
     const MEMINFO: &str = "\
 MemTotal:       16384000 kB
@@ -142,11 +159,28 @@ Hugepagesize:       2048 kB
     }
 
     #[test]
-    fn a_missing_required_field_is_a_parse_error() {
-        let error = collect("MemTotal: 100 kB\n").unwrap_err();
-        assert!(error.to_string().contains("MemAvailable is missing"));
+    fn a_missing_total_is_a_parse_error() {
         let error = collect("MemAvailable: 100 kB\n").unwrap_err();
         assert!(error.to_string().contains("MemTotal is missing"));
+    }
+
+    #[test]
+    fn kernels_without_memavailable_keep_total_and_swap_and_say_what_is_missing() {
+        let host = FakeHost::new();
+        host.proc("meminfo", "MemTotal: 100 kB\nSwapTotal: 50 kB\nSwapFree: 25 kB\n");
+        let context = host.context(0);
+        let samples = MemoryCollector::new().collect(&context).unwrap();
+        assert_close(value(&samples, "mem.total_bytes"), 102_400.0);
+        assert_close(value(&samples, "swap.used_percent"), 50.0);
+        assert!(!has(&samples, "mem.available_bytes"));
+        assert!(!has(&samples, "mem.used_percent"));
+        assert_eq!(
+            signals(&context),
+            [
+                ("mem.available_bytes".to_owned(), CapabilityState::Unsupported),
+                ("mem.used_percent".to_owned(), CapabilityState::Unsupported),
+            ]
+        );
     }
 
     #[test]
