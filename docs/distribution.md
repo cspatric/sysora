@@ -76,7 +76,17 @@ Installing the package never downloads heavy models and never installs a privile
 
 ## First run
 
-Conceptual. This interface does not exist yet. Only `sysora doctor` is real. `npm install`, `sysora init` and `sysora agent start` are not:
+Installing, setting up and checking a host exist. Starting a managed agent does not. While every version is a pre-release, ask npm for the `next` tag:
+
+```console
+$ npm install -g sysora@next
+$ sysora init
+$ sysora doctor
+```
+
+npm runs no install script and downloads nothing beyond the packages, so nothing is set up at install time. The setup starts on the first `sysora` run: `sysora init` asks a few questions and writes a configuration file, and `sysora` alone on a terminal, before any configuration file exists, opens a menu that offers the same setup. It offers only the settings that the agent reads today, see [cli.md](cli.md#init). `0.1.0-alpha.1`, the version that `@next` installs, has neither `init` nor the menu, and a build from source has both.
+
+Conceptual. `sysora agent start` does not exist yet, so the full first run below does not either. Today the agent starts with `sysora run`, in the foreground or under a service manager. The full first run is meant to be:
 
 ```bash
 npm install -g sysora
@@ -87,10 +97,11 @@ sysora doctor
 
 The agent starts with tiers 0 to 2 loaded and needs no download and no network. `sysora doctor` reports the loaded models and `reasoner: not configured`. That is enough to observe, detect and predict. Natural-language diagnosis needs the Reasoner.
 
-What works today is a build from source:
+From a build from source, what works today is:
 
 ```console
 $ cargo build --release --locked -p sysora-cli
+$ target/release/sysora init
 $ target/release/sysora doctor
 $ target/release/sysora run
 ```
@@ -205,6 +216,7 @@ For `0.1.0-alpha.1`, steps 2 to 5 are done.
 - `npm install` must **not** download heavy models or install a privileged service. The small models are files inside the packages, and no install script fetches anything.
 - Bundled weights come with a manifest of hashes. The agent verifies them when it loads a model and does not load one that fails the check.
 - Anything that is pulled (the Reasoner, optional larger or third-party models) is downloaded **explicitly**, from a **pinned revision**, with hash/signature verification.
+- The guided setup is a command that the user runs, `sysora init`, and never an install script. [ADR 0019](adr/0019-interactive-setup-in-the-cli.md) proposes it.
 - The user authorizes a systemd installation, which uses a dedicated user. The unit in `deploy/systemd/sysora.service` uses `DynamicUser=yes`, a transient unprivileged user that systemd creates, and it grants no capability.
 - Offline installation is supported: the small models need nothing beyond the packages, and a pulled model can be installed from a cache. Uninstall is clear. The v0.1 agent needs no network at all. [Deployment](deployment.md#uninstalling) lists what to remove.
 
