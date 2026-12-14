@@ -24,7 +24,22 @@ impl RotatingFile {
         Ok(Self { path, file, written, max_bytes, keep })
     }
 
-    fn rotate(&mut self) -> io::Result<()> {
+    pub fn is_empty(&self) -> bool {
+        self.written == 0
+    }
+
+    pub fn would_rotate(&self, incoming: usize) -> bool {
+        let incoming = u64::try_from(incoming).unwrap_or(u64::MAX);
+        self.written > 0 && self.written.saturating_add(incoming) > self.max_bytes
+    }
+
+    pub fn append(&mut self, bytes: &[u8]) -> io::Result<()> {
+        self.file.write_all(bytes)?;
+        self.written = self.written.saturating_add(u64::try_from(bytes.len()).unwrap_or(u64::MAX));
+        Ok(())
+    }
+
+    pub fn rotate(&mut self) -> io::Result<()> {
         self.file.flush()?;
         if self.keep == 0 {
             fs::remove_file(&self.path)?;
@@ -49,8 +64,7 @@ impl RotatingFile {
 
 impl Write for RotatingFile {
     fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
-        let incoming = u64::try_from(buffer.len()).unwrap_or(u64::MAX);
-        if self.written > 0 && self.written.saturating_add(incoming) > self.max_bytes {
+        if self.would_rotate(buffer.len()) {
             self.rotate()?;
         }
         let count = self.file.write(buffer)?;
@@ -215,6 +229,22 @@ mod tests {
         assert_eq!(fs::read_to_string(directory.path().join("log.1")).unwrap(), "cccccccc\n");
         assert_eq!(fs::read_to_string(directory.path().join("log.2")).unwrap(), "bbbbbbbb\n");
         assert!(!directory.path().join("log.3").exists());
+    }
+
+    #[test]
+    fn appending_never_rotates_by_itself() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("log");
+        let mut file = RotatingFile::open(&path, 4, 1).unwrap();
+        file.append(b"aaaa\n").unwrap();
+        assert!(file.would_rotate(1));
+        file.append(b"bbbb\n").unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "aaaa\nbbbb\n");
+        assert!(!directory.path().join("log.1").exists());
+        assert!(!file.is_empty());
+        file.rotate().unwrap();
+        assert!(file.is_empty());
+        assert_eq!(fs::read_to_string(directory.path().join("log.1")).unwrap(), "aaaa\nbbbb\n");
     }
 
     #[test]
