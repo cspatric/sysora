@@ -245,14 +245,21 @@ impl CgroupCollector {
         &mut self,
         context: &CollectContext<'_>,
         scope: &Scope,
-    ) -> Result<Vec<Sample>, CollectError> {
+    ) -> (Vec<Sample>, Option<CollectError>) {
         let labels = Labels::single("cgroup", scope.label.clone());
         let mut buffer = SampleBuffer::new(context.at);
-        memory(context, scope, &labels, &mut buffer)?;
-        self.cpu(context, scope, &labels, &mut buffer)?;
-        pids(scope, &labels, &mut buffer)?;
+        let mut failure = None;
+        for outcome in [
+            memory(context, scope, &labels, &mut buffer),
+            self.cpu(context, scope, &labels, &mut buffer),
+            pids(scope, &labels, &mut buffer),
+        ] {
+            if let Err(error) = outcome {
+                failure.get_or_insert(error);
+            }
+        }
         pressure(scope, &labels, &mut buffer);
-        Ok(buffer.finish())
+        (buffer.finish(), failure)
     }
 }
 
@@ -264,25 +271,28 @@ impl Collector for CgroupCollector {
     fn collect(&mut self, context: &CollectContext<'_>) -> Result<Vec<Sample>, CollectError> {
         let scopes = self.scopes(context.paths)?;
         let mut samples = Vec::new();
-        let mut first_error = None;
+        let mut first_failure = None;
         let mut read_any = false;
         for scope in &scopes {
-            match self.read_scope(context, scope) {
-                Ok(scope_samples) => {
-                    read_any = true;
-                    samples.extend(scope_samples);
-                }
-                Err(error) => {
-                    first_error.get_or_insert(error);
-                }
+            let (scope_samples, failure) = self.read_scope(context, scope);
+            read_any |= failure.is_none() || !scope_samples.is_empty();
+            samples.extend(scope_samples);
+            if let Some(error) = failure {
+                first_failure.get_or_insert((scope.label.as_str(), error));
             }
         }
         let present: HashSet<&str> = scopes.iter().map(|scope| scope.label.as_str()).collect();
         self.rates
             .retain(|key| key.split_once('\0').is_some_and(|(label, _)| present.contains(label)));
-        match first_error {
-            Some(error) if !read_any => Err(error),
-            _ => Ok(samples),
+        match first_failure {
+            Some((_, error)) if !read_any => Err(error),
+            Some((label, error)) => {
+                let (_, code) = error.capability();
+                let detail = format!("cgroup {label}: {error}");
+                context.notes().degrade(Reason::new(code, detail));
+                Ok(samples)
+            }
+            None => Ok(samples),
         }
     }
 }
@@ -408,6 +418,17 @@ mod tests {
                 ("cgroup.cpu_throttled_percent".to_owned(), GapReason::CounterReset),
             ]
         );
+    }
+
+    #[test]
+    fn a_scope_that_fails_in_part_keeps_its_other_readings() {
+        let host = host();
+        host.sys(&format!("{SELF_DIR}/memory.current"), "lots\n");
+        let context = host.context(0);
+        let samples = CgroupCollector::default().collect(&context).unwrap();
+        assert!(!has(&samples, "cgroup.memory_current_bytes"));
+        assert_close(own(&samples, "cgroup.pids_current"), 25.0);
+        assert_close(own(&samples, "cgroup.cpu_limit_cores"), 0.5);
     }
 
     #[test]
