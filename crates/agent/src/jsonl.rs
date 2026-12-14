@@ -133,6 +133,7 @@ mod tests {
 
     fn record(rule: &str) -> Record {
         Record::Finding {
+            header: crate::sink::Header::new("boot", 1),
             resource: BTreeMap::new(),
             finding: Finding {
                 at: Timestamp::from_unix_millis(1),

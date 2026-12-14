@@ -8,19 +8,53 @@ use crate::{JsonLinesSink, SinkConfig, SinkError};
 
 pub type Resource = BTreeMap<String, String>;
 
+pub const RECORD_SCHEMA: u32 = 2;
+
+const fn legacy_schema() -> u32 {
+    1
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Header {
+    #[serde(default = "legacy_schema")]
+    pub schema: u32,
+    #[serde(default)]
+    pub boot_id: String,
+    #[serde(default)]
+    pub seq: u64,
+}
+
+impl Header {
+    pub fn new(boot_id: impl Into<String>, seq: u64) -> Self {
+        Self { schema: RECORD_SCHEMA, boot_id: boot_id.into(), seq }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "record", rename_all = "snake_case")]
 pub enum Record {
     Finding {
+        #[serde(flatten)]
+        header: Header,
         resource: Resource,
         #[serde(flatten)]
         finding: Finding,
     },
     Incident {
+        #[serde(flatten)]
+        header: Header,
         resource: Resource,
         #[serde(flatten)]
         event: IncidentEvent,
     },
+}
+
+impl Record {
+    pub fn header(&self) -> &Header {
+        match self {
+            Self::Finding { header, .. } | Self::Incident { header, .. } => header,
+        }
+    }
 }
 
 pub trait Sink: Send {
@@ -83,7 +117,7 @@ mod tests {
     };
     use sysora_telemetry::Timestamp;
 
-    use super::{MemorySink, Record, Resource, Sink};
+    use super::{Header, MemorySink, RECORD_SCHEMA, Record, Resource, Sink};
     use crate::{SinkConfig, SinkError};
 
     fn finding() -> Finding {
@@ -104,9 +138,35 @@ mod tests {
         BTreeMap::from([("host.name".to_owned(), "node-1".to_owned())])
     }
 
+    fn header() -> Header {
+        Header::new("boot-a", 7)
+    }
+
+    #[test]
+    fn records_carry_the_schema_version_the_boot_and_the_sequence() {
+        let record = Record::Finding { header: header(), resource: resource(), finding: finding() };
+        let json = serde_json::to_value(&record).unwrap();
+        assert_eq!(json["schema"], RECORD_SCHEMA);
+        assert_eq!(json["boot_id"], "boot-a");
+        assert_eq!(json["seq"], 7);
+        assert_eq!(record.header(), &header());
+    }
+
+    #[test]
+    fn a_record_written_before_the_schema_was_versioned_reads_as_schema_one() {
+        let record = Record::Finding { header: header(), resource: resource(), finding: finding() };
+        let mut json = serde_json::to_value(&record).unwrap();
+        let object = json.as_object_mut().unwrap();
+        for key in ["schema", "boot_id", "seq"] {
+            object.remove(key);
+        }
+        let parsed: Record = serde_json::from_value(json).unwrap();
+        assert_eq!(parsed.header(), &Header { schema: 1, boot_id: String::new(), seq: 0 });
+    }
+
     #[test]
     fn finding_records_flatten_the_finding_next_to_the_resource() {
-        let record = Record::Finding { resource: resource(), finding: finding() };
+        let record = Record::Finding { header: header(), resource: resource(), finding: finding() };
         let json = serde_json::to_value(&record).unwrap();
         assert_eq!(json["record"], "finding");
         assert_eq!(json["resource"]["host.name"], "node-1");
@@ -128,8 +188,9 @@ mod tests {
             members: Vec::new(),
         };
         for record in [
-            Record::Finding { resource: resource(), finding: finding() },
+            Record::Finding { header: header(), resource: resource(), finding: finding() },
             Record::Incident {
+                header: header(),
                 resource: resource(),
                 event: IncidentEvent { change: IncidentChange::Opened, incident },
             },
@@ -152,12 +213,20 @@ mod tests {
         let path = dir.path().join("records.jsonl");
         let config = SinkConfig::File { path: path.clone(), max_bytes: 1_048_576, keep: 2 };
         let mut sink = config.build().unwrap();
-        sink.publish(&[Record::Finding { resource: resource(), finding: finding() }]).unwrap();
+        sink.publish(&[Record::Finding {
+            header: header(),
+            resource: resource(),
+            finding: finding(),
+        }])
+        .unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(lines.len(), 1);
         let parsed: Record = serde_json::from_str(lines[0]).unwrap();
-        assert_eq!(parsed, Record::Finding { resource: resource(), finding: finding() });
+        assert_eq!(
+            parsed,
+            Record::Finding { header: header(), resource: resource(), finding: finding() }
+        );
     }
 
     #[test]
@@ -174,7 +243,12 @@ mod tests {
     fn the_memory_sink_collects_and_hands_out_records() {
         let mut sink = MemorySink::new();
         let handle = sink.clone();
-        sink.publish(&[Record::Finding { resource: resource(), finding: finding() }]).unwrap();
+        sink.publish(&[Record::Finding {
+            header: header(),
+            resource: resource(),
+            finding: finding(),
+        }])
+        .unwrap();
         assert_eq!(handle.records().len(), 1);
         assert_eq!(handle.take().len(), 1);
         assert_eq!(handle.records(), Vec::new());

@@ -1,4 +1,6 @@
 use std::fmt;
+use std::process;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 use sysora_cloud::{Environment, Sources};
@@ -15,8 +17,8 @@ use crate::publisher::Publisher;
 use crate::schedule::Schedule;
 use crate::status::{CollectorReport, StoreReport};
 use crate::{
-    AgentError, Config, ConfigError, ModelsStatus, Record, Resource, Shutdown, Sink, SinkConfig,
-    StatusFile, StatusReport, TickReport, models,
+    AgentError, Config, ConfigError, Header, ModelsStatus, Record, Resource, Shutdown, Sink,
+    SinkConfig, StatusFile, StatusReport, TickReport, models,
 };
 
 pub struct AgentBuilder {
@@ -63,6 +65,7 @@ impl AgentBuilder {
             config.sinks.iter().map(SinkConfig::build).collect::<Result<Vec<_>, _>>()?;
         sinks.extend(extra);
         let status_file = config.status.enabled.then(|| StatusFile::new(&config.status.path));
+        let started_at = Timestamp::now();
         Ok(Agent {
             resource: resource_of(&environment),
             collectors: config.collectors.build(),
@@ -72,7 +75,9 @@ impl AgentBuilder {
             models: models.status,
             status_file,
             status_failing: false,
-            started_at: Timestamp::now(),
+            started_at,
+            boot_id: boot_id(started_at),
+            sequence: 0,
             ticks: 0,
             last_tick: None,
             pipeline,
@@ -106,6 +111,8 @@ pub struct Agent {
     status_file: Option<StatusFile>,
     status_failing: bool,
     started_at: Timestamp,
+    boot_id: String,
+    sequence: u64,
     ticks: u64,
     last_tick: Option<TickReport>,
 }
@@ -258,14 +265,22 @@ impl Agent {
         }
     }
 
-    fn records(&self, findings: Vec<Finding>, events: Vec<IncidentEvent>) -> Vec<Record> {
-        let findings = findings
-            .into_iter()
-            .map(|finding| Record::Finding { resource: self.resource.clone(), finding });
-        let events = events
-            .into_iter()
-            .map(|event| Record::Incident { resource: self.resource.clone(), event });
-        findings.chain(events).collect()
+    fn header(&mut self) -> Header {
+        self.sequence += 1;
+        Header::new(self.boot_id.clone(), self.sequence)
+    }
+
+    fn records(&mut self, findings: Vec<Finding>, events: Vec<IncidentEvent>) -> Vec<Record> {
+        let mut records = Vec::with_capacity(findings.len() + events.len());
+        for finding in findings {
+            let header = self.header();
+            records.push(Record::Finding { header, resource: self.resource.clone(), finding });
+        }
+        for event in events {
+            let header = self.header();
+            records.push(Record::Incident { header, resource: self.resource.clone(), event });
+        }
+        records
     }
 
     fn snapshot(&self, at: Timestamp, running: bool) -> StatusReport {
@@ -332,6 +347,12 @@ fn resource_of(environment: &Environment) -> Resource {
     resource.insert("service.name".to_owned(), "sysora-agent".to_owned());
     resource.insert("service.version".to_owned(), env!("CARGO_PKG_VERSION").to_owned());
     resource
+}
+
+fn boot_id(started_at: Timestamp) -> String {
+    static BOOTS: AtomicU64 = AtomicU64::new(0);
+    let boot = BOOTS.fetch_add(1, Ordering::Relaxed);
+    format!("{:x}-{:x}-{boot:x}", started_at.as_unix_millis(), process::id())
 }
 
 fn log_capability_change(change: &CapabilityChange) {

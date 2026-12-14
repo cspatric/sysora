@@ -23,7 +23,7 @@ pub use jsonl::{JsonLinesSink, RotatingFile};
 pub use models::ModelsStatus;
 pub use publisher::SinkStatus;
 pub use shutdown::Shutdown;
-pub use sink::{MemorySink, Record, Resource, Sink};
+pub use sink::{Header, MemorySink, RECORD_SCHEMA, Record, Resource, Sink};
 pub use status::{
     CollectorReport, CollectorState, Liveness, StatusFile, StatusReport, StoreReport,
 };

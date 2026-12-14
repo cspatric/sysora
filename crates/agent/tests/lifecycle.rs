@@ -89,7 +89,7 @@ fn memory_pressure_raises_a_finding_and_opens_an_incident_carrying_the_resource(
     assert_eq!(finding.phase, Phase::Raised);
     assert_eq!(finding.severity, Severity::Warning);
     assert_eq!(finding.domain, Domain::Memory);
-    let Some(Record::Incident { resource, event }) =
+    let Some(Record::Incident { resource, event, .. }) =
         records.iter().find(|record| matches!(record, Record::Incident { .. }))
     else {
         panic!("no incident was recorded");
@@ -135,6 +135,34 @@ fn recovery_clears_the_finding_and_resolves_the_incident_after_the_cooldown() {
     assert_eq!(changes.first(), Some(&IncidentChange::Opened));
     assert_eq!(changes.last(), Some(&IncidentChange::Resolved));
     assert_eq!(agent.open_incidents().count(), 0);
+}
+
+#[test]
+fn records_carry_a_boot_identifier_and_a_gapless_sequence() {
+    let host = FakeHost::new();
+    host.set_memory_used(95);
+    let first = MemorySink::new();
+    let mut agent = Agent::builder(host.config()).sink(first.clone()).build().unwrap();
+    for round in 0..5 {
+        agent.tick(at(round));
+    }
+    let records = first.records();
+    assert!(records.len() >= 2);
+    let boot = records[0].header().boot_id.clone();
+    assert_ne!(boot, "");
+    for (index, record) in records.iter().enumerate() {
+        let header = record.header();
+        assert_eq!(header.schema, sysora_agent::RECORD_SCHEMA);
+        assert_eq!(header.boot_id, boot);
+        assert_eq!(header.seq, u64::try_from(index).unwrap() + 1);
+    }
+    let second = MemorySink::new();
+    let mut restarted = Agent::builder(host.config()).sink(second.clone()).build().unwrap();
+    for round in 0..5 {
+        restarted.tick(at(round));
+    }
+    assert_ne!(second.records()[0].header().boot_id, boot);
+    assert_eq!(second.records()[0].header().seq, 1);
 }
 
 #[test]
