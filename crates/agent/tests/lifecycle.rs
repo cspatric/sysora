@@ -5,7 +5,7 @@ use std::io;
 use std::thread;
 use std::time::Duration;
 
-use support::{FakeHost, at};
+use support::{FakeHost, at, net_dev};
 use sysora_agent::{
     Agent, AgentError, AgentSection, CollectorState, Config, Liveness, MemorySink, Record,
     Shutdown, Sink, SinkError, SinkStatus, StatusConfig, StatusFile,
@@ -25,12 +25,6 @@ impl Sink for Broken {
     fn publish(&mut self, _records: &[Record]) -> Result<(), SinkError> {
         Err(SinkError::Write { target: "broken".to_owned(), source: io::Error::other("disk full") })
     }
-}
-
-fn net_dev(rx_bytes: u64, tx_bytes: u64) -> String {
-    format!(
-        "Inter-|   Receive |  Transmit\n face |bytes packets errs drop fifo frame compressed multicast|bytes packets errs drop fifo colls carrier compressed\n  eth0: {rx_bytes} 10 0 0 0 0 0 0 {tx_bytes} 10 0 0 0 0 0 0\n"
-    )
 }
 
 fn findings(records: &[Record]) -> Vec<&Finding> {
