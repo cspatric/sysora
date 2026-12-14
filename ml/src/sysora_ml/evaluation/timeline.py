@@ -60,8 +60,26 @@ class Fault:
 
 
 @dataclass(frozen=True)
+class Condition:
+    id: str
+    domains: frozenset[str]
+    metrics: frozenset[str]
+    start: int | None
+    end: int | None
+
+    def matches(self, alert: Alert) -> bool:
+        return (
+            (not self.domains or alert.domain in self.domains)
+            and (not self.metrics or alert.metric in self.metrics)
+            and (self.start is None or alert.at >= self.start)
+            and (self.end is None or alert.at <= self.end)
+        )
+
+
+@dataclass(frozen=True)
 class Timeline:
     faults: tuple[Fault, ...]
+    conditions: tuple[Condition, ...] = ()
 
 
 def _fault(raw: Mapping[str, Any], defaults: Mapping[str, int | None]) -> Fault:
@@ -101,6 +119,29 @@ def _fault(raw: Mapping[str, Any], defaults: Mapping[str, int | None]) -> Fault:
     )
 
 
+def _strings(raw: Mapping[str, Any], key: str, name: str) -> frozenset[str]:
+    values = raw.get(key, [])
+    if not isinstance(values, list) or not all(isinstance(item, str) for item in values):
+        raise TimelineError(f"{name} {key} must be a list of strings")
+    return frozenset(values)
+
+
+def _condition(raw: Mapping[str, Any]) -> Condition:
+    identifier = raw.get("id")
+    if not isinstance(identifier, str) or not identifier.strip():
+        raise TimelineError("every condition needs a non-empty id")
+    name = f"condition {identifier!r}"
+    domains = _strings(raw, "domains", name)
+    metrics = _strings(raw, "metrics", name)
+    if not domains and not metrics:
+        raise TimelineError(f"{name} must name a domain or a metric, or it would hide every alert")
+    start = _millis(raw["start"], f"{name} start") if "start" in raw else None
+    end = _millis(raw["end"], f"{name} end") if "end" in raw else None
+    if start is not None and end is not None and end < start:
+        raise TimelineError(f"{name} ends before it starts")
+    return Condition(identifier, domains, metrics, start, end)
+
+
 def parse_timeline(text: str) -> Timeline:
     try:
         document = tomllib.loads(text)
@@ -120,7 +161,13 @@ def parse_timeline(text: str) -> Timeline:
     identifiers = [fault.id for fault in faults]
     if len(set(identifiers)) != len(identifiers):
         raise TimelineError("fault ids must be unique")
-    return Timeline(faults=tuple(sorted(faults, key=lambda fault: fault.onset)))
+    conditions = tuple(_condition(raw) for raw in document.get("condition", []))
+    names = [condition.id for condition in conditions]
+    if len(set(names)) != len(names):
+        raise TimelineError("condition ids must be unique")
+    return Timeline(
+        faults=tuple(sorted(faults, key=lambda fault: fault.onset)), conditions=conditions
+    )
 
 
 def read_timeline(path: Path) -> Timeline:

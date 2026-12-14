@@ -16,7 +16,7 @@ from .metrics import (
     score_run,
 )
 from .report import Report, RunFiles, build_report, evaluate_run, render_text, to_json
-from .timeline import Fault, Timeline, TimelineError, parse_timeline, read_timeline
+from .timeline import Condition, Fault, Timeline, TimelineError, parse_timeline, read_timeline
 from .trace import (
     Interruption,
     Series,
@@ -32,6 +32,7 @@ __all__ = [
     "Alert",
     "AlertError",
     "BaselineRun",
+    "Condition",
     "Estimate",
     "EvaluationError",
     "Fault",

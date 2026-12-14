@@ -4,7 +4,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from .alerts import Alert
-from .timeline import Fault
+from .timeline import Condition, Fault
 
 MILLISECONDS = 1_000
 MILLISECONDS_PER_DAY = 86_400_000
@@ -34,6 +34,7 @@ class RunScore:
     relevant: int
     unattributed: int
     spurious: int
+    known: int
     fault_free_ms: int
     delays_ms: tuple[int, ...]
     outcomes: tuple[FaultOutcome, ...]
@@ -78,6 +79,7 @@ def score_run(
     span: tuple[int, int],
     faults: Sequence[Fault],
     alerts: Sequence[Alert],
+    conditions: Sequence[Condition] = (),
 ) -> RunScore:
     begin, finish = span
     if finish < begin:
@@ -94,10 +96,13 @@ def score_run(
         if fault.window_end >= begin and fault.window_start <= finish
     ]
     fault_free = (finish - begin) - _union_ms(clipped)
-    relevant = unattributed = spurious = 0
+    relevant = unattributed = spurious = known = 0
     first: dict[str, int] = {}
     counts: dict[str, int] = {fault.id: 0 for fault in faults}
     for alert in alerts:
+        if any(condition.matches(alert) for condition in conditions):
+            known += 1
+            continue
         covering = [fault for fault in faults if fault.covers(alert.at)]
         admitting = [fault for fault in covering if fault.admits(alert)]
         if admitting:
@@ -122,10 +127,11 @@ def score_run(
     return RunScore(
         faults=len(faults),
         detected=sum(1 for outcome in outcomes if outcome.detected),
-        alerts=len(alerts),
+        alerts=len(alerts) - known,
         relevant=relevant,
         unattributed=unattributed,
         spurious=spurious,
+        known=known,
         fault_free_ms=fault_free,
         delays_ms=delays,
         outcomes=outcomes,

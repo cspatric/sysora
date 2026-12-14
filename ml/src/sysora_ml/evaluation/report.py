@@ -57,7 +57,7 @@ def evaluate_run(files: RunFiles, baseline: str | None) -> tuple[RunScore, bool]
         alerts = detect(trace, RobustZ()).alerts
     else:
         raise EvaluationError(f"unknown baseline {baseline!r}")
-    score = score_run((trace.start, trace.end), timeline.faults, alerts)
+    score = score_run((trace.start, trace.end), timeline.faults, alerts, timeline.conditions)
     return score, trace.truncated
 
 
@@ -104,6 +104,7 @@ def to_json(report: Report) -> str:
         "relevant": sum(run.relevant for run in report.runs),
         "unattributed": sum(run.unattributed for run in report.runs),
         "spurious": sum(run.spurious for run in report.runs),
+        "known": sum(run.known for run in report.runs),
         "fault_free_days": sum(run.fault_free_days for run in report.runs),
     }
     document: Mapping[str, Any] = {
@@ -139,7 +140,8 @@ def render_text(report: Report) -> str:
         f"alerts                {sum(run.alerts for run in runs)} "
         f"({sum(run.relevant for run in runs)} relevant, "
         f"{sum(run.unattributed for run in runs)} unattributed, "
-        f"{sum(run.spurious for run in runs)} outside every window)",
+        f"{sum(run.spurious for run in runs)} outside every window; "
+        f"{sum(run.known for run in runs)} more ignored as known conditions)",
         f"fault-free time       {sum(run.fault_free_days for run in runs):.3f} days",
         f"recall                {_cell(report.recall, 3)}",
         f"precision             {_cell(report.precision, 3)}",

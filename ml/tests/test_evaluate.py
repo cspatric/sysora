@@ -113,6 +113,16 @@ class EvaluationTests(RunFilesCase):
         with self.assertRaises(EvaluationError):
             evaluate_run(RunFiles(self.trace, self.timeline), "b9")
 
+    def test_known_conditions_are_ignored_and_reported(self) -> None:
+        extra = (
+            '\n[[condition]]\nid = "known"\ndomains = ["memory"]\nmetrics = ["mem.used_percent"]\n'
+        )
+        self.timeline.write_text(TIMELINE + extra, encoding="utf-8")
+        score, _ = evaluate_run(RunFiles(self.trace, self.timeline, self.alerts), None)
+        self.assertEqual((score.alerts, score.known, score.detected), (0, 1, 0))
+        text = render_text(build_report("alerts", [score]))
+        self.assertIn("1 more ignored as known conditions", text)
+
     def test_a_torn_trace_is_reported(self) -> None:
         self.trace.write_text(trace_text() + '{"trace":"tick","at', encoding="utf-8")
         _, torn = evaluate_run(RunFiles(self.trace, self.timeline, self.alerts), None)

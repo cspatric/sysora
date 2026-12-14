@@ -2,6 +2,7 @@ import unittest
 
 from sysora_ml.evaluation import (
     Alert,
+    Condition,
     EvaluationError,
     Fault,
     bootstrap,
@@ -74,6 +75,20 @@ class ScoreRunTests(unittest.TestCase):
         score = score_run((0, 2 * HOUR), [fault("a", HOUR, 5 * HOUR)], [])
         self.assertEqual(score.fault_free_ms, HOUR - 60_000)
 
+    def test_alerts_of_a_known_condition_are_ignored_and_counted_apart(self) -> None:
+        known = Condition("full", frozenset({"storage"}), frozenset({"m"}), None, None)
+        faults = [fault("a", HOUR, 2 * HOUR, ("storage",))]
+        alerts = [alert(0), alert(HOUR + 1), alert(5 * HOUR)]
+        score = score_run((0, 10 * HOUR), faults, alerts, [known])
+        self.assertEqual((score.alerts, score.known, score.spurious, score.relevant), (0, 3, 0, 0))
+        self.assertEqual(score.detected, 0)
+
+    def test_a_condition_only_hides_what_it_names(self) -> None:
+        known = Condition("full", frozenset({"storage"}), frozenset(), 1_000, 2_000)
+        alerts = [alert(1_500), alert(3_000), alert(1_500, "memory")]
+        score = score_run((0, 10 * HOUR), [], alerts, [known])
+        self.assertEqual((score.known, score.spurious, score.alerts), (1, 2, 2))
+
     def test_a_fault_outside_the_span_takes_no_time_but_still_counts(self) -> None:
         score = score_run((0, HOUR), [fault("a", 9 * HOUR, 10 * HOUR)], [])
         self.assertEqual(score.fault_free_ms, HOUR)
@@ -95,7 +110,9 @@ def run(
     fault_free_ms: int = 0,
     delays_ms: tuple[int, ...] = (),
 ) -> RunScore:
-    return RunScore(faults, detected, alerts, relevant, 0, spurious, fault_free_ms, delays_ms, ())
+    return RunScore(
+        faults, detected, alerts, relevant, 0, spurious, 0, fault_free_ms, delays_ms, ()
+    )
 
 
 class StatisticTests(unittest.TestCase):

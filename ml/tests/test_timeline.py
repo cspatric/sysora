@@ -129,6 +129,34 @@ class TimelineTests(unittest.TestCase):
         with self.assertRaises(TimelineError):
             parse_timeline(naive)
 
+    def test_conditions_name_what_to_ignore(self) -> None:
+        text = (
+            "schema = 1\n"
+            '[[condition]]\nid = "full"\ndomains = ["storage"]\nmetrics = ["fs.used_percent"]\n'
+            '[[condition]]\nid = "late"\nmetrics = ["x"]\nstart = 10\nend = 20\n'
+        )
+        full, late = parse_timeline(text).conditions
+        hit = Alert(5, "o", "r", "storage", "warning", "fs.used_percent", ())
+        other_metric = Alert(5, "o", "r", "storage", "warning", "fs.avail_bytes", ())
+        self.assertTrue(full.matches(hit))
+        self.assertFalse(full.matches(other_metric))
+        inside = Alert(15, "o", "r", "x", "warning", "x", ())
+        outside = Alert(25, "o", "r", "x", "warning", "x", ())
+        self.assertTrue(late.matches(inside))
+        self.assertFalse(late.matches(outside))
+
+    def test_a_condition_that_would_hide_everything_is_refused(self) -> None:
+        with self.assertRaises(TimelineError):
+            parse_timeline('schema = 1\n[[condition]]\nid = "all"\n')
+        with self.assertRaises(TimelineError):
+            parse_timeline('schema = 1\n[[condition]]\ndomains = ["x"]\n')
+        twice = 'schema = 1\n[[condition]]\nid = "a"\ndomains = ["x"]\n' * 2
+        with self.assertRaises(TimelineError):
+            parse_timeline(twice)
+        backwards = 'schema = 1\n[[condition]]\nid = "a"\ndomains = ["x"]\nstart = 9\nend = 1\n'
+        with self.assertRaises(TimelineError):
+            parse_timeline(backwards)
+
     def test_negative_tolerances_are_refused(self) -> None:
         text = "schema = 1\n[tolerance]\nbefore_seconds = -1\nafter_seconds = 0\n"
         with self.assertRaises(TimelineError):
