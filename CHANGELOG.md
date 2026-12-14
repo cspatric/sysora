@@ -8,12 +8,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `pressure.some_stall_percent` and `pressure.full_stall_percent`, the share of each interval in which tasks were stalled, computed from the cumulative `total` of the pressure files. The default `cpu.pressure` rule reads it instead of the kernel's ten second average, which the first measurement showed to be slow to rise (`sysora-collectors`, `sysora-observers`).
 - npm packaging in `packages/npm`: the `sysora` launcher, one package with the static binary per platform, a build script that stages them from the release tarballs after checking checksum and ELF header, a publish script that publishes them in order and waits for the registry, tests that run in CI, and an `npm` job in the release workflow that publishes with provenance after an approval. Nothing is published.
 - Measurement types for samples: timestamps, metrics with a kind and a unit, labels, series keys and samples (`sysora-telemetry`).
 - A bounded in-memory series store with ring buffers, a series limit, eviction of series that stopped reporting, and windows with mean, standard deviation, median, MAD, minimum, maximum and a least-squares trend (`sysora-event-engine`).
 - `HostPaths`, which lets the agent read `/proc`, `/sys` and a root directory from other locations, so a container can observe its node through host mounts (`sysora-host`).
 - Offline detection of the cloud provider, the orchestrator, the container runtime and virtualization, from DMI files, `/proc`, cgroup text and environment variables, with no call to a metadata service (`sysora-cloud`).
-- Thirteen collectors over procfs, sysfs and cgroup v2, producing 80 metrics, with failure isolation and backoff per collector (`sysora-collectors`).
+- Thirteen collectors over procfs, sysfs and cgroup v2, producing 82 metrics, with failure isolation and backoff per collector (`sysora-collectors`).
 - Model packs: a `manifest.toml` of schema 1 with `safetensors` weights for multilayer perceptrons, SHA-256 verification before any weight is read, a memory budget, pure Rust inference, and a reason for every rejected model (`sysora-models`). No trained model exists.
 - The `Observer` trait and the `Pipeline`, which runs observers in a fixed order and isolates panics, disabling an observer after three in a row (`sysora-observers`).
 - Threshold, forecast, anomaly and shift detectors, with hysteresis counted in rounds, and 47 default rules.
