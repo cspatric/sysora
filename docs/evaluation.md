@@ -36,6 +36,15 @@ end = 1797256500000
 before_seconds = 0
 ```
 
+A host can have a real problem that nobody injected, such as a filesystem that is nearly full. A detector that reports it is right, and counting it as a false alarm would punish it for that. A `[[condition]]` names such an alert by domain, by metric, or by both, and optionally by a time range, and the alert is then ignored: it is not counted as relevant, spurious or unattributed, and the report counts it apart. A condition that names neither a domain nor a metric is refused, because it would hide every alert. An alert that matches a condition is ignored even inside a fault window, so a known condition never counts as detecting an injected fault.
+
+```toml
+[[condition]]
+id = "storage-full-before-the-run"
+domains = ["storage"]
+metrics = ["fs.used_percent"]
+```
+
 Times are unix milliseconds or dates with a zone. A date without a zone is refused, because it can be read two ways. The tolerance is the window before the onset and after the end in which an alert still counts, because an effect can precede or lag its cause. The windows are part of the benchmark and are committed with it. `domains` limits which alerts count as relevant, and an empty list admits any domain.
 
 ## What is counted
@@ -47,6 +56,8 @@ Each alert is one of three things:
 - **Relevant**, when it falls in the window of a fault that admits its domain.
 - **Unattributed**, when it falls in a window that does not admit its domain.
 - **Spurious**, when it falls in no window.
+
+An alert that matches a known condition is none of these.
 
 | Metric | Definition |
 | --- | --- |
@@ -74,7 +85,7 @@ $ sysora-ml evaluate --run trace.jsonl timeline.toml alerts.jsonl
 detector              alerts
 runs                  1
 faults                1 detected of 1
-alerts                2 (2 relevant, 0 unattributed, 0 outside every window)
+alerts                2 (2 relevant, 0 unattributed, 0 outside every window; 0 more ignored as known conditions)
 fault-free time       0.000 days
 recall                1.000  (no interval: an interval needs at least 5 runs and there are 1)
 precision             1.000  (no interval: an interval needs at least 5 runs and there are 1)
