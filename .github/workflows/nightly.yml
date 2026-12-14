@@ -9,6 +9,10 @@ on:
         description: Number of seeds for the robustness test. Leave empty for the nightly default.
         required: false
         type: string
+      first_seed:
+        description: First seed of the run. Leave empty for the day number times the number of seeds.
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -31,16 +35,23 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: Choose the number of seeds
+      - name: Choose the seeds
         shell: bash
         env:
           REQUESTED_SEEDS: ${{ inputs.seeds }}
+          REQUESTED_FIRST_SEED: ${{ inputs.first_seed }}
         run: |
           seeds="${REQUESTED_SEEDS:-150000}"
           if ! [[ "$seeds" =~ ^[1-9][0-9]{0,8}$ ]]; then
             echo "the number of seeds must be an integer from 1 to 999999999, got: $seeds" >&2
             exit 1
           fi
+          first="${REQUESTED_FIRST_SEED:-$(( $(date -u +%s) / 86400 * seeds ))}"
+          if ! [[ "$first" =~ ^(0|[1-9][0-9]{0,15})$ ]]; then
+            echo "the first seed must be an integer from 0 to 9999999999999999, got: $first" >&2
+            exit 1
+          fi
           echo "SYSORA_ROBUSTNESS_SEEDS=$seeds" >> "$GITHUB_ENV"
-          echo "seeds: $seeds"
+          echo "SYSORA_ROBUSTNESS_FIRST_SEED=$first" >> "$GITHUB_ENV"
+          echo "seeds: $seeds, first seed: $first"
       - run: cargo test --release --locked -p sysora-collectors --test robustness
