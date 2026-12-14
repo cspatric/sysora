@@ -136,4 +136,8 @@ Mount points are resolved below the host root, so the filesystem collector measu
 
 - Only cgroup v2 is supported. On a cgroup v1 host the `cgroup` collector reports itself `Unavailable`.
 - `statvfs` on a hung network filesystem blocks until the kernel gives up, so each mount is probed on its own thread under `probe_deadline`. A mount that misses the deadline is reported as stuck and keeps one blocked thread until the kernel returns the call; at most one thread per mount can be blocked.
+- Each file is read up to 8 MiB. A larger file marks the collector degraded with the reason `limited`.
+- A value that cannot be a measurement is rejected or omitted, and is never clamped: a load average that is not finite or is negative, a pressure average outside 0 to 100, and a `statvfs` count with its top bit set.
+- The four time columns of `/proc/diskstats` are 32 bit in the kernel's output. A wrap is bridged by a modular difference only when the earlier value was in the upper half of the range and the new one in the lower half. Any other decrease, and any decrease of an operation or sector count, is a counter reset.
+- In a container, load, task counts, `vmstat`, PSI and `meminfo` describe the host unless the runtime virtualizes them.
 - Disk, network and mount names are taken as the kernel reports them, so their label values are only as stable as the kernel's naming.

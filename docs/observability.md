@@ -127,6 +127,25 @@ Kind is `gauge` for a value that can rise and fall, and `counter` for a total th
 | process | `agent.open_files` | gauge | `count` |  |
 | process | `agent.threads` | gauge | `count` |  |
 
+### What the values mean
+
+A collector never replaces a missing or impossible reading with a number. The rules below say what that looks like in the series, and the capability registry says why.
+
+- **Rates** are the increase of a kernel counter divided by the interval between two readings of it. The interval comes from a monotonic clock that each collector reads at its own turn, so a wall clock step does not change a rate. The wall clock only stamps the samples.
+- **A counter that goes backwards**, a reset or a wrap, produces no value for that round and is never replaced by a zero. The series records an interruption with the reason `counter_reset`, and the windows that observers read start after it. The four time columns of `/proc/diskstats` are 32 bit in the kernel's output, so a wrap in one of them is bridged by a modular difference. Any other decrease is a reset.
+- **`pressure.full_*` with `resource="cpu"`** is not emitted at the system level. The kernel documents full CPU pressure as undefined there and prints zeros only for compatibility, so the registry lists the three series as `unsupported`.
+- **`net.tcp_retransmit_percent`** is the retransmitted segments divided by the retransmitted plus the first-time data segments (`TCPOrigDataSent` in `/proc/net/netstat`) over the interval. It is emitted only when that sum is at least 100, so a nearly idle host has no value and not a misleading one.
+- **`kernel.file_handles_percent`** has no value when `fs.file-max` is unlimited. A fill level above 100 is reported as read, which is possible when a limit is lowered below the current use.
+- **`mem.available_bytes` and `mem.used_percent`** are omitted on a kernel that does not print `MemAvailable`. Total and swap are still reported.
+- **`cgroup.memory_working_set_bytes`** and its percentage are omitted when `memory.stat` has no `inactive_file`, because without it the value would be `memory.current`.
+- **The `cgroup` label `self`** names the cgroup the agent runs in. When the agent reads the host's tree and that cgroup is the root, which the kernel marks by the absence of `cgroup.events`, the label is `root` and the series cover the whole host.
+- **Scope.** In a container, load, task counts, `vmstat`, PSI and `meminfo` describe the host unless the runtime virtualizes them, and connection tracking is per network namespace. `cpu.cores` and `load.per_core_1m` count the host's CPUs and not the cgroup quota.
+- **Input limits.** A file larger than 8 MiB is refused and marks its collector degraded with the reason `limited`. A number that cannot be a measurement, such as a load average that is not finite or negative, is a parse error. A `statvfs` available count with its top bit set reads as zero available, as `df` does.
+
+### Capabilities
+
+Every collector, and every signal inside one, has a capability state: `available`, `degraded`, `unsupported`, `denied`, `disabled` or `stuck`. Each state has a reason code, a detail and the time since it holds. A collector that the configuration leaves out is declared `disabled`. The agent logs a change once, at a level that matches its severity, and `sysora status` lists everything that is not available. The status file carries the whole registry. The design is in [ADR 0011](adr/0011-explicit-data-quality-and-capability-registry.md).
+
 ### Agent vitals
 
 The agent publishes numbers about itself as series, so the same rules that watch the host can watch the agent. The values describe the state at the end of the previous round, and they join the samples of the next one. `agent.tick_duration_seconds` and `agent.collector_errors` start with the second round.
