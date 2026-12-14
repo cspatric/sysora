@@ -133,3 +133,33 @@ jobs:
           generate_release_notes: true
           fail_on_unmatched_files: true
           prerelease: ${{ contains(github.ref_name, '-') }}
+
+  npm:
+    needs: release
+    if: ${{ vars.NPM_PUBLISH == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: sysora-*
+          path: dist
+          merge-multiple: true
+      - name: Stage the packages
+        env:
+          TAG: ${{ github.ref_name }}
+        run: node packages/npm/scripts/build.js --version "${TAG#v}" --artifacts dist --out dist/npm
+      - name: Publish the packages
+        run: node packages/npm/scripts/publish.js --manifest dist/npm/npm-manifest.json
