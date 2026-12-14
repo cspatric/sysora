@@ -28,7 +28,17 @@ sysora status
 
 `sysora run` keeps going until SIGINT or SIGTERM. The agent reads `/etc/sysora/sysora.toml` when it exists, or the file named by `--config` or `SYSORA_CONFIG`. It runs read-only and does not execute commands on the host.
 
-The launcher forwards its arguments to the binary without a shell, passes the termination signals to it, and exits with the same status.
+The launcher forwards its arguments to the binary without a shell. It passes SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGUSR1, SIGUSR2 and SIGALRM to the binary, and it exits with the same status, or ends with the same signal. Arguments must be valid UTF-8: Node decodes them before the launcher sees them, so other bytes reach the binary as U+FFFD.
+
+## Running as a service
+
+Run the native binary under a service manager, not the launcher.
+
+- The launcher stays resident next to the binary. A launcher started by Node 22.22.2 held about 44 MiB of resident memory.
+- Under `MemoryDenyWriteExecute=yes`, the setting of the hardened unit in the repository, Node stops at startup with a fatal V8 error.
+- `nohup sysora run` does not protect the binary from a hangup. The binary starts with default signal dispositions, so an ignored SIGHUP is not inherited, and the launcher passes on the SIGHUP that it receives.
+
+The release tarballs and the container image carry the binary without Node. The platform package that npm installs for the launcher holds the same file.
 
 ## What this release does not include
 

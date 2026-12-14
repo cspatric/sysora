@@ -70,6 +70,8 @@ The unit is hardened:
 
 The unit does not use a systemd watchdog, so a hung agent is not restarted by systemd. Run `sysora health` from your monitoring if you need that.
 
+`ExecStart` must name the native binary, not the npm launcher. The launcher is a Node process, and under `MemoryDenyWriteExecute=yes` Node stops at startup with a fatal V8 error (checked with Node 22.22.2 in a transient `systemd-run` unit that sets only that option). The release tarballs and the container image carry the binary without Node, and the platform package `@sysora/cli-linux-x64` or `@sysora/cli-linux-arm64` holds the same file.
+
 ## Without root access
 
 To try the agent on a host where you cannot, or do not want to, install a service, run it as an ordinary user from your home directory. Nothing outside that directory changes, and the agent opens no port.
