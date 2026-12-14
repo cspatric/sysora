@@ -1,8 +1,10 @@
 # Command line
 
-The `sysora` binary comes from the `sysora-cli` crate. It is a thin shell over the `sysora-agent` library: every command loads the configuration, calls the library, and prints the result. This page is the command reference. The configuration keys are in [configuration.md](configuration.md).
+The `sysora` binary comes from the `sysora-cli` crate. It is a thin shell over the `sysora-agent` library: most commands load the configuration, call the library, and print the result. This page is the command reference. The configuration keys are in [configuration.md](configuration.md).
 
 The version is `0.1.0-alpha.1`, a pre-release. Install it with `npm install -g sysora@next`, or download a static binary from the [release](https://github.com/cspatric/sysora/releases/tag/v0.1.0-alpha.1), or build one from source with `cargo build --release -p sysora-cli`, or run it with `cargo run -p sysora-cli -- <command>`. [Deployment](deployment.md) covers the other ways to install it.
+
+This page describes the repository. The `init` command, the first-run menu, the user configuration file, exit code 130 and the `[info]` line that `doctor` prints when no configuration file exists are not in the `0.1.0-alpha.1` binaries. They need a build from source, or a pre-release newer than `0.1.0-alpha.1`.
 
 ## Conventions
 
@@ -10,22 +12,24 @@ The version is `0.1.0-alpha.1`, a pre-release. Install it with `npm install -g s
 sysora [--config <PATH>] <COMMAND>
 ```
 
-- `--config <PATH>` is global, so it can also follow the command. The `SYSORA_CONFIG` environment variable does the same. Without either, `/etc/sysora/sysora.toml` is used when it exists, and the built-in defaults otherwise. An explicit path that cannot be read or parsed is an error.
+- `--config <PATH>` is global, so it can also follow the command. The `SYSORA_CONFIG` environment variable does the same. Without either, the first file that exists in this order is used: the user file, `$XDG_CONFIG_HOME/sysora/sysora.toml` or `~/.config/sysora/sysora.toml` (root never reads it), then `/etc/sysora/sysora.toml`. When none exists, the built-in defaults apply. An explicit path that cannot be read or parsed is an error. So is a file that the search finds and that is invalid: the search does not go on to the next file.
 - The agent writes **records** (findings and incident changes) to stdout as JSON lines, and its own **logs** to stderr. The level and the format of the logs, `text` or `json`, come from `[logging]`. Only `run` produces logs.
 - A command that fails prints `error: <message>` on stderr.
 - A command whose output is cut by a closed pipe, such as `sysora snapshot | head`, exits 0.
-- `sysora` with no command prints the help and exits 2.
+- `sysora` with no command prints the help and exits 2. The exception is a first run on a terminal, where it opens [a menu](#the-welcome-menu) instead.
 
 | Exit code | Meaning |
 | --- | --- |
 | `0` | Success. |
-| `1` | Failure: a failed check, an unhealthy agent, an invalid configuration, an unreadable status file. |
+| `1` | Failure: a failed check, an unhealthy agent, an invalid configuration, an unreadable status file, a setup that could not write its file. |
 | `2` | Usage error: an unknown flag, a bad value, or no command. |
+| `130` | Interrupted: the setup of `init`, or the welcome menu, was cancelled with Esc or Ctrl-C or ended by SIGINT, SIGTERM or SIGHUP. Nothing was written. |
 
 ## Commands
 
 | Command | What it does |
 | --- | --- |
+| [`init`](#init) | Create a configuration file with a guided setup. |
 | [`run`](#run) | Run the agent until SIGINT or SIGTERM. |
 | [`snapshot`](#snapshot) | Collect twice and print what the collectors see. |
 | [`status`](#status) | Print the status file of a running agent. |
@@ -38,6 +42,171 @@ sysora [--config <PATH>] <COMMAND>
 | [`replay`](#replay-and-trace) | Run the analysis again over a recorded trace. |
 | [`trace`](#replay-and-trace) | Summarise a recorded trace. |
 | [`version`](#version) | Print the version and the build target. |
+
+## `init`
+
+```console
+$ sysora init [--output <PATH>] [--dry-run] [--force] [--no-animation]
+$ sysora init --non-interactive [--output <PATH>] [--dry-run] [--force] [<answer options>]
+```
+
+Creates a configuration file with a guided setup. On a terminal it shows a banner, looks at the host while a spinner turns, asks a few questions with lists to choose from, shows the file it is about to write, and writes it only after a confirmation. With `--non-interactive` it asks nothing and builds the file from the defaults and the answer options, so a script can run it.
+
+It asks only for settings that the agent reads today: the interval, the collectors, the container groups, the sinks, the status file, the recorder, the logs and the memory for models. Providers, credentials, a language model, remediation and operator authority are not offered, because nothing reads them yet. They are Conceptual and wait for [milestone I0](roadmap.md#i0-providers-credentials-and-sysora-init) and [ADR 0018](adr/0018-operator-authority-in-a-policy-file.md). [ADR 0019](adr/0019-interactive-setup-in-the-cli.md) records why the setup is a command of the binary and not an install script.
+
+`init` does not load the current configuration, so it works when the file that exists is broken. To look at the host it runs every collector once, detects the environment, looks for the model pack and checks that the Docker socket exists, all with the built-in paths. It makes no network call and never opens the socket.
+
+### Options
+
+| Option | Meaning |
+| --- | --- |
+| `--output <PATH>` | Where to write the file. Without it, the global `--config` or `SYSORA_CONFIG` decides, and then the [default place](#where-it-writes). |
+| `--non-interactive` | Ask nothing: use the defaults and the answer options. |
+| `--dry-run` | Write nothing. With `--non-interactive` it prints the file. In the interactive setup it asks everything, shows the file, and ends without saving. |
+| `--force` | Replace an existing file, keeping a backup of it. In the interactive setup it skips the question about replacing the file. |
+| `--no-animation` | Turn the animations off. They are also off when `CI` or `SYSORA_NO_ANIMATION` is set or `TERM` is `dumb`. See [what the terminal can show](../crates/prompt/README.md#what-the-terminal-can-show). |
+
+The answer options need `--non-interactive`. Without it they are a usage error, because the interactive setup asks every question itself and would otherwise ignore them:
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--interval <DURATION>` | `10s` | Time between two collection rounds. |
+| `--collectors <LIST>` | all | Collectors to enable, separated by commas. An unknown name is a usage error that lists the valid ones. |
+| `--sink <SINK>` | `stdout` | Where the records go: `stdout`, `file` or `both`. |
+| `--sink-path <PATH>` | the records file | File for `--sink file` and `--sink both`. It is an error with `stdout`. |
+| `--status-path <PATH>` | the status file | Where the agent writes its status. |
+| `--no-status` | off | Do not write a status file. It conflicts with `--status-path`. |
+| `--record` | off | Record every round to a trace file. |
+| `--record-path <PATH>` | the trace file | Trace file for `--record`. It requires `--record`. |
+| `--log-level <LEVEL>` | `info` | `error`, `warn`, `info`, `debug` or `trace`. |
+| `--log-format <FORMAT>` | `text` | `text` or `json`. |
+
+The records file, the status file and the trace file depend on who runs the command, see [Where it writes](#where-it-writes). A path given to an option must be absolute, and a relative one is an error that names the option. The container groups, the container names and the memory for models are only asked in the interactive setup, and keep their defaults with `--non-interactive`.
+
+### What it asks
+
+The questions come in this order, and a question that does not apply is skipped.
+
+1. **This host.** A note with what the look found: the environment, how many collectors can run here and which cannot, the state of the model pack, and whether the setup is for root or for your user. It asks nothing.
+2. **Interval.** Every 2 seconds, every 10 seconds (recommended, and the default), every 30 seconds, every minute, or another value of at least 1 second, typed as `45s`, `5m` or `1h`.
+3. **Collectors.** A list of every collector. The ones that can run here are checked, and one that cannot is unchecked with the reason. At least one must stay checked.
+4. **Containers.** Only when the `cgroup` collector is checked and the look found container groups: Docker with systemd cgroups, Docker with cgroupfs, or Podman. Each group left checked becomes a pattern in `collectors.cgroup.paths`. When more containers match than `max_cgroups` allows, it says so. When a Docker group is chosen and the Docker socket exists, it warns that access to the socket is root-equivalent and asks whether to show container names instead of ids, with no as the default.
+5. **Records.** The screen, a file, or both, and the path of the file.
+6. **Status file.** The recommended place for this user, another place, or no status file, which stops `sysora status` and `sysora health` from working.
+7. **Recorder.** Whether to record every round to a [trace](recording.md), with an estimate of the disk it takes per day at the chosen interval, from about 2.2 kilobytes a round as measured on one real host, and the path of the trace. No is the default.
+8. **Advanced settings.** Whether to change the log level, the log format and the memory for models in megabytes. No is the default.
+9. **Where to save.** Only when `--output`, `--config` and `SYSORA_CONFIG` do not say, and never with `--dry-run`: the default place for this user, or a path typed in. A typed path may start with `~/`, must otherwise be absolute, and cannot be a directory. When the file exists, it asks `Replace it? A backup of the old file is kept.`, and asks for another path when the answer is no. `--force` skips the question.
+10. **Review.** The file it would write is shown. The choices are to save it, to start over, or to cancel. With `--dry-run` the first choice is to finish without saving.
+
+After it saves, it prints the path, the backup when there is one, and the next steps: `sysora doctor`, `sysora run` and `sysora status`. It warns when the file is somewhere that the commands do not search, because `--config` or `SYSORA_CONFIG` is then needed to use it. It also says when a system-wide file exists and the user file takes precedence over it.
+
+Up and Down move, Enter chooses, Space toggles a choice in a list with several, and Esc cancels. [The prompt crate](../crates/prompt/README.md#keys) lists every key.
+
+### What it writes
+
+The file lists only the settings that differ from the built-in defaults. A header of three comment lines comes first: it says that `sysora init` wrote the file, that only the settings that differ from the defaults are listed, and that `sysora config show` prints all of them. The sections follow in a fixed order, and the keys of a section are sorted by name. As root, `--non-interactive` without answer options writes the header alone, which is a valid configuration.
+
+This is the file for a regular user who runs `sysora init --non-interactive --interval 5m --collectors memory,load,cpu --log-level debug --log-format json`, without its header:
+
+```toml
+[agent]
+interval = "5m"
+
+[store]
+stale_after = "30m"
+
+[collectors]
+enabled = [
+    "memory",
+    "load",
+    "cpu",
+]
+
+[status]
+path = "/run/user/1000/sysora/status.json"
+
+[logging]
+format = "json"
+level = "debug"
+```
+
+`store.stale_after` is in the file because the interval needs it: it must be at least three intervals, and the setup raises it to six intervals when that is more than its default of 10 minutes. `status.path` is in the file because the default, `/run/sysora/status.json`, is a system path that a regular user cannot normally create, so a file written for a regular user sets it, unless the status file is turned off.
+
+Before it touches the disk, `init` parses the text it produced with the reader that the agent uses and compares the result with the configuration that was chosen. If they differ, it stops with `the configuration did not read back as intended, so nothing was written`. It also stops when the agent would refuse the configuration. The write is atomic: the text goes to a temporary file in the same directory, which is synced and renamed over the target, and missing directories are created. An existing file is replaced only with `--force`, or after the question in the interactive setup, and a copy of it is kept first as `<file>.bak-YYYYMMDD-HHMMSS`, in UTC.
+
+### Where it writes
+
+The file goes to `--output`. Without it, it goes to the path of the global `--config` or `SYSORA_CONFIG`. Without those, it goes to the default for whoever runs the command. An environment variable counts only when it holds an absolute path.
+
+| | Regular user | Root |
+| --- | --- | --- |
+| Configuration | `$XDG_CONFIG_HOME/sysora/sysora.toml`, or `~/.config/sysora/sysora.toml` | `/etc/sysora/sysora.toml` |
+| Status file | `$XDG_RUNTIME_DIR/sysora/status.json`, or `status.json` in the state directory | `/run/sysora/status.json` |
+| Records file and trace | `records.jsonl` and `trace.jsonl` in the state directory, which is `$XDG_STATE_HOME/sysora` or `~/.local/state/sysora` | `records.jsonl` and `trace.jsonl` in `/var/lib/sysora` |
+
+A file saved outside the places of the [search](#conventions) is not found by the other commands unless `--config` or `SYSORA_CONFIG` points to it, and the setup says so.
+
+### Cancelling
+
+Esc and Ctrl-C at any question cancel the setup, and so do SIGINT, SIGTERM and SIGHUP. Nothing is written, the terminal is restored, the setup prints `Cancelled. Nothing was written.`, and the exit code is 130. A standard input that ends before the questions are answered is a failure with exit 1, not a cancellation.
+
+The signals are handled only while the questions are on the screen. When the setup or the menu is over, they have their default effect again, so Ctrl-C ends the host check that the menu starts.
+
+### Non-interactive
+
+Without a terminal, and without `--non-interactive`, `init` refuses to guess:
+
+```console
+$ sysora init < /dev/null
+error: sysora init asks questions and needs a terminal, pass --non-interactive to use the defaults and the options instead
+```
+
+With `--non-interactive` it builds the file from the defaults and the answer options, parses the text back and compares it before it writes, as the interactive setup does, and prints `Wrote <path>`. The first command below writes the file that follows them. The second command reads it back, the third shows that an existing file is not replaced without `--force`, and the fourth replaces it and keeps a backup:
+
+```console
+$ sysora init --non-interactive --output /home/me/sysora.toml --interval 30s --sink file --sink-path /home/me/records.jsonl --no-status
+Wrote /home/me/sysora.toml
+$ sysora config check --config /home/me/sysora.toml
+configuration is valid (/home/me/sysora.toml)
+$ sysora init --non-interactive --output /home/me/sysora.toml
+error: /home/me/sysora.toml already exists, pass --force to replace it (a backup is kept)
+$ sysora init --non-interactive --output /home/me/sysora.toml --force
+Wrote /home/me/sysora.toml
+Kept the previous file as /home/me/sysora.toml.bak-20261214-165000
+```
+
+```toml
+[agent]
+interval = "30s"
+
+[[sinks]]
+keep = 3
+kind = "file"
+max_bytes = 67108864
+path = "/home/me/records.jsonl"
+
+[status]
+enabled = false
+```
+
+`--dry-run` prints the file on stdout and writes nothing. A bad value of an answer option is refused before anything is written. An unknown collector, a log level or format that is not listed, `--no-status` with `--status-path`, and `--record-path` without `--record` are usage errors with exit 2. `--sink-path` without a file sink, a relative path, and an interval under 1 second exit 1 with a message that names the cause.
+
+`init` exits 0 when it wrote the file or finished a dry run, and 1 when it could not: an existing file without `--force`, no terminal, a refused value, a path it cannot write, or an input that ended early. It exits 2 for a usage error and 130 when it was cancelled.
+
+### The welcome menu
+
+`sysora` with no argument opens a menu instead of printing the help when all of these hold: standard input and standard output are both terminals, `SYSORA_CONFIG` is not set, and no configuration file exists in any place of the [search](#conventions). That is a first run. It is what `sysora` does the first time after `npm install -g sysora@next`, because npm runs no script when it installs the package. The menu offers:
+
+| Choice | What it does |
+| --- | --- |
+| Set up Sysora | The setup described above, which also asks where to save the file. |
+| Check this host | Runs [`sysora doctor`](#doctor) and exits with its code. |
+| Show the commands | Prints the help that `sysora --help` prints and exits 0. |
+| Exit | Prints `Run sysora again whenever you want to set it up` and exits 0. |
+
+Esc and Ctrl-C leave the menu with exit 130. The menu opens only for `sysora` alone, so any argument skips it. In a script or a pipe, with `SYSORA_CONFIG` set, or once a configuration file exists, `sysora` with no command prints the help and exits 2.
+
+**Verify.** The interactive setup and the menu are tested with scripted terminals, and with a real pseudo-terminal on which the binary runs with `TERM` set to `xterm-256color` or to `dumb`. Those tests send SIGTERM, SIGINT and SIGHUP to the setup and SIGINT to the menu. The setup and the menu are not verified on other terminals, in tmux or screen, or on any system other than Linux.
 
 ## `run`
 
@@ -189,7 +358,7 @@ Checks the configuration, detects the environment, runs every collector once, an
 The values here are examples.
 
 ```text
-[ ok ] configuration         valid (built-in defaults)
+[info] configuration         built-in defaults, no file found, `sysora init` creates one
 [ ok ] environment           aws virtual machine
 [ ok ] collector memory      6 samples
 [ ok ] collector vmstat      1 samples
@@ -208,17 +377,17 @@ The values here are examples.
 [info] status                no status file at /run/sysora/status.json, the agent is not running
 [info] sinks                 stdout
 
-15 passed, 3 informational, 0 warnings, 0 failures
+14 passed, 4 informational, 0 warnings, 0 failures
 ```
 
 | Tag | Meaning |
 | --- | --- |
 | `[ ok ]` | The check passed. |
-| `[info]` | A fact, not a problem. For example, a collector whose data source does not exist here, such as `cgroup` on a host without cgroup v2, shows its reason as `info`. So does a missing model pack: no pack has been published yet, and the agent runs on its statistical observers alone. |
+| `[info]` | A fact, not a problem. For example, a collector whose data source does not exist here, such as `cgroup` on a host without cgroup v2, shows its reason as `info`. So does a missing model pack: no pack has been published yet, and the agent runs on its statistical observers alone. So does the `configuration` line when no configuration file exists: the agent then runs on its built-in defaults, and the line points to [`sysora init`](#init). |
 | `[warn]` | Something to look at: a degraded collector, a model that the loader rejected, a stale or unreadable status file, no sink configured. |
 | `[FAIL]` | The agent cannot do its job: no collector has a data source (usually `/proc` is not mounted where `paths.proc` points), or the model pack is present but its manifest is invalid. |
 
-The collectors run once, so rate metrics have no value yet and `disk` says so. The `environment` line is what detection found. [deployment.md](deployment.md#cloud-notes) explains it for AWS, GCP and Azure.
+When a configuration file was found, the first line is `[ ok ]` and names it, as in `valid (/home/me/.config/sysora/sysora.toml)`. A file that exists and is invalid fails the command before the report. The collectors run once, so rate metrics have no value yet and `disk` says so. The `environment` line is what detection found. [deployment.md](deployment.md#cloud-notes) explains it for AWS, GCP and Azure.
 
 ## `config check` and `config show`
 
