@@ -1337,6 +1337,7 @@ mod tests {
         );
         assert_eq!(notes_of(&second).len(), 1);
 
+        scope_files(&host, &format!("fs/cgroup/{scope}"), 10_000_001, 2, 0);
         let third = host.context(30);
         let samples = collector.collect(&third).unwrap();
         assert!(
@@ -1344,6 +1345,7 @@ mod tests {
                 .iter()
                 .all(|sample| sample.labels.get("container") == Some("web"))
         );
+        assert_close(value_where(&samples, "cgroup.cpu_usage_cores", "container", "web"), 0.5);
         assert_eq!(notes_of(&third), []);
         assert_eq!(runtime.accepted(), 2);
     }
