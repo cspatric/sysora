@@ -64,4 +64,4 @@ std = 3.0
 
 ## Budget
 
-`MemoryBudget` caps the memory the loaded models may use. Models load in manifest order, so list the most important first. A file larger than the remaining budget is refused before it is read.
+`MemoryBudget` caps the memory the loaded models may use. Models load in manifest order, so list the most important first. A file larger than the remaining budget plus an allowance of 64 KiB for its header is refused before it is read. Any other file is read, and its model is refused as over budget only if the loaded network needs more than the remaining budget: the budget counts the network, not the file.
