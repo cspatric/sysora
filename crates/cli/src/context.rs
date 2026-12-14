@@ -3,6 +3,8 @@ use std::path::{Path, PathBuf};
 
 use sysora_agent::{Config, ConfigError};
 
+use crate::locations::Locations;
+
 pub const DEFAULT_CONFIG_PATH: &str = "/etc/sysora/sysora.toml";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -28,16 +30,25 @@ pub struct Context {
 
 impl Context {
     pub fn load(explicit: Option<&Path>) -> Result<Self, ConfigError> {
-        Self::load_with_fallback(explicit, Path::new(DEFAULT_CONFIG_PATH))
+        Self::load_with_candidates(explicit, &Locations::from_process().config_candidates())
     }
 
     pub fn load_with_fallback(
         explicit: Option<&Path>,
         fallback: &Path,
     ) -> Result<Self, ConfigError> {
-        match explicit {
+        Self::load_with_candidates(explicit, &[fallback.to_path_buf()])
+    }
+
+    pub fn load_with_candidates(
+        explicit: Option<&Path>,
+        candidates: &[PathBuf],
+    ) -> Result<Self, ConfigError> {
+        if let Some(path) = explicit {
+            return Self::from_file(path);
+        }
+        match candidates.iter().find(|candidate| candidate.is_file()) {
             Some(path) => Self::from_file(path),
-            None if fallback.is_file() => Self::from_file(fallback),
             None => Ok(Self { config: Config::default(), source: ConfigSource::Defaults }),
         }
     }
@@ -74,6 +85,38 @@ mod tests {
         let context = Context::load_with_fallback(None, &fallback).unwrap();
         assert_eq!(context.source, ConfigSource::File(fallback));
         assert_eq!(context.config.agent.interval.as_secs(), 20);
+    }
+
+    #[test]
+    fn the_first_existing_candidate_is_used() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("user.toml");
+        let system = dir.path().join("system.toml");
+        fs::write(&system, "[agent]\ninterval = \"20s\"\n").unwrap();
+        let candidates = [missing.clone(), system.clone()];
+        let context = Context::load_with_candidates(None, &candidates).unwrap();
+        assert_eq!(context.source, ConfigSource::File(system));
+        fs::write(&missing, "[agent]\ninterval = \"30s\"\n").unwrap();
+        let context = Context::load_with_candidates(None, &candidates).unwrap();
+        assert_eq!(context.source, ConfigSource::File(missing));
+        assert_eq!(context.config.agent.interval.as_secs(), 30);
+    }
+
+    #[test]
+    fn a_broken_first_candidate_is_an_error_and_does_not_fall_through() {
+        let dir = tempfile::tempdir().unwrap();
+        let user = dir.path().join("user.toml");
+        let system = dir.path().join("system.toml");
+        fs::write(&user, "[agent]\ninterval = \"0s\"\n").unwrap();
+        fs::write(&system, "[agent]\ninterval = \"20s\"\n").unwrap();
+        let error = Context::load_with_candidates(None, &[user, system]).unwrap_err();
+        assert!(matches!(error, ConfigError::Invalid(_)));
+    }
+
+    #[test]
+    fn no_candidate_at_all_means_the_defaults() {
+        let context = Context::load_with_candidates(None, &[]).unwrap();
+        assert_eq!(context.source, ConfigSource::Defaults);
     }
 
     #[test]
