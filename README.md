@@ -10,7 +10,7 @@ It is also meant to be a showcase of applied engineering: systems programming, a
 
 ## What works today
 
-The v0.1 observer agent is one Rust binary, `sysora`. It only reads the host. `sysora init` writes a configuration file, and only when you confirm it.
+The v0.1 observer agent is one Rust binary, `sysora`. It only reads the host. Three commands write, and only when you run them: `sysora init` writes a configuration file after you confirm it, `sysora agent start` writes the log of the agent it starts, and `sysora models install` copies a model pack.
 
 - **Collects.** 13 collectors read procfs, sysfs and cgroup v2, every 10 seconds by default: memory, vmstat, pressure, load, uptime, CPU, filesystems, disks, network interfaces, TCP, kernel limits, cgroups and the agent's own process. They produce 82 metrics, listed in [docs/observability.md](docs/observability.md#what-the-v01-agent-collects).
 - **Detects.** Threshold, forecast, anomaly and shift detectors, with 47 default rules, hysteresis and incidents grouped by domain. The rules are in [docs/configuration.md](docs/configuration.md#default-rules) and can be changed in the configuration file.
@@ -38,7 +38,7 @@ $ sysora doctor
 
 `sysora init` asks a few questions about the host and writes a configuration file. It offers only the settings that the agent reads today. npm runs no install script, so nothing is configured when the package is installed. Run `sysora` alone on a terminal before any configuration file exists, and it opens a menu with the same setup, a host check and the list of commands. `sysora doctor` makes no network call.
 
-This is a pre-release, and `@next` installs `0.1.0-alpha.1`. That version has `sysora doctor` but not `sysora init` or the menu: they are in the repository and in a build from source, not in that package. With `0.1.0-alpha.1` the agent runs on its built-in defaults, or on a file that you write by hand ([docs/configuration.md](docs/configuration.md)).
+This is a pre-release, and `@next` installs `0.1.0-alpha.1`. That version has `sysora doctor` but not `sysora init`, the menu, `sysora agent start`, `sysora stop`, `sysora incidents`, `sysora diagnose` or `sysora models install`: they are in the repository and in a build from source, not in that package. With `0.1.0-alpha.1` the agent runs on its built-in defaults, or on a file that you write by hand ([docs/configuration.md](docs/configuration.md)).
 
 To build from source instead, you need Linux and a Rust toolchain of version 1.88 or newer.
 
@@ -56,8 +56,10 @@ $ target/release/sysora run
 - `sysora snapshot` collects twice, one second apart, and prints what the collectors see. `--match` keeps the metrics whose name starts with a prefix.
 - `sysora doctor` checks the configuration, detects the environment, runs every collector once, and looks at the model pack, the status file and the sinks. It makes no network call.
 - `sysora run` starts the agent and runs until you press Ctrl-C. Records go to stdout and logs to stderr. A healthy host prints no records.
+- `sysora agent start` starts the agent in the background and returns when it has reported its status. It refuses, and starts nothing, when the user cannot write the status file. `sysora status` shows what the agent reports, and `sysora stop` stops it. The agent's output goes to a log file in the state directory.
+- `sysora diagnose` runs a short check of the host without a running agent and prints what the observers found. It writes nothing.
 
-Without a configuration file the agent writes its status file to `/run/sysora/status.json`. A normal user cannot write there, so `run` warns that health probes will fail, and carries on. The file that `sysora init` writes for a regular user points the status file to a directory that the user owns. To do the same by hand, name a file you can write in a configuration file:
+Without a configuration file the agent writes its status file to `/run/sysora/status.json`. A normal user cannot write there, so `run` warns that health probes will fail, and carries on, and `agent start` exits 1 and starts nothing. The file that `sysora init` writes for a regular user points the status file to a directory that the user owns. To do the same by hand, name a file you can write in a configuration file:
 
 ```toml
 [status]
@@ -116,29 +118,35 @@ These commands exist. [docs/cli.md](docs/cli.md) has the options, the output and
 |---|---|
 | `sysora init` | Create a configuration file with a guided setup |
 | `sysora` | With no argument, on a terminal, before any configuration file exists: a menu to set up, check the host or list the commands. Otherwise it prints the help |
+| `sysora agent start` | Start the agent in the background and wait until it reports |
+| `sysora agent stop`, `sysora stop` | Ask the agent to stop and wait until it has |
 | `sysora run` | Run the agent until SIGINT or SIGTERM |
 | `sysora snapshot` | Collect twice and print what the collectors see |
 | `sysora status` | Print the status file of a running agent |
+| `sysora incidents` | List the incidents the agent opened, or show one in detail |
+| `sysora diagnose` | Run a short check of this host and print what the observers find |
 | `sysora health` | Probe for containers and Kubernetes |
 | `sysora doctor` | Check the configuration, the host and the model pack |
 | `sysora config check`, `sysora config show` | Validate the configuration, or print the effective one |
 | `sysora models list`, `sysora models verify` | List the models of the pack, or verify their digests |
+| `sysora models install` | Verify a pack in a directory and copy it to the model directory |
 | `sysora replay` | Run the analysis again over a recorded trace |
 | `sysora trace` | Summarise a recorded trace |
 | `sysora version` | Print the version and the build target |
 
-`sysora init` and the menu are not in the `0.1.0-alpha.1` binaries.
+`sysora agent start`, `sysora stop`, `sysora status` and `sysora health` find the agent through the status file, so they need `[status] enabled = true`, which is the default. `sysora init`, the menu, `sysora agent start`, `sysora stop`, `sysora incidents`, `sysora diagnose` and `sysora models install` are not in the `0.1.0-alpha.1` binaries.
 
 ### Planned CLI (conceptual — does not exist yet)
 
 ```bash
-sysora agent start
-sysora diagnose
-sysora incidents
 sysora models pull reasoner-4b
 sysora hub start
-sysora stop
+sysora predict
 ```
+
+- `sysora models pull reasoner-4b` does not exist because the project has no model registry and no download stack yet. `sysora models install` copies a pack that you already have.
+- `sysora hub start` does not exist because there is no Hub.
+- `sysora predict` does not exist because a forecast needs a history of the host, and a command that starts a new process has none. The forecast detector runs inside the agent, which keeps that history.
 
 ## Crate map
 

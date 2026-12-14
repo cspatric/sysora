@@ -95,7 +95,7 @@ $ cargo run -p sysora-agent --example custom_observer -- 80
 
 ## Status file
 
-When `status.enabled` is set, the agent rewrites `status.path` after every round, atomically, with a JSON `StatusReport`: version, state, collector health, observer statistics, models, sinks, store counters and the open incidents. `StatusReport::liveness` calls the agent stale when the file is older than three intervals, and a stopped agent writes `running: false`. This is what `sysora health` reads, so it works as a container or Kubernetes probe without opening a port.
+When `status.enabled` is set, the agent rewrites `status.path` after every round, atomically, with a JSON `StatusReport`: version, state, the process id (`pid`), collector health, observer statistics, models, sinks, store counters and the open incidents. `StatusReport::liveness` calls the agent stale when the file is older than three intervals, and a stopped agent writes `running: false`. This is what `sysora health` reads, so it works as a container or Kubernetes probe without opening a port. `pid` is optional, so a file from an earlier version still loads, and `sysora agent start` and `sysora stop` use it to find the agent.
 
 ## Configuration
 
