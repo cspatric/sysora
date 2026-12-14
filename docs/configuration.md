@@ -19,7 +19,7 @@ unknown field `agnet`, expected one of `agent`, `paths`, `store`, `collectors`, 
 - The agent validates the whole configuration before it starts: an interval under 1 second, a `store.stale_after` under three intervals, `store.max_series = 0`, a file sink with an empty path or a zero `max_bytes`, an empty status path while the status file is enabled, an empty recorder path or a zero recorder `max_bytes` while the recorder is on, a zero model budget while models are enabled, an unknown log level and any invalid observer rule are all refused.
 - Durations are strings such as `"500ms"`, `"10s"`, `"1m 30s"` or `"2h"`. The units are `ns`, `us`, `ms`, `s`, `m`, `h`, `d` and `w`, the numbers are whole, and a bare number is rejected. The same form is used by `--wait` on the command line.
 - A list that you set replaces the built-in list. This holds for `collectors.enabled`, for the filter lists of each collector, and for `sinks`. Rules are the exception: custom rules are added to the default rules, as described in [Writing custom rules](#writing-custom-rules).
-- The file is read once, at start. Change it and restart the agent. Reloading on SIGHUP is Conceptual.
+- The file is read once, at start. Change it and restart the agent. Reloading on SIGHUP is Conceptual: the agent handles only SIGINT and SIGTERM, so SIGHUP ends it at once, like any signal without a handler, and the status file keeps `running` set to true. The systemd unit has no `ExecReload`.
 
 `sysora config check` validates a file and exits 1 when it is invalid. `sysora config show` prints the effective configuration, the file merged over the defaults, as TOML. Both are described in [cli.md](cli.md).
 

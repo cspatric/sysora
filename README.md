@@ -24,7 +24,7 @@ The agent has not been benchmarked. A first smoke measurement on one machine, wi
 
 ## What does not exist yet
 
-All of this is Conceptual: the Hub, the gRPC and mTLS transport, the Reasoner and any LLM, remediation, the policy engine and the executor, eBPF and journald collection, configuration reload on SIGHUP, the published npm package, trained model weights, signed releases, the Console and SDK, and the Lab. [docs/roadmap.md](docs/roadmap.md) has the v0.1 checklist and the milestones after it.
+All of this is Conceptual: the Hub, the gRPC and mTLS transport, the Reasoner and any LLM, remediation, the policy engine and the executor, eBPF and journald collection, configuration reload on SIGHUP, the published npm package, trained model weights, signed releases, the Console and SDK, and the Lab. The agent does not handle SIGHUP: the signal ends it at once, so restart the agent to apply a change to its configuration. [docs/roadmap.md](docs/roadmap.md) has the v0.1 checklist and the milestones after it.
 
 ## Quick start
 
