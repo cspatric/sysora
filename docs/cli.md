@@ -2,7 +2,7 @@
 
 The `sysora` binary comes from the `sysora-cli` crate. It is a thin shell over the `sysora-agent` library: every command loads the configuration, calls the library, and prints the result. This page is the command reference. The configuration keys are in [configuration.md](configuration.md).
 
-The version is `0.1.0-dev` and nothing has been released yet. Build the binary from source with `cargo build --release -p sysora-cli`, or run it with `cargo run -p sysora-cli -- <command>`.
+The version is `0.1.0-alpha.1` and nothing has been released yet. Build the binary from source with `cargo build --release -p sysora-cli`, or run it with `cargo run -p sysora-cli -- <command>`.
 
 ## Conventions
 
@@ -271,7 +271,7 @@ Both exit 1 with `error: <message>`. The message names the file only when it can
 
 ```console
 $ sysora version
-sysora 0.1.0-dev (x86_64-linux)
+sysora 0.1.0-alpha.1 (x86_64-linux)
 ```
 
 Prints the version and the build target. `sysora --version` prints the version only. `version` does not read the configuration.
