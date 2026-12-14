@@ -13,7 +13,7 @@ The direction is an agent that perceives the host generically, builds its own pi
 
 ## Invariants
 
-These ten principles are [ADR 0010](adr/0010-principles-for-autonomous-operation.md). Each one has a mechanism that enforces it and a test that fails when it is broken.
+These ten principles are [ADR 0010](adr/0010-principles-for-autonomous-operation.md). Each one is to have a mechanism that enforces it and a test that fails when it is broken. The mechanisms below are the design, and most of them do not exist yet.
 
 | # | Principle | How it is enforced |
 |---|---|---|
@@ -22,7 +22,7 @@ These ten principles are [ADR 0010](adr/0010-principles-for-autonomous-operation
 | 3 | **Provenance.** Every fact has a source, a time and a method | Facts are created through constructors that require a provenance value. Findings cite evidence identifiers, and a verifier rejects a record whose citation does not resolve |
 | 4 | **Explicit data quality.** Missing, unsupported, denied, stale and insufficient are states, never defaults | The capability registry and series states of [ADR 0011](adr/0011-explicit-data-quality-and-capability-registry.md). A test per evaluator and per state |
 | 5 | **Sensing is not agency.** Collectors and evaluators are not agents | The crate boundary of [ADR 0012](adr/0012-agents-separate-from-sensing.md). Agents depend on the store, graph and tools, never on collectors |
-| 6 | **Bounded everything.** Each budget is enforced where it is spent | Bounded structures with declared capacities, the governor of the [budgets](budgets.md#the-governor), and a footprint test in CI |
+| 6 | **Bounded everything.** Each budget is enforced where it is spent | Bounded structures with declared capacities, the governor of the [budgets](budgets.md#the-governor), and a footprint test in CI. Neither the governor nor the CI test exists yet |
 | 7 | **Least privilege, read-only by default.** Typed tools only | A tool declares capabilities, cost and risk. There is no process execution in the agent, checked by a test that traces system calls |
 | 8 | **Local first, language model last.** Escalate with a case file | An escalation counter and a budget on Reasoner calls. The case file is a typed structure, not free text |
 | 9 | **No fabricated output.** No unsupported metric, prediction or probability | A model output is a probability only if its manifest carries calibration evidence. Forecasts below their minimum history return `Insufficient` |
