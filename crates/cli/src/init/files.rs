@@ -4,7 +4,8 @@ use std::path::{Path, PathBuf};
 
 use sysora_telemetry::Timestamp;
 
-use crate::{CliError, render};
+use crate::CliError;
+use crate::backup::backup_path;
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Written {
@@ -14,13 +15,6 @@ pub(crate) struct Written {
 pub(crate) fn write(path: &Path, text: &str, at: Timestamp) -> Result<Written, CliError> {
     write_file(path, text, at)
         .map_err(|source| CliError::Write { path: path.to_path_buf(), source })
-}
-
-pub(crate) fn backup_path(path: &Path, at: Timestamp) -> PathBuf {
-    let stamp = render::utc(at).replace(['-', ':'], "").replace(' ', "-");
-    let mut name = path.file_name().unwrap_or_default().to_os_string();
-    name.push(format!(".bak-{}", stamp.trim_end_matches('Z')));
-    path.with_file_name(name)
 }
 
 fn write_file(path: &Path, text: &str, at: Timestamp) -> io::Result<Written> {
@@ -64,8 +58,9 @@ mod tests {
 
     use sysora_telemetry::Timestamp;
 
-    use super::{backup_path, write};
+    use super::write;
     use crate::CliError;
+    use crate::backup::backup_path;
 
     fn at() -> Timestamp {
         Timestamp::from_unix_millis(1_797_267_000_000)
@@ -90,13 +85,6 @@ mod tests {
         assert_eq!(fs::read_to_string(&backup).unwrap(), "old\n");
         assert_eq!(fs::read_to_string(&path).unwrap(), "new\n");
         assert_eq!(backup, backup_path(&path, at()));
-    }
-
-    #[test]
-    fn the_backup_name_carries_the_utc_time() {
-        let path = std::path::Path::new("/etc/sysora/sysora.toml");
-        let backup = backup_path(path, at());
-        assert_eq!(backup, std::path::Path::new("/etc/sysora/sysora.toml.bak-20261214-165000"));
     }
 
     #[test]

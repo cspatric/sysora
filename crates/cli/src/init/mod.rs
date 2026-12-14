@@ -68,8 +68,9 @@ mod tests {
     use sysora_agent::Config;
     use sysora_telemetry::Timestamp;
 
-    use super::{answer_from_options, files};
+    use super::answer_from_options;
     use crate::args::{InitArgs, SinkChoice};
+    use crate::backup::backup_path;
     use crate::init::session::Session;
     use crate::locations::Locations;
     use crate::{CliError, Outcome};
@@ -144,7 +145,7 @@ mod tests {
 
         session.force = true;
         let (_, printed) = run(&args, &session).unwrap();
-        let backup = files::backup_path(&path, session.now);
+        let backup = backup_path(&path, session.now);
         assert!(printed.contains(&format!("Kept the previous file as {}", backup.display())));
         assert_eq!(fs::read_to_string(backup).unwrap(), "[agent]\ninterval = \"45s\"\n");
         assert_eq!(Config::load(&path).unwrap().agent.interval, Duration::from_secs(10));

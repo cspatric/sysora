@@ -9,8 +9,8 @@ use sysora_prompt::testing::{ScriptedTerminal, typed};
 use sysora_prompt::{Key, PromptError, Prompter};
 
 use super::{TAGLINE, run};
+use crate::backup::backup_path;
 use crate::init::Session;
-use crate::init::files::backup_path;
 use crate::init::scan::{Readiness, Scan};
 use crate::locations::Locations;
 use crate::testing::{Host, seen, shown};
