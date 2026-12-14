@@ -321,6 +321,22 @@ mod tests {
     }
 
     #[test]
+    fn the_early_refusal_allows_64_kib_for_the_header() {
+        let limit = 4096 + 64 * 1024;
+        let mut at_the_limit = Spec::valid("at-the-limit", "at.safetensors");
+        at_the_limit.bytes = vec![0_u8; limit];
+        let mut over_the_limit = Spec::valid("over-the-limit", "over.safetensors");
+        over_the_limit.bytes = vec![0_u8; limit + 1];
+        let (_directory, pack) = open(&[at_the_limit, over_the_limit]);
+        let report = pack.load(MemoryBudget::from_bytes(4096));
+        assert!(matches!(report.rejected[0].reason, Rejection::InvalidWeights(_)));
+        assert_eq!(
+            report.rejected[1].reason,
+            Rejection::OverBudget { needed: limit + 1, remaining: 4096 }
+        );
+    }
+
+    #[test]
     fn a_network_that_disagrees_with_the_manifest_is_rejected() {
         let mut wrong_window = Spec::valid("wrong-window", "window.safetensors");
         wrong_window.window = 3;
