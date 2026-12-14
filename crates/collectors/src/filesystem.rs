@@ -1,9 +1,15 @@
-use std::collections::HashSet;
-use std::path::Path;
+use std::collections::{HashMap, HashSet};
+use std::fmt;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use rustix::fs::{StatVfs, statvfs};
 use serde::{Deserialize, Serialize};
-use sysora_telemetry::{Labels, Sample};
+use sysora_telemetry::{CapabilityState, Labels, Reason, ReasonCode, Sample};
 
 use crate::buffer::SampleBuffer;
 use crate::math::percent_of;
@@ -20,6 +26,8 @@ pub struct FilesystemSettings {
     pub include_fstypes: Vec<String>,
     pub exclude_mount_prefixes: Vec<String>,
     pub max_mounts: usize,
+    #[serde(with = "sysora_telemetry::duration::text")]
+    pub probe_deadline: Duration,
 }
 
 impl Default for FilesystemSettings {
@@ -42,6 +50,7 @@ impl Default for FilesystemSettings {
                 "/var/lib/kubelet/plugins",
             ]),
             max_mounts: 64,
+            probe_deadline: Duration::from_secs(1),
         }
     }
 }
@@ -85,7 +94,6 @@ fn select(mounts: Vec<MountEntry>, settings: &FilesystemSettings) -> Vec<MountEn
         .filter(|mount| settings.include_fstypes.contains(&mount.fstype))
         .filter(|mount| !is_excluded(&mount.mount_point, &settings.exclude_mount_prefixes))
         .filter(|mount| !mount.device.starts_with("/dev/") || devices.insert(mount.device.clone()))
-        .take(settings.max_mounts)
         .collect()
 }
 
@@ -125,7 +133,11 @@ fn measure(stats: FsStats) -> Option<Measurement> {
         return None;
     }
     let size = stats.blocks.saturating_mul(stats.fragment_size);
-    let available = stats.blocks_available.saturating_mul(stats.fragment_size);
+    let available = if is_negative(stats.blocks_available) {
+        0
+    } else {
+        stats.blocks_available.saturating_mul(stats.fragment_size)
+    };
     let used = stats.blocks.saturating_sub(stats.blocks_free).saturating_mul(stats.fragment_size);
     Some(Measurement {
         size,
@@ -135,14 +147,200 @@ fn measure(stats: FsStats) -> Option<Measurement> {
     })
 }
 
-#[derive(Clone, Debug, Default)]
+fn is_negative(printed_unsigned: u64) -> bool {
+    printed_unsigned > i64::MAX.unsigned_abs()
+}
+
+type Stat = Arc<dyn Fn(&Path) -> io::Result<FsStats> + Send + Sync>;
+
+struct Probe {
+    receiver: Receiver<io::Result<FsStats>>,
+    started: Instant,
+}
+
+enum Launch {
+    Started(Receiver<io::Result<FsStats>>),
+    Stuck(Duration),
+    Failed(io::Error),
+}
+
+#[derive(Default)]
+struct Outcome {
+    measured: usize,
+    skipped: usize,
+    first: Option<Reason>,
+}
+
+impl Outcome {
+    fn skip(&mut self, reason: &Reason) {
+        self.skipped += 1;
+        self.first.get_or_insert_with(|| reason.clone());
+    }
+}
+
 pub struct FilesystemCollector {
     settings: FilesystemSettings,
+    stat: Stat,
+    stuck: HashMap<String, Probe>,
+}
+
+impl fmt::Debug for FilesystemCollector {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("FilesystemCollector")
+            .field("settings", &self.settings)
+            .field("stuck", &self.stuck.len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl Default for FilesystemCollector {
+    fn default() -> Self {
+        Self::new(FilesystemSettings::default())
+    }
+}
+
+fn stat_filesystem(path: &Path) -> io::Result<FsStats> {
+    statvfs(path).map(FsStats::from).map_err(io::Error::from)
+}
+
+fn mount_labels(mount: &MountEntry) -> Labels {
+    Labels::from_pairs([
+        ("mount", mount.mount_point.clone()),
+        ("device", mount.device.clone()),
+        ("fstype", mount.fstype.clone()),
+    ])
+}
+
+fn note_mount(
+    context: &CollectContext<'_>,
+    labels: &Labels,
+    state: CapabilityState,
+    reason: &Reason,
+) {
+    for metric in
+        [&FS_SIZE_BYTES, &FS_AVAIL_BYTES, &FS_USED_PERCENT, &FS_INODES_USED_PERCENT, &FS_READ_ONLY]
+    {
+        context.notes().signal(metric, labels, state, reason.clone());
+    }
+}
+
+fn classify(error: &io::Error) -> (CapabilityState, ReasonCode) {
+    match error.kind() {
+        io::ErrorKind::PermissionDenied => (CapabilityState::Denied, ReasonCode::PermissionDenied),
+        io::ErrorKind::NotFound => (CapabilityState::Unsupported, ReasonCode::NotPresent),
+        io::ErrorKind::TimedOut => (CapabilityState::Stuck, ReasonCode::DeadlineExceeded),
+        _ => (CapabilityState::Degraded, ReasonCode::Faulted),
+    }
+}
+
+fn emit(mount: &MountEntry, stats: FsStats, buffer: &mut SampleBuffer, outcome: &mut Outcome) {
+    let Some(measurement) = measure(stats) else { return };
+    let labels = mount_labels(mount);
+    buffer.labeled_count(&FS_SIZE_BYTES, &labels, measurement.size);
+    buffer.labeled_count(&FS_AVAIL_BYTES, &labels, measurement.available);
+    if let Some(percent) = measurement.used_percent {
+        buffer.labeled(&FS_USED_PERCENT, &labels, percent);
+    }
+    if let Some(percent) = measurement.inodes_used_percent {
+        buffer.labeled(&FS_INODES_USED_PERCENT, &labels, percent);
+    }
+    buffer.labeled_count(&FS_READ_ONLY, &labels, u64::from(mount.is_read_only()));
+    outcome.measured += 1;
 }
 
 impl FilesystemCollector {
     pub fn new(settings: FilesystemSettings) -> Self {
-        Self { settings }
+        Self::with_stat(settings, Arc::new(stat_filesystem))
+    }
+
+    fn with_stat(settings: FilesystemSettings, stat: Stat) -> Self {
+        Self { settings, stat, stuck: HashMap::new() }
+    }
+
+    fn launch(&mut self, mount_point: &str, path: PathBuf) -> Launch {
+        if let Some(probe) = self.stuck.get(mount_point) {
+            match probe.receiver.try_recv() {
+                Err(TryRecvError::Empty) => return Launch::Stuck(probe.started.elapsed()),
+                Ok(_) | Err(TryRecvError::Disconnected) => {
+                    self.stuck.remove(mount_point);
+                }
+            }
+        }
+        let (sender, receiver) = mpsc::channel();
+        let stat = Arc::clone(&self.stat);
+        let spawned = thread::Builder::new().name("sysora-statvfs".to_owned()).spawn(move || {
+            let _ = sender.send(stat(&path));
+        });
+        match spawned {
+            Ok(_) => Launch::Started(receiver),
+            Err(error) => Launch::Failed(error),
+        }
+    }
+
+    fn probe_batch(
+        &mut self,
+        context: &CollectContext<'_>,
+        batch: Vec<MountEntry>,
+        buffer: &mut SampleBuffer,
+        outcome: &mut Outcome,
+    ) {
+        let deadline = Instant::now() + self.settings.probe_deadline;
+        let mut started = Vec::new();
+        for mount in batch {
+            let path = context.paths.host_path(&mount.mount_point);
+            match self.launch(&mount.mount_point, path) {
+                Launch::Started(receiver) => started.push((mount, receiver, Instant::now())),
+                Launch::Stuck(elapsed) => {
+                    let detail = format!(
+                        "statvfs on {} has not returned for {} s",
+                        mount.mount_point,
+                        elapsed.as_secs()
+                    );
+                    let reason = Reason::new(ReasonCode::DeadlineExceeded, detail);
+                    note_mount(context, &mount_labels(&mount), CapabilityState::Stuck, &reason);
+                    outcome.skip(&reason);
+                }
+                Launch::Failed(error) => {
+                    let reason = Reason::new(ReasonCode::Faulted, error.to_string());
+                    note_mount(context, &mount_labels(&mount), CapabilityState::Degraded, &reason);
+                    outcome.skip(&reason);
+                }
+            }
+        }
+        for (mount, receiver, began) in started {
+            let wait = deadline.saturating_duration_since(Instant::now());
+            match receiver.recv_timeout(wait) {
+                Ok(Ok(stats)) => emit(&mount, stats, buffer, outcome),
+                Ok(Err(error)) => {
+                    let (state, code) = classify(&error);
+                    let detail = format!("statvfs on {}: {error}", mount.mount_point);
+                    let reason = Reason::new(code, detail);
+                    note_mount(context, &mount_labels(&mount), state, &reason);
+                    outcome.skip(&reason);
+                }
+                Err(RecvTimeoutError::Timeout) => {
+                    let detail = format!(
+                        "statvfs on {} did not return within {} ms",
+                        mount.mount_point,
+                        self.settings.probe_deadline.as_millis()
+                    );
+                    let reason = Reason::new(ReasonCode::DeadlineExceeded, detail);
+                    note_mount(context, &mount_labels(&mount), CapabilityState::Stuck, &reason);
+                    outcome.skip(&reason);
+                    self.stuck.insert(mount.mount_point, Probe { receiver, started: began });
+                }
+                Err(RecvTimeoutError::Disconnected) => {
+                    let detail = format!(
+                        "the statvfs probe of {} ended without a result",
+                        mount.mount_point
+                    );
+                    let reason = Reason::new(ReasonCode::Faulted, detail);
+                    note_mount(context, &mount_labels(&mount), CapabilityState::Degraded, &reason);
+                    outcome.skip(&reason);
+                }
+            }
+        }
     }
 }
 
@@ -157,24 +355,35 @@ impl Collector for FilesystemCollector {
         if mounts.is_empty() {
             return Err(CollectError::parse(&path, "there are no mount entries"));
         }
+        let candidates = select(mounts, &self.settings);
+        let listed: HashSet<&str> =
+            candidates.iter().map(|mount| mount.mount_point.as_str()).collect();
+        self.stuck.retain(|mount_point, _| listed.contains(mount_point.as_str()));
+        let total = candidates.len();
         let mut buffer = SampleBuffer::new(context.at);
-        for mount in select(mounts, &self.settings) {
-            let Ok(stats) = statvfs(context.paths.host_path(&mount.mount_point)) else { continue };
-            let Some(measurement) = measure(FsStats::from(stats)) else { continue };
-            let labels = Labels::from_pairs([
-                ("mount", mount.mount_point.clone()),
-                ("device", mount.device.clone()),
-                ("fstype", mount.fstype.clone()),
-            ]);
-            buffer.labeled_count(&FS_SIZE_BYTES, &labels, measurement.size);
-            buffer.labeled_count(&FS_AVAIL_BYTES, &labels, measurement.available);
-            if let Some(percent) = measurement.used_percent {
-                buffer.labeled(&FS_USED_PERCENT, &labels, percent);
+        let mut outcome = Outcome::default();
+        let mut remaining = candidates.into_iter();
+        while outcome.measured < self.settings.max_mounts {
+            let room = self.settings.max_mounts - outcome.measured;
+            let batch: Vec<MountEntry> = remaining.by_ref().take(room).collect();
+            if batch.is_empty() {
+                break;
             }
-            if let Some(percent) = measurement.inodes_used_percent {
-                buffer.labeled(&FS_INODES_USED_PERCENT, &labels, percent);
-            }
-            buffer.labeled_count(&FS_READ_ONLY, &labels, u64::from(mount.is_read_only()));
+            self.probe_batch(context, batch, &mut buffer, &mut outcome);
+        }
+        let unexamined = remaining.count();
+        if let Some(reason) = outcome.first {
+            let detail = format!(
+                "{} of {total} mounts were not measured, first: {}",
+                outcome.skipped, reason.detail
+            );
+            context.notes().degrade(Reason::new(reason.code, detail));
+        } else if unexamined > 0 {
+            let detail = format!(
+                "max_mounts is {}: {unexamined} more mounts were not examined",
+                self.settings.max_mounts
+            );
+            context.notes().degrade(Reason::new(ReasonCode::Limited, detail));
         }
         Ok(buffer.finish())
     }
@@ -182,12 +391,61 @@ impl Collector for FilesystemCollector {
 
 #[cfg(test)]
 mod tests {
+    use std::io;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Condvar, Mutex};
+    use std::thread;
+    use std::time::{Duration, Instant};
+
+    use sysora_telemetry::{CapabilityState, ReasonCode, Sample};
+
     use super::{
-        FilesystemCollector, FilesystemSettings, FsStats, Measurement, measure, parse_mounts,
-        select,
+        FilesystemCollector, FilesystemSettings, FsStats, Measurement, Stat, measure, parse_mounts,
+        select, stat_filesystem,
     };
     use crate::Collector;
-    use crate::testing::{FakeHost, assert_close, count, find, value_where};
+    use crate::testing::{FakeHost, assert_close, count, degradations, find, signals, value_where};
+
+    struct Gate {
+        open: Mutex<bool>,
+        changed: Condvar,
+    }
+
+    impl Gate {
+        fn closed() -> Arc<Self> {
+            Arc::new(Self { open: Mutex::new(false), changed: Condvar::new() })
+        }
+
+        fn wait(&self) {
+            let mut open = self.open.lock().unwrap();
+            while !*open {
+                open = self.changed.wait(open).unwrap();
+            }
+        }
+
+        fn release(&self) {
+            *self.open.lock().unwrap() = true;
+            self.changed.notify_all();
+        }
+    }
+
+    fn mounts_measured(samples: &[Sample]) -> Vec<String> {
+        let mut mounts: Vec<String> = samples
+            .iter()
+            .filter(|sample| sample.metric.name() == "fs.size_bytes")
+            .filter_map(|sample| sample.labels.get("mount").map(str::to_owned))
+            .collect();
+        mounts.sort();
+        mounts
+    }
+
+    fn quick(max_mounts: usize) -> FilesystemSettings {
+        FilesystemSettings {
+            max_mounts,
+            probe_deadline: Duration::from_millis(100),
+            ..FilesystemSettings::default()
+        }
+    }
 
     const MOUNTS: &str = "\
 /dev/sda1 / ext4 rw,relatime 0 0
@@ -235,11 +493,149 @@ broken line
     }
 
     #[test]
-    fn the_mount_cap_keeps_the_first_entries() {
-        let selected = select(parse_mounts(MOUNTS), &settings(2));
-        assert_eq!(selected.len(), 2);
-        assert_eq!(selected[1].mount_point, "/mnt/my disk");
-        assert_eq!(select(parse_mounts(MOUNTS), &settings(0)), Vec::new());
+    fn selection_does_not_apply_the_cap() {
+        assert_eq!(select(parse_mounts(MOUNTS), &settings(1)).len(), 3);
+        assert_eq!(select(parse_mounts(MOUNTS), &settings(0)).len(), 3);
+    }
+
+    #[test]
+    fn a_zero_cap_measures_nothing() {
+        let host = FakeHost::new();
+        host.proc("self/mounts", "/dev/sda1 / ext4 rw 0 0\n");
+        let samples = FilesystemCollector::new(quick(0)).collect(&host.context(0)).unwrap();
+        assert_eq!(samples, Vec::new());
+    }
+
+    #[test]
+    fn unreadable_mounts_do_not_use_up_the_cap_and_are_reported() {
+        let host = FakeHost::new();
+        host.proc(
+            "self/mounts",
+            "/dev/sda1 /gone ext4 rw 0 0\n/dev/sdb1 /a ext4 rw 0 0\n\
+             /dev/sdc1 /b ext4 rw 0 0\n/dev/sdd1 /c ext4 rw 0 0\n",
+        )
+        .root_dir("a")
+        .root_dir("b")
+        .root_dir("c");
+        let context = host.context(0);
+        let samples = FilesystemCollector::new(quick(2)).collect(&context).unwrap();
+        assert_eq!(mounts_measured(&samples), ["/a", "/b"]);
+        let degraded = degradations(&context);
+        assert_eq!(degraded.len(), 1);
+        assert_eq!(degraded[0].code, ReasonCode::NotPresent);
+        assert!(degraded[0].detail.contains("1 of 4 mounts were not measured"), "{degraded:?}");
+    }
+
+    #[test]
+    fn an_unreadable_mount_is_noted_on_each_of_its_series() {
+        let host = FakeHost::new();
+        host.proc("self/mounts", "/dev/sda1 /gone ext4 rw 0 0\n/dev/sdb1 /a ext4 rw 0 0\n")
+            .root_dir("a");
+        let context = host.context(0);
+        FilesystemCollector::new(quick(8)).collect(&context).unwrap();
+        let noted = signals(&context);
+        assert_eq!(noted.len(), 5);
+        assert!(noted.iter().all(|(_, state)| *state == CapabilityState::Unsupported));
+    }
+
+    #[test]
+    fn reaching_the_cap_with_everything_readable_is_reported_as_limited() {
+        let host = FakeHost::new();
+        host.proc("self/mounts", "/dev/sda1 /a ext4 rw 0 0\n/dev/sdb1 /b ext4 rw 0 0\n")
+            .root_dir("a")
+            .root_dir("b");
+        let context = host.context(0);
+        let samples = FilesystemCollector::new(quick(1)).collect(&context).unwrap();
+        assert_eq!(mounts_measured(&samples), ["/a"]);
+        let degraded = degradations(&context);
+        assert_eq!(degraded.len(), 1);
+        assert_eq!(degraded[0].code, ReasonCode::Limited);
+        assert!(degraded[0].detail.contains("1 more mounts were not examined"), "{degraded:?}");
+    }
+
+    #[test]
+    fn a_denied_statvfs_is_noted_as_denied() {
+        let host = FakeHost::new();
+        host.proc("self/mounts", "/dev/sda1 /locked ext4 rw 0 0\n/dev/sdb1 /a ext4 rw 0 0\n")
+            .root_dir("a");
+        let stat: Stat = Arc::new(|path| {
+            if path.ends_with("locked") {
+                Err(io::Error::from(io::ErrorKind::PermissionDenied))
+            } else {
+                stat_filesystem(path)
+            }
+        });
+        let context = host.context(0);
+        let samples = FilesystemCollector::with_stat(quick(8), stat).collect(&context).unwrap();
+        assert_eq!(mounts_measured(&samples), ["/a"]);
+        let noted = signals(&context);
+        assert!(noted.iter().all(|(_, state)| *state == CapabilityState::Denied), "{noted:?}");
+    }
+
+    #[test]
+    fn a_hung_mount_does_not_stop_the_round_and_is_probed_only_once() {
+        let host = FakeHost::new();
+        host.proc("self/mounts", "/dev/sda1 /ok ext4 rw 0 0\n/dev/sdb1 /hung ext4 rw 0 0\n")
+            .root_dir("ok")
+            .root_dir("hung");
+        let gate = Gate::closed();
+        let hung_probes = Arc::new(AtomicUsize::new(0));
+        let stat: Stat = {
+            let gate = Arc::clone(&gate);
+            let probes = Arc::clone(&hung_probes);
+            Arc::new(move |path| {
+                if path.ends_with("hung") {
+                    probes.fetch_add(1, Ordering::SeqCst);
+                    gate.wait();
+                }
+                stat_filesystem(path)
+            })
+        };
+        let mut collector = FilesystemCollector::with_stat(quick(8), stat);
+
+        let started = Instant::now();
+        let context = host.context(0);
+        let samples = collector.collect(&context).unwrap();
+        assert!(started.elapsed() < Duration::from_secs(5));
+        assert_eq!(mounts_measured(&samples), ["/ok"]);
+        let noted = signals(&context);
+        assert_eq!(noted.len(), 5);
+        assert!(noted.iter().all(|(_, state)| *state == CapabilityState::Stuck));
+
+        let context = host.context(10);
+        let samples = collector.collect(&context).unwrap();
+        assert_eq!(mounts_measured(&samples), ["/ok"]);
+        assert_eq!(hung_probes.load(Ordering::SeqCst), 1);
+        let degraded = degradations(&context);
+        assert_eq!(degraded[0].code, ReasonCode::DeadlineExceeded);
+
+        gate.release();
+        let mut recovered = false;
+        for round in 2..200 {
+            thread::sleep(Duration::from_millis(20));
+            let samples = collector.collect(&host.context(round * 10)).unwrap();
+            if mounts_measured(&samples) == ["/hung", "/ok"] {
+                recovered = true;
+                break;
+            }
+        }
+        assert!(recovered, "the mount was never measured again");
+        assert_eq!(hung_probes.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn a_negative_available_count_is_zero_available_and_a_full_filesystem() {
+        let measurement = measure(FsStats {
+            fragment_size: 4096,
+            blocks: 1000,
+            blocks_free: 100,
+            blocks_available: u64::MAX - 7,
+            files: 10,
+            files_free: 5,
+        })
+        .unwrap();
+        assert_eq!(measurement.available, 0);
+        assert_close(measurement.used_percent.unwrap(), 100.0);
     }
 
     #[test]
@@ -327,6 +723,9 @@ broken line
     fn settings_are_partially_configurable() {
         let settings: FilesystemSettings = toml::from_str("max_mounts = 8").unwrap();
         assert_eq!(settings.max_mounts, 8);
+        assert_eq!(settings.probe_deadline, Duration::from_secs(1));
+        let tuned: FilesystemSettings = toml::from_str("probe_deadline = \"250ms\"").unwrap();
+        assert_eq!(tuned.probe_deadline, Duration::from_millis(250));
         assert_eq!(settings.mounts_file, "self/mounts");
         assert!(toml::from_str::<FilesystemSettings>("unknown = 1").is_err());
     }

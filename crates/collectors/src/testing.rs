@@ -4,7 +4,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use sysora_host::HostPaths;
-use sysora_telemetry::{CapabilityState, GapReason, Sample, Timestamp};
+use sysora_telemetry::{CapabilityState, GapReason, Reason, Sample, Timestamp};
 use tempfile::TempDir;
 
 use crate::{CollectContext, Note};
@@ -70,6 +70,18 @@ pub(crate) fn signals(context: &CollectContext<'_>) -> Vec<(String, CapabilitySt
         .filter_map(|note| match note {
             Note::Signal { key, state, .. } => Some((key.name().to_owned(), state)),
             Note::Interrupt { .. } | Note::Degrade(_) => None,
+        })
+        .collect()
+}
+
+pub(crate) fn degradations(context: &CollectContext<'_>) -> Vec<Reason> {
+    context
+        .notes()
+        .take()
+        .into_iter()
+        .filter_map(|note| match note {
+            Note::Degrade(reason) => Some(reason),
+            Note::Signal { .. } | Note::Interrupt { .. } => None,
         })
         .collect()
 }
