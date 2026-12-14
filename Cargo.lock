@@ -493,17 +493,23 @@ name = "sysora-cli"
 version = "0.1.0-alpha.1"
 dependencies = [
  "clap",
+ "rustix",
  "safetensors",
  "serde",
  "serde_json",
+ "signal-hook",
  "sysora-agent",
  "sysora-cloud",
  "sysora-collectors",
+ "sysora-event-engine",
  "sysora-host",
  "sysora-models",
+ "sysora-observers",
+ "sysora-prompt",
  "sysora-telemetry",
  "tempfile",
  "thiserror",
+ "toml",
  "tracing",
  "tracing-subscriber",
 ]
@@ -573,6 +579,14 @@ dependencies = [
  "sysora-telemetry",
  "thiserror",
  "toml",
+]
+
+[[package]]
+name = "sysora-prompt"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "rustix",
+ "thiserror",
 ]
 
 [[package]]

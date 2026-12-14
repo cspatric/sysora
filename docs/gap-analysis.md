@@ -83,8 +83,8 @@ This table is the baseline of the audit, the state of commit `83915d6`. It is no
 | Evaluators | 47 default rules across threshold, forecast, anomaly and shift evaluators, with hysteresis, and incidents grouped by domain |
 | Models | A pack format with integrity checks and a memory budget, a dense network forward pass (`mlp` only), and a model observer. No trained model exists |
 | Records | Findings and incident events as JSON lines on stdout and in a rotating file |
-| Operations | Status file, `sysora health` probe, `doctor`, strict TOML configuration, Dockerfile, hardened systemd unit and a DaemonSet |
-| Tests | 619, with fake hosts and fixtures. No fuzzing, no property tests, no benchmarks in CI. Now: 902 by the same count, which is 888 `#[test]` attributes and 14 README examples against 605 and 14 at the baseline. The last full run passed 899 of them and ignored 3. Among them is a damaged-file test of the collectors, `crates/collectors/tests/robustness.rs`, which runs every collector on randomly damaged files of a fake host. CI runs it with 400 seeds, and `.github/workflows/nightly.yml` runs it every day with 150,000 seeds, although that workflow has not run on GitHub yet. This is seeded random damage and not coverage-guided fuzzing |
+| Operations | Status file, `sysora health` probe, `doctor`, strict TOML configuration, Dockerfile, hardened systemd unit and a DaemonSet. Now: also `sysora init`, an interactive setup that writes the configuration file for the settings that exist, a configuration file in the user directory, `sysora agent start` and `sysora stop` to run and stop a background agent through the status file, `sysora incidents` to read the incidents that an agent wrote, `sysora diagnose` for a short check of the host, and `sysora models install` to put a verified model pack in place |
+| Tests | 619, with fake hosts and fixtures. No fuzzing, no property tests, no benchmarks in CI. Now: 1244 by the same count, which is 1229 `#[test]` attributes and 15 README examples against 605 and 14 at the baseline. The last full run passed 1241 of them and ignored 3. Among them is a damaged-file test of the collectors, `crates/collectors/tests/robustness.rs`, which runs every collector on randomly damaged files of a fake host. CI runs it with 400 seeds, and `.github/workflows/nightly.yml` runs it every day with 150,000 seeds, although that workflow has not run on GitHub yet. This is seeded random damage and not coverage-guided fuzzing |
 
 ## Findings
 
@@ -169,7 +169,7 @@ Costs below are from the [budgets](budgets.md#cost-classes-of-a-source) page, me
 |---|---|---|---|---|
 | AR-1 | No provider abstraction, no HTTP or TLS client and no async runtime. This is by design on the host and has to be built on the intelligence plane | code | P1 | I0, [ADR 0013](adr/0013-host-and-intelligence-planes.md) and [ADR 0015](adr/0015-model-providers-data-classes-and-egress.md) |
 | AR-2 | No sessions, task state, loop, context construction or compression, budgets or cancellation | code | P1 | I1 |
-| AR-3 | No credential handling and no provider configuration. `sysora config` edits the TOML file, with no `init` flow | code | P1 | I0 |
+| AR-3 | No credential handling and no provider configuration. The TOML file is edited by hand, `sysora config` only checks and shows it, and there is no `init` flow. Now: `sysora init` exists for the settings that the agent reads. It offers no provider or credential setting, because nothing reads one, so the gap stays open | code | P1 | I0 |
 | AR-4 | No approvals, no escalation flow and no tamper-evident audit record | code | P0 before any tool exists | I1, I2 |
 | AR-5 | No MCP client or server | code | P2 | I4, I7 |
 | AR-6 | No independent verification of results | design | P1 | I1, I6 |
@@ -267,7 +267,7 @@ The plan preserves what works and changes it only where a gap requires it.
 | `observers` | Evaluators, hysteresis, incident tracking, the model observer | Handling of every data state, richer findings | |
 | `models` | The pack format, integrity checks, memory budget and dense network | More architectures, the feature specification, several outputs | |
 | `agent` | Composition, status file, configuration | Governor, per-source schedules, bounded queues | The single synchronous tick |
-| `cli` | All existing commands | `init`, provider and agent configuration, probes, audit | |
+| `cli` | All existing commands | `init`, which exists for today's settings and grows with the providers, then provider and agent configuration, probes, audit | |
 | `cloud` | Everything | | |
 | Documentation | Everything | The terms below | |
 

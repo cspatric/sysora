@@ -40,7 +40,7 @@ The v0.1 release line builds the per-host part of the first diagram, up to the s
 | Compact models on the host | The model pack format, the loader, the checks and the inference are implemented and tested with synthetic weights. No trained model exists | `crates/models`, `ml/` |
 | Structured incident | Implemented as records | `crates/observers`, `crates/agent` |
 | Offline detection of the environment | Implemented | `crates/cloud`, `crates/host` |
-| The `sysora` command line | `run`, `snapshot`, `status`, `health`, `doctor`, `config`, `models` and `version`. There is no `sysora incidents` | `crates/cli` |
+| The `sysora` command line | `init`, `agent`, `stop`, `run`, `snapshot`, `status`, `incidents`, `diagnose`, `health`, `doctor`, `config`, `models`, `replay`, `trace` and `version`, and a menu on a first run. `init` asks only for the settings that the agent reads today. `agent start` and `stop` run and stop a background agent, which they find through the status file. `incidents` reads what the agent wrote, and `diagnose` runs a short check of the host | `crates/cli`, `crates/prompt` |
 | eBPF, journald, systemd and runtime collectors | Conceptual | |
 | Redaction, log fingerprints, adaptive sampling | Conceptual | |
 | Hub, gRPC over mTLS, bounded spool, embedded store | Conceptual | |
@@ -85,7 +85,7 @@ flowchart TD
 6. **Track incidents.** Findings that are raised, updated or cleared are grouped into incidents, one open incident per domain. See [incidents and cooldown](observers.md#incidents-and-cooldown).
 7. **Publish.** Findings and incident events become records with the resource labels of the host. Every sink receives them. A sink that fails is counted in `agent.sink_errors_total` and does not stop the others.
 8. **Evict.** A series that has not reported for `store.stale_after` is dropped. A finding on it is cleared in the next round, with the summary "stopped reporting".
-9. **Write the status file.** The file is written atomically. `sysora status` and `sysora health` read it.
+9. **Write the status file.** The file is written atomically, and it names the process of the agent in `pid`. `sysora status` and `sysora health` read it, and `sysora agent start` and `sysora stop` find the agent through it, see [`agent stop` and `stop`](cli.md#agent-stop-and-stop).
 
 The next deadline is the previous deadline plus `agent.interval`, so a slow round does not move the schedule. A round that overruns the interval logs a warning, and the rounds it missed are skipped, not run in a burst. On SIGINT or SIGTERM the agent flushes the sinks, writes a final status with `running` set to false, and exits with status 0.
 
@@ -113,7 +113,7 @@ Notes:
 
 Optional integrations, never required and not part of the MVP: OTLP ingest of traces and exceptions, SDKs, webhooks, ClickHouse / Arrow / Kafka at large scale.
 
-Status: v0.1 has the agent column of this table, from procfs, sysfs, cgroups v2 and PSI. It does not read journald or systemd, has no eBPF, no transport, no spool and no Hub, and its only command-line views are `sysora status`, `snapshot` and `doctor`. `sysora incidents` does not exist. Records go to stdout or to a rotating file, and the rest of the table is Conceptual.
+Status: v0.1 has the agent column of this table, from procfs, sysfs, cgroups v2 and PSI. It does not read journald or systemd, has no eBPF, no transport, no spool and no Hub, and its command-line views are `sysora status`, `incidents`, `diagnose`, `snapshot` and `doctor`. Records go to stdout or to a rotating file, and the rest of the table is Conceptual.
 
 ## Deployment view
 
@@ -373,7 +373,7 @@ sysora/
   Cargo.toml
   crates/
     telemetry/ event-engine/ host/ cloud/ collectors/
-    models/ observers/ agent/ cli/
+    models/ observers/ agent/ prompt/ cli/
   ml/
   deploy/
     config/ kubernetes/ systemd/
@@ -393,6 +393,7 @@ sysora/
 | `crates/models` | The model pack format, the integrity checks and the inference. |
 | `crates/observers` | The `Observer` trait, the pipeline, the detectors, the model observer, hysteresis, incidents and the default rules. |
 | `crates/agent` | The loop, the configuration, the sinks and the status file. |
+| `crates/prompt` | Terminal prompts, a spinner and a virtual screen for tests. |
 | `crates/cli` | The `sysora` binary. |
 | `ml/` | Python tooling that builds and verifies model packs. It holds no training code yet. |
 | `deploy/` | The systemd unit, the example configurations and the Kubernetes manifests. |

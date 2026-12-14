@@ -10,14 +10,14 @@ It is also meant to be a showcase of applied engineering: systems programming, a
 
 ## What works today
 
-The v0.1 observer agent is one Rust binary, `sysora`. It only reads the host.
+The v0.1 observer agent is one Rust binary, `sysora`. It only reads the host. Three commands write, and only when you run them: `sysora init` writes a configuration file after you confirm it, `sysora agent start` writes the log of the agent it starts, and `sysora models install` copies a model pack.
 
 - **Collects.** 13 collectors read procfs, sysfs and cgroup v2, every 10 seconds by default: memory, vmstat, pressure, load, uptime, CPU, filesystems, disks, network interfaces, TCP, kernel limits, cgroups and the agent's own process. They produce 82 metrics, listed in [docs/observability.md](docs/observability.md#what-the-v01-agent-collects).
 - **Detects.** Threshold, forecast, anomaly and shift detectors, with 47 default rules, hysteresis and incidents grouped by domain. The rules are in [docs/configuration.md](docs/configuration.md#default-rules) and can be changed in the configuration file.
 - **Runs small models as observers.** A model pack format, a loader that checks a SHA-256 digest and a memory budget, a pure Rust inference and the model observer exist and are tested with synthetic weights. **No trained model exists yet.** A missing or tampered model is rejected and the agent keeps running ([docs/observers.md](docs/observers.md)).
 - **Reports.** Findings and incidents are JSON lines on stdout and, optionally, in a rotating file. Logs go to stderr. A status file and `sysora health` serve as a container probe.
 - **Knows where it runs.** It detects the cloud provider, the orchestrator, the container runtime and virtualization offline, with no call to a metadata service. A container can observe its node through host mounts.
-- **Is configured by one strict TOML file.** Unknown keys are errors, and every key has a default except the few that the reference marks as required, such as the `kind` of a sink and the identity of a custom rule ([docs/configuration.md](docs/configuration.md)).
+- **Is configured by one strict TOML file.** Unknown keys are errors, and every key has a default except the few that the reference marks as required, such as the `kind` of a sink and the identity of a custom rule ([docs/configuration.md](docs/configuration.md)). `sysora init` writes that file with a guided setup, for the settings that exist today ([docs/cli.md](docs/cli.md#init)).
 - **Has packaging files.** A `Dockerfile`, a hardened systemd unit and a Kubernetes DaemonSet are in the repository, with CI and release workflows. The pre-release `v0.1.0-alpha.1` has static binaries for x86_64 and aarch64 and the image `ghcr.io/cspatric/sysora:0.1.0-alpha.1`. The manifests have not been run on a cluster ([docs/deployment.md](docs/deployment.md)).
 
 The agent has not been benchmarked. A first smoke measurement on one machine, with no model pack and no workload, shows about 6 MiB of resident memory and 0.02% of one core at the default interval, which is 0.7 MiB to 0.8 MiB more than v0.1 and misses the M0 target of 0.5 MiB ([docs/observability.md](docs/observability.md#overhead-against-v01)). The targets for a 4 GB host under a real workload are still unmeasured.
@@ -28,22 +28,38 @@ All of this is Conceptual: the Hub, the gRPC and mTLS transport, the Reasoner an
 
 ## Quick start
 
-Needs Linux and a Rust toolchain of version 1.88 or newer.
+With Node 20 or newer on Linux, install the pre-release from npm, set it up and check the host:
+
+```console
+$ npm install -g sysora@next
+$ sysora init
+$ sysora doctor
+```
+
+`sysora init` asks a few questions about the host and writes a configuration file. It offers only the settings that the agent reads today. npm runs no install script, so nothing is configured when the package is installed. Run `sysora` alone on a terminal before any configuration file exists, and it opens a menu with the same setup, a host check and the list of commands. `sysora doctor` makes no network call.
+
+This is a pre-release, and `@next` installs `0.1.0-alpha.1`. That version has `sysora doctor` but not `sysora init`, the menu, `sysora agent start`, `sysora stop`, `sysora incidents`, `sysora diagnose` or `sysora models install`: they are in the repository and in a build from source, not in that package. With `0.1.0-alpha.1` the agent runs on its built-in defaults, or on a file that you write by hand ([docs/configuration.md](docs/configuration.md)).
+
+To build from source instead, you need Linux and a Rust toolchain of version 1.88 or newer.
 
 ```console
 $ git clone https://github.com/cspatric/sysora
 $ cd sysora
 $ cargo build --release -p sysora-cli
+$ target/release/sysora init
 $ target/release/sysora snapshot --match mem
 $ target/release/sysora doctor
 $ target/release/sysora run
 ```
 
+- `sysora init` writes the configuration file: `~/.config/sysora/sysora.toml` for a regular user, `/etc/sysora/sysora.toml` for root. Every command finds that file without `--config`.
 - `sysora snapshot` collects twice, one second apart, and prints what the collectors see. `--match` keeps the metrics whose name starts with a prefix.
 - `sysora doctor` checks the configuration, detects the environment, runs every collector once, and looks at the model pack, the status file and the sinks. It makes no network call.
 - `sysora run` starts the agent and runs until you press Ctrl-C. Records go to stdout and logs to stderr. A healthy host prints no records.
+- `sysora agent start` starts the agent in the background and returns when it has reported its status. It refuses, and starts nothing, when the user cannot write the status file. `sysora status` shows what the agent reports, and `sysora stop` stops it. The agent's output goes to a log file in the state directory.
+- `sysora diagnose` runs a short check of the host without a running agent and prints what the observers found. It writes nothing.
 
-By default the agent writes its status file to `/run/sysora/status.json`. A normal user cannot write there, so `run` warns that health probes will fail, and carries on. To try `sysora status` and `sysora health` as that user, name a file you can write in a configuration file:
+Without a configuration file the agent writes its status file to `/run/sysora/status.json`. A normal user cannot write there, so `run` warns that health probes will fail, and carries on, and `agent start` exits 1 and starts nothing. The file that `sysora init` writes for a regular user points the status file to a directory that the user owns. To do the same by hand, name a file you can write in a configuration file:
 
 ```toml
 [status]
@@ -54,7 +70,7 @@ Then run `sysora run --config sysora.toml` in one terminal, and `sysora status -
 
 **Pre-release binary.** The [release](https://github.com/cspatric/sysora/releases/tag/v0.1.0-alpha.1) has a static binary for x86_64 and one for aarch64. Download the tarball and its `.sha256` file, check it with `sha256sum --check`, unpack it and run `./sysora doctor` in that directory. [docs/deployment.md](docs/deployment.md#bare-metal-or-vm-with-systemd) covers the systemd install.
 
-**npm.** `npm install -g sysora@next` installs a Node launcher and the static binary for the CPU of the host, x86_64 or aarch64, and needs Node 20 or newer. Use `@next` while every version is a pre-release. The launcher stays resident next to the binary, so run the native binary as a service ([docs/distribution.md](docs/distribution.md#binaries-and-npm)).
+**npm.** `npm install -g sysora@next` installs a Node launcher and the static binary for the CPU of the host, x86_64 or aarch64, and needs Node 20 or newer. Use `@next` while every version is a pre-release. It runs no install script, so the setup starts on the first `sysora` run. The launcher stays resident next to the binary, so run the native binary as a service ([docs/distribution.md](docs/distribution.md#binaries-and-npm)).
 
 **Docker.** `docker pull ghcr.io/cspatric/sysora:0.1.0-alpha.1` pulls the pre-release image, and `make docker` builds `ghcr.io/cspatric/sysora:dev`. [docs/deployment.md](docs/deployment.md#containers-with-docker) shows how to run it read only, and how to observe the host from a container.
 
@@ -100,28 +116,37 @@ These commands exist. [docs/cli.md](docs/cli.md) has the options, the output and
 
 | Command | What it does |
 |---|---|
+| `sysora init` | Create a configuration file with a guided setup |
+| `sysora` | With no argument, on a terminal, before any configuration file exists: a menu to set up, check the host or list the commands. Otherwise it prints the help |
+| `sysora agent start` | Start the agent in the background and wait until it reports |
+| `sysora agent stop`, `sysora stop` | Ask the agent to stop and wait until it has |
 | `sysora run` | Run the agent until SIGINT or SIGTERM |
 | `sysora snapshot` | Collect twice and print what the collectors see |
 | `sysora status` | Print the status file of a running agent |
+| `sysora incidents` | List the incidents the agent opened, or show one in detail |
+| `sysora diagnose` | Run a short check of this host and print what the observers find |
 | `sysora health` | Probe for containers and Kubernetes |
 | `sysora doctor` | Check the configuration, the host and the model pack |
 | `sysora config check`, `sysora config show` | Validate the configuration, or print the effective one |
 | `sysora models list`, `sysora models verify` | List the models of the pack, or verify their digests |
+| `sysora models install` | Verify a pack in a directory and copy it to the model directory |
 | `sysora replay` | Run the analysis again over a recorded trace |
 | `sysora trace` | Summarise a recorded trace |
 | `sysora version` | Print the version and the build target |
 
+`sysora agent start`, `sysora stop`, `sysora status` and `sysora health` find the agent through the status file, so they need `[status] enabled = true`, which is the default. `sysora init`, the menu, `sysora agent start`, `sysora stop`, `sysora incidents`, `sysora diagnose` and `sysora models install` are not in the `0.1.0-alpha.1` binaries.
+
 ### Planned CLI (conceptual — does not exist yet)
 
 ```bash
-sysora init
-sysora agent start
-sysora diagnose
-sysora incidents
 sysora models pull reasoner-4b
 sysora hub start
-sysora stop
+sysora predict
 ```
+
+- `sysora models pull reasoner-4b` does not exist because the project has no model registry and no download stack yet. `sysora models install` copies a pack that you already have.
+- `sysora hub start` does not exist because there is no Hub.
+- `sysora predict` does not exist because a forecast needs a history of the host, and a command that starts a new process has none. The forecast detector runs inside the agent, which keeps that history.
 
 ## Crate map
 
@@ -135,6 +160,7 @@ sysora stop
 | `sysora-models` | [crates/models](crates/models/README.md) | The model pack format, integrity checks, memory budget and inference |
 | `sysora-observers` | [crates/observers](crates/observers/README.md) | The `Observer` trait, the pipeline, detectors, the model observer, incidents and the default rules |
 | `sysora-agent` | [crates/agent](crates/agent/README.md) | The loop, the configuration, the sinks and the status file |
+| `sysora-prompt` | [crates/prompt](crates/prompt/README.md) | Terminal prompts, a spinner and a virtual screen for tests |
 | `sysora-cli` | [crates/cli](crates/cli/README.md) | The `sysora` binary |
 | `sysora-ml` | [ml](ml/README.md) | Python tooling that builds and verifies model packs. It has no training code yet |
 

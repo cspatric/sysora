@@ -1,9 +1,16 @@
 use std::error::Error;
 use std::io;
+use std::path::PathBuf;
 
 use sysora_agent::{AgentError, ConfigError, StatusError, TraceError};
 use sysora_models::PackError;
+use sysora_prompt::PromptError;
 use thiserror::Error;
+
+use crate::commands::InstallError;
+use crate::control::ControlError;
+use crate::history::RecordsError;
+use crate::init::SetupError;
 
 #[derive(Debug, Error)]
 pub enum CliError {
@@ -23,6 +30,34 @@ pub enum CliError {
     Encode(#[from] serde_json::Error),
     #[error("cannot start logging")]
     Logging(#[source] Box<dyn Error + Send + Sync>),
+    #[error("cannot run the interactive setup")]
+    Prompt(#[from] PromptError),
+    #[error(transparent)]
+    Setup(#[from] SetupError),
+    #[error(transparent)]
+    Control(#[from] ControlError),
+    #[error(transparent)]
+    Install(#[from] InstallError),
+    #[error(transparent)]
+    Records(#[from] RecordsError),
+    #[error("no incident has the id {0}, `sysora incidents --all` lists the ones that are known")]
+    UnknownIncident(String),
+    #[error("cannot render the configuration")]
+    Render(#[from] toml::ser::Error),
+    #[error("cannot write {}", .path.display())]
+    Write {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
+    #[error("{} already exists, pass --force to replace it (a backup is kept)", .0.display())]
+    Exists(PathBuf),
+    #[error("the configuration did not read back as intended, so nothing was written")]
+    Mismatch,
+    #[error(
+        "sysora init asks questions and needs a terminal, pass --non-interactive to use the defaults and the options instead"
+    )]
+    NeedsTerminal,
 }
 
 pub fn report(error: &dyn Error) -> String {
@@ -41,7 +76,11 @@ pub fn report(error: &dyn Error) -> String {
 
 impl CliError {
     pub fn is_broken_pipe(&self) -> bool {
-        matches!(self, Self::Output(source) if source.kind() == io::ErrorKind::BrokenPipe)
+        match self {
+            Self::Output(source) => source.kind() == io::ErrorKind::BrokenPipe,
+            Self::Encode(source) => source.io_error_kind() == Some(io::ErrorKind::BrokenPipe),
+            _ => false,
+        }
     }
 }
 
@@ -61,10 +100,47 @@ mod tests {
     }
 
     #[test]
+    fn a_closed_pipe_is_recognised_when_json_was_being_written_to_it() {
+        struct Closed;
+
+        impl io::Write for Closed {
+            fn write(&mut self, _bytes: &[u8]) -> io::Result<usize> {
+                Err(io::Error::from(io::ErrorKind::BrokenPipe))
+            }
+
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let closed = CliError::from(serde_json::to_writer(Closed, &1).unwrap_err());
+        assert!(closed.is_broken_pipe());
+        let unsupported = std::collections::BTreeMap::from([((1, 2), 3)]);
+        let other = CliError::from(serde_json::to_string(&unsupported).unwrap_err());
+        assert!(!other.is_broken_pipe());
+    }
+
+    #[test]
     fn messages_name_the_step_and_the_cause_is_kept_as_the_source() {
         let error = CliError::from(io::Error::other("disk full"));
         assert_eq!(error.to_string(), "cannot write the output");
         assert_eq!(error.source().map(ToString::to_string).as_deref(), Some("disk full"));
+    }
+
+    #[test]
+    fn the_setup_errors_say_what_to_do_next() {
+        let exists = CliError::Exists("/etc/sysora/sysora.toml".into());
+        assert_eq!(
+            exists.to_string(),
+            "/etc/sysora/sysora.toml already exists, pass --force to replace it (a backup is kept)"
+        );
+        let write = CliError::Write {
+            path: "/etc/sysora/sysora.toml".into(),
+            source: io::Error::from(io::ErrorKind::PermissionDenied),
+        };
+        assert_eq!(report(&write), "cannot write /etc/sysora/sysora.toml: permission denied");
+        assert!(CliError::NeedsTerminal.to_string().contains("--non-interactive"));
+        assert!(CliError::Mismatch.to_string().contains("nothing was written"));
     }
 
     #[test]

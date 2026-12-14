@@ -23,7 +23,7 @@ pub(crate) fn execute(
     Ok(Outcome::Success)
 }
 
-fn state_word(state: CollectorState) -> &'static str {
+pub(super) fn state_word(state: CollectorState) -> &'static str {
     match state {
         CollectorState::Healthy => "healthy",
         CollectorState::Degraded => "degraded",
@@ -31,7 +31,7 @@ fn state_word(state: CollectorState) -> &'static str {
     }
 }
 
-fn models_line(models: &ModelsStatus) -> String {
+pub(super) fn models_line(models: &ModelsStatus) -> String {
     match models {
         ModelsStatus::Disabled => "disabled".to_owned(),
         ModelsStatus::Missing { dir } => format!("no pack at {}", dir.display()),
@@ -132,7 +132,7 @@ fn write_collectors(out: &mut dyn Write, report: &StatusReport) -> io::Result<()
     table.write(out, 2)
 }
 
-fn write_capabilities(
+pub(super) fn write_capabilities(
     out: &mut dyn Write,
     report: &StatusReport,
     now: Timestamp,
@@ -158,7 +158,7 @@ fn write_capabilities(
     table.write(out, 2)
 }
 
-fn write_observers(out: &mut dyn Write, report: &StatusReport) -> io::Result<()> {
+pub(super) fn write_observers(out: &mut dyn Write, report: &StatusReport) -> io::Result<()> {
     writeln!(out, "\nobservers")?;
     let mut table = Table::new(&[
         "NAME",
@@ -187,7 +187,11 @@ fn write_observers(out: &mut dyn Write, report: &StatusReport) -> io::Result<()>
     table.write(out, 2)
 }
 
-fn write_incidents(out: &mut dyn Write, report: &StatusReport, now: Timestamp) -> io::Result<()> {
+pub(super) fn write_incidents(
+    out: &mut dyn Write,
+    report: &StatusReport,
+    now: Timestamp,
+) -> io::Result<()> {
     writeln!(out, "\nopen incidents")?;
     if report.incidents.is_empty() {
         return writeln!(out, "  none");

@@ -1,6 +1,6 @@
 # Modules and boundaries
 
-> The nine crates in the first table exist. Everything after it is a proposal, and a crate in it is created when its milestone starts, not before. The rules are meant to be enforced by a test, and the test is described under [Enforcement](#enforcement) and does not exist yet.
+> The ten crates in the first table exist. Everything after it is a proposal, and a crate in it is created when its milestone starts, not before. The rules are meant to be enforced by a test, and the test is described under [Enforcement](#enforcement) and does not exist yet.
 
 The [autonomy architecture](autonomy.md) and the [agent runtime](agent-runtime.md) add a lot of capability to a system whose agent measures about 6 MiB resident and 3.5 MB on disk. The way to keep that is to decide, before the code exists, which crates may know about which, and to make the build fail when the answer is wrong.
 
@@ -17,15 +17,18 @@ The [autonomy architecture](autonomy.md) and the [agent runtime](agent-runtime.m
 
 | Crate | Role | Depends on (Sysora) | Rust lines, tests included |
 |---|---|---|---|
-| `sysora-telemetry` | Metric, label, sample, series key, timestamp, unit and duration types | none | 850 |
+| `sysora-telemetry` | Metric, label, sample, series key, timestamp, unit and duration types | none | 1,399 |
 | `sysora-host` | The paths of the observed host, so that a pod can observe its node | none | 126 |
-| `sysora-models` | Model pack format, manifest, integrity, memory budget, dense network forward pass | none | 1,703 |
-| `sysora-event-engine` | Series store, ring buffers and windows | telemetry | 771 |
-| `sysora-collectors` | The 13 collectors, rate tracking and the collector set with health and backoff | host, telemetry | 4,504 |
+| `sysora-models` | Model pack format, manifest, integrity, memory budget, dense network forward pass | none | 1,733 |
+| `sysora-event-engine` | Series store, ring buffers and windows | telemetry | 1,111 |
+| `sysora-collectors` | The 13 collectors, rate tracking and the collector set with health and backoff | host, telemetry | 9,335 |
 | `sysora-cloud` | Offline detection of provider, orchestrator, container runtime and virtualization | host, telemetry | 1,513 |
-| `sysora-observers` | Threshold, forecast, anomaly and shift evaluators, the model observer, hysteresis, findings and incidents | event-engine, models, telemetry | 4,471 |
-| `sysora-agent` | The composition root: configuration, tick loop, sinks, status file, shutdown | cloud, collectors, event-engine, host, models, observers, telemetry | 3,176 |
-| `sysora-cli` | The `sysora` binary: `run`, `snapshot`, `status`, `health`, `doctor`, `config`, `models`, `version` | agent, cloud, collectors, host, models, telemetry | 2,309 |
+| `sysora-observers` | Threshold, forecast, anomaly and shift evaluators, the model observer, hysteresis, findings and incidents | event-engine, models, telemetry | 5,315 |
+| `sysora-agent` | The composition root: configuration, tick loop, sinks, status file, shutdown | cloud, collectors, event-engine, host, models, observers, telemetry | 5,165 |
+| `sysora-prompt` | Terminal prompts, a spinner and a virtual screen for tests | none | 3,704 |
+| `sysora-cli` | The `sysora` binary: `init`, `agent`, `stop`, `run`, `snapshot`, `status`, `incidents`, `diagnose`, `health`, `doctor`, `config`, `models` with `list`, `verify` and `install`, `replay`, `trace`, `version`, and the welcome menu | agent, cloud, collectors, event-engine, host, models, observers, prompt, telemetry | 10,711 |
+
+The line counts are `wc -l` over every `.rs` file in the directory of the crate, measured on 2026-12-14. `sysora-prompt` depends on no Sysora crate, and only `sysora-cli` depends on it. It is a leaf of the host binary, and it adds no external package: it uses `rustix` and `thiserror`, which the workspace already had. The figures of about 6 MiB resident and 3.5 MB on disk in this document were measured before `sysora-prompt` and the commands `agent`, `stop`, `incidents`, `diagnose` and `models install` existed, and they have not been measured again. **Verify.**
 
 External dependencies are few: `clap`, `rustix`, `safetensors`, `serde`, `serde_json`, `sha2`, `signal-hook`, `thiserror`, `toml`, `tracing` and `tracing-subscriber`, all declared once in the workspace. There is no async runtime and no HTTP or TLS stack. That is why the agent is small, and it is the property that the rules below defend.
 
@@ -56,7 +59,7 @@ Crates marked **new** are proposals. "Needs" names the milestone of the [roadmap
 | `sysora-probes` **new** | The typed read-only tools of the host, with their cost model and budgets | M9 |
 | `sysora-cognition` **new** | The blackboard, the policy trait, the host agents and the case file builder | M9 |
 | `sysora-agent` (grows) | The governor, independent schedules, bounded queues, the sinks | M1 |
-| `sysora-cli` | The `sysora` binary. Gains `init` and the provider and agent configuration commands. See [packaging](#packaging) | I0 |
+| `sysora-cli` | The `sysora` binary. `init` exists for the settings of today. It gains the provider and agent configuration commands, and `init` asks for them once they exist. See [packaging](#packaging) | I0 |
 
 ### Intelligence plane
 

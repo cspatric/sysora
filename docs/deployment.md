@@ -49,7 +49,7 @@ $ sysora status
 $ sysora health
 ```
 
-`sysora doctor`, `status` and `health` read `/etc/sysora/sysora.toml` without an option, because it exists, so they look at the same status file as the service.
+`sysora doctor`, `status` and `health` read `/etc/sysora/sysora.toml` without an option, because it exists, so they look at the same status file as the service. When you run them as a regular user who has a file at `~/.config/sysora/sysora.toml`, that file is read first, so pass `--config /etc/sysora/sysora.toml` to look at the service.
 
 The example configuration, `deploy/config/sysora.toml`, keeps the defaults for collectors and rules. It runs every 10 seconds, writes records to stdout and to a rotating file, `/var/log/sysora/records.jsonl` (32 MiB per file, 5 kept), and keeps the status file at `/run/sysora/status.json`. Under systemd, stdout and stderr go to the journal, so `journalctl -u sysora -o cat` shows records and logs together, and the file holds the records alone.
 
@@ -81,7 +81,7 @@ $ mkdir -p ~/sysora/bin ~/sysora/data
 $ install -m 0755 sysora ~/sysora/bin/sysora
 ```
 
-Write `~/sysora/sysora.toml` with absolute paths, because the file does not expand `~`:
+Write `~/sysora/sysora.toml` with absolute paths, because the file does not expand `~`. `sysora init --output ~/sysora/sysora.toml` can write the paths of the status file, the records and the trace for you, but it does not ask for the size limits of the files or for the model directory, so this file sets them by hand:
 
 ```toml
 [agent]
@@ -118,6 +118,10 @@ $ ~/sysora/bin/sysora --config ~/sysora/sysora.toml status
 ```
 
 To stop it, run `pkill -u "$USER" -x sysora`, and `rm -rf ~/sysora` removes everything it wrote.
+
+`sysora agent start` is the shorter way to run the agent as the current user without a service manager. It starts `sysora run` in the background with the same configuration, keeps its output in `agent.log` in the state directory, and returns when the agent has reported its status. The state directory is `~/.local/state/sysora` unless `XDG_STATE_HOME` is set, so `rm -rf ~/sysora` does not remove the log. `sysora status` shows the agent, and `sysora stop` stops it. Both commands find the agent through the status file, so `[status] enabled` must be `true`, and `agent start` refuses to start when it cannot write that file. The built-in `status.path`, `/run/sysora/status.json`, is in a directory that a regular user cannot create, so keep the `[status]` section of the file above. `agent start` sets no priority and no limit, which the command above does. [`agent start`](cli.md#agent-start) and [`agent stop` and `stop`](cli.md#agent-stop-and-stop) have the details.
+
+Under systemd, use `systemctl` and not these commands. The unit sets `DynamicUser=yes` and `Restart=on-failure`, so the agent is a process of the service and of another user. A regular user cannot stop it with `sysora stop`, which refuses with `not allowed to stop process <pid>: it belongs to another user, run this command as that user or as root`. Use `sudo systemctl start sysora` and `sudo systemctl stop sysora`. **Verify.** `sysora agent start` and `sysora stop` were not run against the unit, and the refusal follows from the user of the unit and from the error that `kill` returns.
 
 To watch containers, list their cgroups under `[collectors.cgroup]`. With Docker and the systemd cgroup driver, a container is the path `system.slice/docker-<id>.scope` below the cgroup root, and the `cgroup` label of its series is that path. A container gets a new identifier whenever it is recreated, so a path with the old one is reported as not found on every round. Use `system.slice/docker-*.scope` instead, which follows the containers that exist, see [Wildcards in cgroup paths](configuration.md#wildcards-in-cgroup-paths). By default the agent does not translate the identifier to a container name. [Container names](#container-names) turns that on, at the price of letting the agent's user open the Docker socket. The cgroup files are readable by any user, so measuring them needs no privilege.
 
@@ -332,8 +336,8 @@ The user-level install can use names too. Your user must be allowed to open the 
 
 No trained model exists yet, so no pack ships with v0.1. The image and the install carry an empty `/usr/share/sysora/models`, and the agent runs on its statistical observers. When a pack exists, it is a directory with `manifest.toml` and one `.safetensors` file per model. See [The model pack](observers.md#the-model-pack).
 
-1. Put the directory where `models.dir` points, `/usr/share/sysora/models` by default.
-2. Check it: `sysora models verify` compares every digest, and `sysora models list` shows which models load within `models.memory_budget_mb`.
+1. Put the directory where `models.dir` points, `/usr/share/sysora/models` by default. `sysora models install <dir>` does it: it verifies the pack, copies the manifest and the files it lists, and checks the copy. It needs a `models.dir` that the user can write, so a regular user sets `models.dir` to a directory of their own. With `--force` it replaces a pack that is there and keeps the old directory as `<models.dir>.bak-YYYYMMDD-HHMMSS`.
+2. Check it: `sysora models verify` compares every digest, and `sysora models list` shows which models load within `models.memory_budget_mb`. `models install` prints the same table.
 3. Restart the agent. The configuration and the pack are read once at start, and reloading is Conceptual. Do not send `SIGHUP` to ask for a reload: the agent does not handle it, and the signal ends the process.
 
 `sysora doctor` and the `models` line of `sysora status` show the result. A pack that fails a check is rejected and the agent keeps running.
@@ -431,7 +435,7 @@ Read the [changelog](../CHANGELOG.md) before you upgrade.
 
 ## Uninstalling
 
-Sysora installs no package, no kernel module and no user account, and writes only to the paths in its configuration.
+Sysora installs no package, no kernel module and no user account, and writes only to the paths in its configuration. There are three exceptions. `sysora init` writes the configuration file that you choose, and a backup of the file it replaces. `sysora agent start` writes `agent.log` in the state directory, and moves it to `agent.log.1` when it is large. `sysora models install` keeps a pack that it replaces next to `models.dir`, as `<models.dir>.bak-YYYYMMDD-HHMMSS`.
 
 - **systemd.** Run `sudo systemctl disable --now sysora`. Remove `/etc/systemd/system/sysora.service`, `/usr/bin/sysora` and `/etc/sysora`, and `/etc/systemd/system/sysora.service.d` if you added a drop-in, then `sudo systemctl daemon-reload`. systemd removes `/run/sysora` when the service stops. Remove `/var/log/sysora` if you do not need the records, and `/var/lib/sysora`, which holds the trace only if the recorder was on. systemd keeps both directories on after the service stops. With `DynamicUser` it may store them under `/var/log/private/sysora` and `/var/lib/private/sysora`, with the paths above as links to them. **Verify** on your systemd version.
 - **Docker.** `docker rm -f sysora`, then `docker rmi` for the image.

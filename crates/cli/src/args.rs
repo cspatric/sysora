@@ -2,12 +2,27 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
+use sysora_collectors::CollectorKind;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
 pub enum Format {
     #[default]
     Text,
     Json,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum SinkChoice {
+    Stdout,
+    File,
+    Both,
+}
+
+fn parse_collector(name: &str) -> Result<CollectorKind, String> {
+    CollectorKind::ALL.into_iter().find(|kind| kind.as_str() == name).ok_or_else(|| {
+        let known: Vec<&str> = CollectorKind::ALL.iter().map(|kind| kind.as_str()).collect();
+        format!("unknown collector `{name}`, expected one of: {}", known.join(", "))
+    })
 }
 
 #[derive(Debug, Parser)]
@@ -24,7 +39,7 @@ pub struct Cli {
         global = true,
         env = "SYSORA_CONFIG",
         value_name = "PATH",
-        help = "Configuration file (default: /etc/sysora/sysora.toml when it exists)"
+        help = "Configuration file (default: the user file, then /etc/sysora/sysora.toml, when one exists)"
     )]
     pub config: Option<PathBuf>,
     #[command(subcommand)]
@@ -33,12 +48,25 @@ pub struct Cli {
 
 #[derive(Debug, Subcommand)]
 pub enum Command {
+    #[command(about = "Create a configuration file with a guided setup")]
+    Init(InitArgs),
     #[command(about = "Run the agent until it receives SIGINT or SIGTERM")]
     Run,
+    #[command(about = "Start or stop the agent in the background")]
+    Agent {
+        #[command(subcommand)]
+        command: AgentCommand,
+    },
+    #[command(about = "Ask the agent to stop and wait until it has")]
+    Stop(StopArgs),
     #[command(about = "Collect twice and print what the collectors see right now")]
     Snapshot(SnapshotArgs),
     #[command(about = "Print the status file written by a running agent")]
     Status(FormatArgs),
+    #[command(about = "List the incidents the agent has opened, or show one in detail")]
+    Incidents(IncidentsArgs),
+    #[command(about = "Run a short bounded check of this host and report what the observers saw")]
+    Diagnose(DiagnoseArgs),
     #[command(about = "Exit 0 when the agent is running and its status is fresh")]
     Health,
     #[command(about = "Check the configuration, the host and the installed models")]
@@ -48,7 +76,7 @@ pub enum Command {
         #[command(subcommand)]
         command: ConfigCommand,
     },
-    #[command(about = "Inspect the installed model pack")]
+    #[command(about = "Inspect the installed model pack, or install one")]
     Models {
         #[command(subcommand)]
         command: ModelsCommand,
@@ -59,6 +87,107 @@ pub enum Command {
     Trace(TraceArgs),
     #[command(about = "Print the version")]
     Version,
+}
+
+const ANSWERS: &str = "Answers (they need --non-interactive)";
+
+#[derive(Debug, Default, Args)]
+#[allow(clippy::struct_excessive_bools)]
+pub struct InitArgs {
+    #[arg(long, value_name = "PATH", help = "Where to write the configuration")]
+    pub output: Option<PathBuf>,
+    #[arg(long, help = "Ask nothing: use the defaults and the options below")]
+    pub non_interactive: bool,
+    #[arg(long, help = "Print the configuration and write nothing")]
+    pub dry_run: bool,
+    #[arg(long, help = "Replace an existing file, keeping a backup of it")]
+    pub force: bool,
+    #[arg(long, help = "Turn the animations off")]
+    pub no_animation: bool,
+    #[arg(
+        long,
+        value_parser = sysora_telemetry::duration::parse,
+        value_name = "DURATION",
+        requires = "non_interactive",
+        help_heading = ANSWERS,
+        help = "Time between two collection rounds (default: 10s)"
+    )]
+    pub interval: Option<Duration>,
+    #[arg(
+        long,
+        value_delimiter = ',',
+        value_parser = parse_collector,
+        value_name = "LIST",
+        requires = "non_interactive",
+        help_heading = ANSWERS,
+        help = "Collectors to enable, separated by commas (default: all of them)"
+    )]
+    pub collectors: Option<Vec<CollectorKind>>,
+    #[arg(
+        long,
+        value_enum,
+        requires = "non_interactive",
+        help_heading = ANSWERS,
+        help = "Where the records go (default: stdout)"
+    )]
+    pub sink: Option<SinkChoice>,
+    #[arg(
+        long,
+        value_name = "PATH",
+        requires = "non_interactive",
+        help_heading = ANSWERS,
+        help = "File for --sink file and --sink both"
+    )]
+    pub sink_path: Option<PathBuf>,
+    #[arg(
+        long,
+        value_name = "PATH",
+        requires = "non_interactive",
+        help_heading = ANSWERS,
+        help = "Status file (default depends on who runs it)"
+    )]
+    pub status_path: Option<PathBuf>,
+    #[arg(
+        long,
+        conflicts_with = "status_path",
+        requires = "non_interactive",
+        help_heading = ANSWERS,
+        help = "Do not write a status file"
+    )]
+    pub no_status: bool,
+    #[arg(
+        long,
+        requires = "non_interactive",
+        help_heading = ANSWERS,
+        help = "Record every round to a trace file"
+    )]
+    pub record: bool,
+    #[arg(
+        long,
+        value_name = "PATH",
+        requires_all = ["record", "non_interactive"],
+        help_heading = ANSWERS,
+        help = "Trace file for --record"
+    )]
+    pub record_path: Option<PathBuf>,
+    #[arg(
+        long,
+        value_parser = ["error", "warn", "info", "debug", "trace"],
+        value_name = "LEVEL",
+        requires = "non_interactive",
+        help_heading = ANSWERS,
+        help = "Log level (default: info)"
+    )]
+    pub log_level: Option<String>,
+    #[arg(
+        long,
+        value_parser = ["text", "json"],
+        value_name = "FORMAT",
+        requires = "non_interactive",
+        help_heading = ANSWERS,
+        help = "Log format (default: text)"
+    )]
+    pub log_format: Option<String>,
 }
 
 #[derive(Debug, Args)]
@@ -95,6 +224,93 @@ pub struct FormatArgs {
     pub format: Format,
 }
 
+fn parse_interval(text: &str) -> Result<Duration, String> {
+    let interval = sysora_telemetry::duration::parse(text).map_err(|error| error.to_string())?;
+    if interval < Duration::from_secs(1) {
+        return Err("the interval must be at least 1s".to_owned());
+    }
+    Ok(interval)
+}
+
+#[derive(Clone, Debug, Args)]
+pub struct DiagnoseArgs {
+    #[arg(
+        long,
+        default_value_t = 6,
+        value_parser = clap::value_parser!(u32).range(2..=3_600),
+        value_name = "COUNT",
+        help = "Collection rounds to run (at least 2, because rates need two)"
+    )]
+    pub rounds: u32,
+    #[arg(
+        long,
+        value_parser = parse_interval,
+        default_value = "1s",
+        value_name = "DURATION",
+        help = "Time between two rounds (at least 1s)"
+    )]
+    pub interval: Duration,
+    #[arg(long, value_enum, default_value_t = Format::Text, help = "Output format")]
+    pub format: Format,
+}
+
+#[derive(Clone, Debug, Args)]
+pub struct IncidentsArgs {
+    #[arg(value_name = "ID", help = "Show this incident in detail instead of listing them")]
+    pub id: Option<String>,
+    #[arg(
+        long,
+        conflicts_with_all = ["id", "since"],
+        help = "Include the incidents that are resolved"
+    )]
+    pub all: bool,
+    #[arg(
+        long,
+        conflicts_with = "id",
+        value_parser = sysora_telemetry::duration::parse,
+        value_name = "DURATION",
+        help = "Include the incidents that were resolved within this time"
+    )]
+    pub since: Option<Duration>,
+    #[arg(
+        long,
+        value_name = "PATH",
+        help = "Records file of a file sink, repeatable (default: the file sinks of the configuration)"
+    )]
+    pub records: Vec<PathBuf>,
+    #[arg(
+        long,
+        conflicts_with = "id",
+        default_value_t = 50,
+        value_parser = clap::value_parser!(u64).range(1..),
+        value_name = "COUNT",
+        help = "Most incidents to list"
+    )]
+    pub limit: u64,
+    #[arg(long, value_enum, default_value_t = Format::Text, help = "Output format")]
+    pub format: Format,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum AgentCommand {
+    #[command(about = "Start the agent in the background and wait until it reports")]
+    Start,
+    #[command(about = "Ask the agent to stop and wait until it has")]
+    Stop(StopArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct StopArgs {
+    #[arg(
+        long,
+        value_parser = sysora_telemetry::duration::parse,
+        default_value = "10s",
+        value_name = "DURATION",
+        help = "How long to wait for the agent to exit"
+    )]
+    pub timeout: Duration,
+}
+
 #[derive(Debug, Subcommand)]
 pub enum ConfigCommand {
     #[command(about = "Validate the configuration")]
@@ -109,6 +325,16 @@ pub enum ModelsCommand {
     List,
     #[command(about = "Verify the digest of every model file")]
     Verify,
+    #[command(about = "Verify a pack and put a copy of it in the model directory")]
+    Install(InstallArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct InstallArgs {
+    #[arg(value_name = "DIR", help = "Directory with manifest.toml and the weight files")]
+    pub source: PathBuf,
+    #[arg(long, help = "Replace a model directory that already holds files, keeping a backup")]
+    pub force: bool,
 }
 
 #[cfg(test)]
@@ -118,7 +344,9 @@ mod tests {
 
     use clap::{CommandFactory, Parser};
 
-    use super::{Cli, Command, ConfigCommand, Format, ModelsCommand};
+    use sysora_collectors::CollectorKind;
+
+    use super::{Cli, Command, ConfigCommand, Format, ModelsCommand, SinkChoice};
 
     fn parse(arguments: &[&str]) -> Cli {
         Cli::try_parse_from(std::iter::once("sysora").chain(arguments.iter().copied())).unwrap()
@@ -127,6 +355,96 @@ mod tests {
     #[test]
     fn the_command_line_definition_is_consistent() {
         Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn init_without_options_asks_everything() {
+        let Command::Init(args) = parse(&["init"]).command else {
+            panic!("not an init");
+        };
+        assert!(!args.non_interactive && !args.dry_run && !args.force && !args.no_animation);
+        assert_eq!(args.output, None);
+        assert_eq!(args.interval, None);
+        assert_eq!(args.collectors, None);
+    }
+
+    #[test]
+    fn init_options_are_parsed_and_checked() {
+        let Command::Init(args) = parse(&[
+            "init",
+            "--non-interactive",
+            "--interval",
+            "30s",
+            "--collectors",
+            "memory,cpu",
+            "--sink",
+            "both",
+            "--sink-path",
+            "/tmp/records.jsonl",
+            "--record",
+            "--record-path",
+            "/tmp/trace.jsonl",
+            "--log-level",
+            "debug",
+            "--log-format",
+            "json",
+        ])
+        .command
+        else {
+            panic!("not an init");
+        };
+        assert!(args.non_interactive && args.record);
+        assert_eq!(args.interval, Some(Duration::from_secs(30)));
+        assert_eq!(args.collectors, Some(vec![CollectorKind::Memory, CollectorKind::Cpu]));
+        assert_eq!(args.sink, Some(SinkChoice::Both));
+        assert_eq!(args.log_level.as_deref(), Some("debug"));
+        assert_eq!(args.log_format.as_deref(), Some("json"));
+    }
+
+    #[test]
+    fn init_rejects_unknown_values_and_contradictory_options() {
+        fn with<'a>(extra: &[&'a str]) -> Vec<&'a str> {
+            ["init", "--non-interactive"].iter().chain(extra).copied().collect()
+        }
+        let fail = |arguments: &[&str]| {
+            Cli::try_parse_from(std::iter::once("sysora").chain(arguments.iter().copied())).is_err()
+        };
+        assert!(fail(&with(&["--collectors", "memory,telepathy"])));
+        assert!(fail(&with(&["--interval", "soon"])));
+        assert!(fail(&with(&["--log-level", "loud"])));
+        assert!(fail(&with(&["--sink", "tape"])));
+        assert!(fail(&with(&["--no-status", "--status-path", "/tmp/s.json"])));
+        assert!(fail(&with(&["--record-path", "/tmp/t.jsonl"])));
+        assert!(!fail(&with(&["--record", "--record-path", "/tmp/t.jsonl"])));
+    }
+
+    #[test]
+    fn init_answer_options_are_refused_without_non_interactive() {
+        let parse_error = |arguments: &[&str]| {
+            Cli::try_parse_from(std::iter::once("sysora").chain(arguments.iter().copied()))
+                .unwrap_err()
+        };
+        let options: [&[&str]; 10] = [
+            &["--interval", "30s"],
+            &["--collectors", "memory"],
+            &["--sink", "file"],
+            &["--sink-path", "/tmp/records.jsonl"],
+            &["--status-path", "/tmp/status.json"],
+            &["--no-status"],
+            &["--record"],
+            &["--record", "--record-path", "/tmp/trace.jsonl"],
+            &["--log-level", "debug"],
+            &["--log-format", "json"],
+        ];
+        for extra in options {
+            let arguments: Vec<&str> = ["init"].iter().chain(extra).copied().collect();
+            let error = parse_error(&arguments);
+            assert_eq!(error.kind(), clap::error::ErrorKind::MissingRequiredArgument, "{extra:?}");
+            assert!(error.to_string().contains("--non-interactive"), "{extra:?}: {error}");
+        }
+        for flag in ["--dry-run", "--force", "--no-animation"] {
+            assert!(Cli::try_parse_from(["sysora", "init", flag]).is_ok(), "{flag}");
+        }
     }
 
     #[test]
@@ -169,6 +487,24 @@ mod tests {
     }
 
     #[test]
+    fn models_install_takes_a_directory_and_an_optional_force() {
+        let Command::Models { command: ModelsCommand::Install(args) } =
+            parse(&["models", "install", "/tmp/pack"]).command
+        else {
+            panic!("not an install");
+        };
+        assert_eq!(args.source, PathBuf::from("/tmp/pack"));
+        assert!(!args.force);
+        let Command::Models { command: ModelsCommand::Install(args) } =
+            parse(&["models", "install", "--force", "pack"]).command
+        else {
+            panic!("not an install");
+        };
+        assert!(args.force);
+        assert!(Cli::try_parse_from(["sysora", "models", "install"]).is_err());
+    }
+
+    #[test]
     fn snapshot_has_documented_defaults() {
         let Command::Snapshot(args) = parse(&["snapshot"]).command else {
             panic!("not a snapshot");
@@ -188,6 +524,88 @@ mod tests {
         assert_eq!(args.wait, Duration::from_millis(250));
         assert_eq!(args.format, Format::Json);
         assert_eq!(args.prefix.as_deref(), Some("mem."));
+    }
+
+    #[test]
+    fn incidents_lists_by_default_and_takes_filters_or_one_id() {
+        let Command::Incidents(args) = parse(&["incidents"]).command else {
+            panic!("not incidents");
+        };
+        assert_eq!(args.id, None);
+        assert!(!args.all);
+        assert_eq!(args.since, None);
+        assert_eq!(args.records, Vec::<PathBuf>::new());
+        assert_eq!(args.limit, 50);
+        assert_eq!(args.format, Format::Text);
+
+        let Command::Incidents(args) = parse(&[
+            "incidents",
+            "--since",
+            "2h",
+            "--records",
+            "a.jsonl",
+            "--records",
+            "b.jsonl",
+            "--limit",
+            "5",
+            "--format",
+            "json",
+        ])
+        .command
+        else {
+            panic!("not incidents");
+        };
+        assert_eq!(args.since, Some(Duration::from_secs(7_200)));
+        assert_eq!(args.records, [PathBuf::from("a.jsonl"), PathBuf::from("b.jsonl")]);
+        assert_eq!((args.limit, args.format), (5, Format::Json));
+
+        let Command::Incidents(args) =
+            parse(&["incidents", "memory-1", "--format", "json"]).command
+        else {
+            panic!("not incidents");
+        };
+        assert_eq!(args.id.as_deref(), Some("memory-1"));
+    }
+
+    #[test]
+    fn incidents_rejects_contradictory_or_empty_options() {
+        let fail = |arguments: &[&str]| {
+            Cli::try_parse_from(std::iter::once("sysora").chain(arguments.iter().copied())).is_err()
+        };
+        assert!(fail(&["incidents", "--all", "--since", "1h"]));
+        assert!(fail(&["incidents", "memory-1", "--all"]));
+        assert!(fail(&["incidents", "memory-1", "--since", "1h"]));
+        assert!(fail(&["incidents", "memory-1", "--limit", "3"]));
+        assert!(fail(&["incidents", "--limit", "0"]));
+        assert!(fail(&["incidents", "--since", "soon"]));
+    }
+
+    #[test]
+    fn diagnose_has_a_short_bounded_default_and_checks_its_limits() {
+        let Command::Diagnose(args) = parse(&["diagnose"]).command else {
+            panic!("not diagnose");
+        };
+        assert_eq!(args.rounds, 6);
+        assert_eq!(args.interval, Duration::from_secs(1));
+        assert_eq!(args.format, Format::Text);
+
+        let Command::Diagnose(args) =
+            parse(&["diagnose", "--rounds", "30", "--interval", "2s", "--format", "json"]).command
+        else {
+            panic!("not diagnose");
+        };
+        assert_eq!(
+            (args.rounds, args.interval, args.format),
+            (30, Duration::from_secs(2), Format::Json)
+        );
+
+        let fail = |arguments: &[&str]| {
+            Cli::try_parse_from(std::iter::once("sysora").chain(arguments.iter().copied())).is_err()
+        };
+        assert!(fail(&["diagnose", "--rounds", "1"]));
+        assert!(fail(&["diagnose", "--rounds", "4000"]));
+        assert!(fail(&["diagnose", "--interval", "500ms"]));
+        assert!(fail(&["diagnose", "--interval", "soon"]));
     }
 
     #[test]

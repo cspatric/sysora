@@ -86,6 +86,32 @@ pub fn sysora(arguments: &[&str]) -> Output {
         .unwrap()
 }
 
+pub fn sysora_home(home: &Path, arguments: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_sysora"))
+        .args(arguments)
+        .env_remove("SYSORA_CONFIG")
+        .env_remove("XDG_CONFIG_HOME")
+        .env_remove("XDG_STATE_HOME")
+        .env_remove("XDG_RUNTIME_DIR")
+        .env("HOME", home)
+        .output()
+        .unwrap()
+}
+
+pub fn sysora_at(home: &Path, config: &Path, arguments: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_sysora"))
+        .arg("--config")
+        .arg(config)
+        .args(arguments)
+        .env_remove("SYSORA_CONFIG")
+        .env_remove("XDG_CONFIG_HOME")
+        .env_remove("XDG_STATE_HOME")
+        .env_remove("XDG_RUNTIME_DIR")
+        .env("HOME", home)
+        .output()
+        .unwrap()
+}
+
 pub fn sysora_with(config: &Path, arguments: &[&str]) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_sysora"));
     command.arg("--config").arg(config).args(arguments).env_remove("SYSORA_CONFIG");
@@ -130,6 +156,14 @@ pub fn wait_for_exit(child: &mut Child, deadline: Duration) -> Option<ExitStatus
     }
     child.kill().unwrap();
     None
+}
+
+pub fn has_exited(pid: u32) -> bool {
+    let Ok(stat) = fs::read_to_string(format!("/proc/{pid}/stat")) else {
+        return true;
+    };
+    let state = stat.rsplit(')').next().and_then(|rest| rest.split_whitespace().next());
+    matches!(state, Some("Z" | "X" | "x"))
 }
 
 pub fn text(bytes: &[u8]) -> String {

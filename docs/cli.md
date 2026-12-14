@@ -1,8 +1,10 @@
 # Command line
 
-The `sysora` binary comes from the `sysora-cli` crate. It is a thin shell over the `sysora-agent` library: every command loads the configuration, calls the library, and prints the result. This page is the command reference. The configuration keys are in [configuration.md](configuration.md).
+The `sysora` binary comes from the `sysora-cli` crate. It is a thin shell over the `sysora-agent` library: most commands load the configuration, call the library, and print the result. This page is the command reference. The configuration keys are in [configuration.md](configuration.md).
 
 The version is `0.1.0-alpha.1`, a pre-release. Install it with `npm install -g sysora@next`, or download a static binary from the [release](https://github.com/cspatric/sysora/releases/tag/v0.1.0-alpha.1), or build one from source with `cargo build --release -p sysora-cli`, or run it with `cargo run -p sysora-cli -- <command>`. [Deployment](deployment.md) covers the other ways to install it.
+
+This page describes the repository. These are not in the `0.1.0-alpha.1` binaries: the commands `init`, `agent start`, `agent stop`, `stop`, `incidents`, `diagnose` and `models install`, the first-run menu, the user configuration file, exit code 130, the `pid` field of the status file, and the `[info]` line that `doctor` prints when no configuration file exists. They need a build from source, or a pre-release newer than `0.1.0-alpha.1`.
 
 ## Conventions
 
@@ -10,22 +12,29 @@ The version is `0.1.0-alpha.1`, a pre-release. Install it with `npm install -g s
 sysora [--config <PATH>] <COMMAND>
 ```
 
-- `--config <PATH>` is global, so it can also follow the command. The `SYSORA_CONFIG` environment variable does the same. Without either, `/etc/sysora/sysora.toml` is used when it exists, and the built-in defaults otherwise. An explicit path that cannot be read or parsed is an error.
+- `--config <PATH>` is global, so it can also follow the command. The `SYSORA_CONFIG` environment variable does the same. Without either, the first file that exists in this order is used: the user file, `$XDG_CONFIG_HOME/sysora/sysora.toml` or `~/.config/sysora/sysora.toml` (root never reads it), then `/etc/sysora/sysora.toml`. When none exists, the built-in defaults apply. An explicit path that cannot be read or parsed is an error. So is a file that the search finds and that is invalid: the search does not go on to the next file.
 - The agent writes **records** (findings and incident changes) to stdout as JSON lines, and its own **logs** to stderr. The level and the format of the logs, `text` or `json`, come from `[logging]`. Only `run` produces logs.
 - A command that fails prints `error: <message>` on stderr.
-- A command whose output is cut by a closed pipe, such as `sysora snapshot | head`, exits 0.
-- `sysora` with no command prints the help and exits 2.
+- A command whose output is cut by a closed pipe, such as `sysora snapshot | head` or `sysora incidents --format json | head`, exits 0.
+- `sysora` with no command prints the help and exits 2. The exception is a first run on a terminal, where it opens [a menu](#the-welcome-menu) instead.
 
 | Exit code | Meaning |
 | --- | --- |
 | `0` | Success. |
-| `1` | Failure: a failed check, an unhealthy agent, an invalid configuration, an unreadable status file. |
+| `1` | Failure: a failed check, an unhealthy agent, an invalid configuration, an unreadable status file, a setup that could not write its file, an agent that could not be started or stopped, an incident that does not exist, a model pack that could not be installed. |
 | `2` | Usage error: an unknown flag, a bad value, or no command. |
+| `130` | Interrupted: the setup of `init`, or the welcome menu, was cancelled with Esc or Ctrl-C or ended by SIGINT, SIGTERM or SIGHUP. Nothing was written. [`diagnose`](#diagnose) also exits with 130 when SIGINT or SIGTERM stops it early, after it has printed the report of the rounds that ran. |
 
 ## Commands
 
 | Command | What it does |
 | --- | --- |
+| [`init`](#init) | Create a configuration file with a guided setup. |
+| [`agent start`](#agent-start) | Start the agent in the background and wait until it reports. |
+| [`agent stop`](#agent-stop-and-stop) | Ask the agent to stop and wait until it has. |
+| [`stop`](#agent-stop-and-stop) | The same as `agent stop`. |
+| [`incidents`](#incidents) | List the incidents the agent opened, or show one in detail. |
+| [`diagnose`](#diagnose) | Run a short check of this host and print what the observers find. |
 | [`run`](#run) | Run the agent until SIGINT or SIGTERM. |
 | [`snapshot`](#snapshot) | Collect twice and print what the collectors see. |
 | [`status`](#status) | Print the status file of a running agent. |
@@ -33,11 +42,586 @@ sysora [--config <PATH>] <COMMAND>
 | [`doctor`](#doctor) | Check the configuration, the host and the model pack. |
 | [`config check`](#config-check-and-config-show) | Validate the configuration. |
 | [`config show`](#config-check-and-config-show) | Print the effective configuration as TOML. |
-| [`models list`](#models-list-and-models-verify) | List the models of the installed pack. |
-| [`models verify`](#models-list-and-models-verify) | Verify the SHA-256 digest of every model file. |
+| [`models list`](#models-list-models-verify-and-models-install) | List the models of the installed pack. |
+| [`models verify`](#models-list-models-verify-and-models-install) | Verify the SHA-256 digest of every model file. |
+| [`models install`](#models-install) | Verify a pack and copy it to the model directory. |
 | [`replay`](#replay-and-trace) | Run the analysis again over a recorded trace. |
 | [`trace`](#replay-and-trace) | Summarise a recorded trace. |
 | [`version`](#version) | Print the version and the build target. |
+
+## `init`
+
+```console
+$ sysora init [--output <PATH>] [--dry-run] [--force] [--no-animation]
+$ sysora init --non-interactive [--output <PATH>] [--dry-run] [--force] [<answer options>]
+```
+
+Creates a configuration file with a guided setup. On a terminal it shows a banner, looks at the host while a spinner turns, asks a few questions with lists to choose from, shows the file it is about to write, and writes it only after a confirmation. With `--non-interactive` it asks nothing and builds the file from the defaults and the answer options, so a script can run it.
+
+It asks only for settings that the agent reads today: the interval, the collectors, the container groups, the sinks, the status file, the recorder, the logs and the memory for models. Providers, credentials, a language model, remediation and operator authority are not offered, because nothing reads them yet. They are Conceptual and wait for [milestone I0](roadmap.md#i0-providers-credentials-and-sysora-init) and [ADR 0018](adr/0018-operator-authority-in-a-policy-file.md). [ADR 0019](adr/0019-interactive-setup-in-the-cli.md) records why the setup is a command of the binary and not an install script.
+
+`init` does not load the current configuration, so it works when the file that exists is broken. To look at the host it runs every collector once, detects the environment, looks for the model pack and checks that the Docker socket exists, all with the built-in paths. It makes no network call and never opens the socket.
+
+### Options
+
+| Option | Meaning |
+| --- | --- |
+| `--output <PATH>` | Where to write the file. Without it, the global `--config` or `SYSORA_CONFIG` decides, and then the [default place](#where-it-writes). |
+| `--non-interactive` | Ask nothing: use the defaults and the answer options. |
+| `--dry-run` | Write nothing. With `--non-interactive` it prints the file. In the interactive setup it asks everything, shows the file, and ends without saving. |
+| `--force` | Replace an existing file, keeping a backup of it. In the interactive setup it skips the question about replacing the file. |
+| `--no-animation` | Turn the animations off. They are also off when `CI` or `SYSORA_NO_ANIMATION` is set or `TERM` is `dumb`. See [what the terminal can show](../crates/prompt/README.md#what-the-terminal-can-show). |
+
+The answer options need `--non-interactive`. Without it they are a usage error, because the interactive setup asks every question itself and would otherwise ignore them:
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--interval <DURATION>` | `10s` | Time between two collection rounds. |
+| `--collectors <LIST>` | all | Collectors to enable, separated by commas. An unknown name is a usage error that lists the valid ones. |
+| `--sink <SINK>` | `stdout` | Where the records go: `stdout`, `file` or `both`. |
+| `--sink-path <PATH>` | the records file | File for `--sink file` and `--sink both`. It is an error with `stdout`. |
+| `--status-path <PATH>` | the status file | Where the agent writes its status. |
+| `--no-status` | off | Do not write a status file. It conflicts with `--status-path`. |
+| `--record` | off | Record every round to a trace file. |
+| `--record-path <PATH>` | the trace file | Trace file for `--record`. It requires `--record`. |
+| `--log-level <LEVEL>` | `info` | `error`, `warn`, `info`, `debug` or `trace`. |
+| `--log-format <FORMAT>` | `text` | `text` or `json`. |
+
+The records file, the status file and the trace file depend on who runs the command, see [Where it writes](#where-it-writes). A path given to an option must be absolute, and a relative one is an error that names the option. The container groups, the container names and the memory for models are only asked in the interactive setup, and keep their defaults with `--non-interactive`.
+
+### What it asks
+
+The questions come in this order, and a question that does not apply is skipped.
+
+1. **This host.** A note with what the look found: the environment, how many collectors can run here and which cannot, the state of the model pack, and whether the setup is for root or for your user. It asks nothing.
+2. **Interval.** Every 2 seconds, every 10 seconds (recommended, and the default), every 30 seconds, every minute, or another value of at least 1 second, typed as `45s`, `5m` or `1h`.
+3. **Collectors.** A list of every collector. The ones that can run here are checked, and one that cannot is unchecked with the reason. At least one must stay checked.
+4. **Containers.** Only when the `cgroup` collector is checked and the look found container groups: Docker with systemd cgroups, Docker with cgroupfs, or Podman. Each group left checked becomes a pattern in `collectors.cgroup.paths`. When more containers match than `max_cgroups` allows, it says so. When a Docker group is chosen and the Docker socket exists, it warns that access to the socket is root-equivalent and asks whether to show container names instead of ids, with no as the default.
+5. **Records.** The screen, a file, or both, and the path of the file.
+6. **Status file.** The recommended place for this user, another place, or no status file, which stops `sysora status`, `sysora health`, `sysora agent start` and `sysora stop` from working.
+7. **Recorder.** Whether to record every round to a [trace](recording.md), with an estimate of the disk it takes per day at the chosen interval, from about 2.2 kilobytes a round as measured on one real host, and the path of the trace. No is the default.
+8. **Advanced settings.** Whether to change the log level, the log format and the memory for models in megabytes. No is the default.
+9. **Where to save.** Only when `--output`, `--config` and `SYSORA_CONFIG` do not say, and never with `--dry-run`: the default place for this user, or a path typed in. A typed path may start with `~/`, must otherwise be absolute, and cannot be a directory. When the file exists, it asks `Replace it? A backup of the old file is kept.`, and asks for another path when the answer is no. `--force` skips the question.
+10. **Review.** The file it would write is shown. The choices are to save it, to start over, or to cancel. With `--dry-run` the first choice is to finish without saving.
+
+After it saves, it prints the path, the backup when there is one, and the next steps: [`sysora doctor`](#doctor), [`sysora diagnose`](#diagnose), [`sysora agent start`](#agent-start), `sysora status` and `sysora stop`. It warns when the file is somewhere that the commands do not search, because `--config` or `SYSORA_CONFIG` is then needed to use it. It also says when a system-wide file exists and the user file takes precedence over it.
+
+Up and Down move, Enter chooses, Space toggles a choice in a list with several, and Esc cancels. [The prompt crate](../crates/prompt/README.md#keys) lists every key.
+
+### What it writes
+
+The file lists only the settings that differ from the built-in defaults. A header of three comment lines comes first: it says that `sysora init` wrote the file, that only the settings that differ from the defaults are listed, and that `sysora config show` prints all of them. The sections follow in a fixed order, and the keys of a section are sorted by name. As root, `--non-interactive` without answer options writes the header alone, which is a valid configuration.
+
+This is the file for a regular user who runs `sysora init --non-interactive --interval 5m --collectors memory,load,cpu --log-level debug --log-format json`, without its header:
+
+```toml
+[agent]
+interval = "5m"
+
+[store]
+stale_after = "30m"
+
+[collectors]
+enabled = [
+    "memory",
+    "load",
+    "cpu",
+]
+
+[status]
+path = "/run/user/1000/sysora/status.json"
+
+[logging]
+format = "json"
+level = "debug"
+```
+
+`store.stale_after` is in the file because the interval needs it: it must be at least three intervals, and the setup raises it to six intervals when that is more than its default of 10 minutes. `status.path` is in the file because the default, `/run/sysora/status.json`, is a system path that a regular user cannot normally create, so a file written for a regular user sets it, unless the status file is turned off.
+
+Before it touches the disk, `init` parses the text it produced with the reader that the agent uses and compares the result with the configuration that was chosen. If they differ, it stops with `the configuration did not read back as intended, so nothing was written`. It also stops when the agent would refuse the configuration. The write is atomic: the text goes to a temporary file in the same directory, which is synced and renamed over the target, and missing directories are created. An existing file is replaced only with `--force`, or after the question in the interactive setup, and a copy of it is kept first as `<file>.bak-YYYYMMDD-HHMMSS`, in UTC.
+
+### Where it writes
+
+The file goes to `--output`. Without it, it goes to the path of the global `--config` or `SYSORA_CONFIG`. Without those, it goes to the default for whoever runs the command. An environment variable counts only when it holds an absolute path.
+
+| | Regular user | Root |
+| --- | --- | --- |
+| Configuration | `$XDG_CONFIG_HOME/sysora/sysora.toml`, or `~/.config/sysora/sysora.toml` | `/etc/sysora/sysora.toml` |
+| Status file | `$XDG_RUNTIME_DIR/sysora/status.json`, or `status.json` in the state directory | `/run/sysora/status.json` |
+| Records file and trace | `records.jsonl` and `trace.jsonl` in the state directory, which is `$XDG_STATE_HOME/sysora` or `~/.local/state/sysora` | `records.jsonl` and `trace.jsonl` in `/var/lib/sysora` |
+
+A file saved outside the places of the [search](#conventions) is not found by the other commands unless `--config` or `SYSORA_CONFIG` points to it, and the setup says so.
+
+### Cancelling
+
+Esc and Ctrl-C at any question cancel the setup, and so do SIGINT, SIGTERM and SIGHUP. Nothing is written, the terminal is restored, the setup prints `Cancelled. Nothing was written.`, and the exit code is 130. A standard input that ends before the questions are answered is a failure with exit 1, not a cancellation.
+
+The signals are handled only while the questions are on the screen. When the setup or the menu is over, they have their default effect again, so Ctrl-C ends the host check that the menu starts.
+
+### Non-interactive
+
+Without a terminal, and without `--non-interactive`, `init` refuses to guess:
+
+```console
+$ sysora init < /dev/null
+error: sysora init asks questions and needs a terminal, pass --non-interactive to use the defaults and the options instead
+```
+
+With `--non-interactive` it builds the file from the defaults and the answer options, parses the text back and compares it before it writes, as the interactive setup does, and prints `Wrote <path>`. The first command below writes the file that follows them. The second command reads it back, the third shows that an existing file is not replaced without `--force`, and the fourth replaces it and keeps a backup:
+
+```console
+$ sysora init --non-interactive --output /home/me/sysora.toml --interval 30s --sink file --sink-path /home/me/records.jsonl --no-status
+Wrote /home/me/sysora.toml
+$ sysora config check --config /home/me/sysora.toml
+configuration is valid (/home/me/sysora.toml)
+$ sysora init --non-interactive --output /home/me/sysora.toml
+error: /home/me/sysora.toml already exists, pass --force to replace it (a backup is kept)
+$ sysora init --non-interactive --output /home/me/sysora.toml --force
+Wrote /home/me/sysora.toml
+Kept the previous file as /home/me/sysora.toml.bak-20261214-165000
+```
+
+```toml
+[agent]
+interval = "30s"
+
+[[sinks]]
+keep = 3
+kind = "file"
+max_bytes = 67108864
+path = "/home/me/records.jsonl"
+
+[status]
+enabled = false
+```
+
+`--dry-run` prints the file on stdout and writes nothing. A bad value of an answer option is refused before anything is written. An unknown collector, a log level or format that is not listed, `--no-status` with `--status-path`, and `--record-path` without `--record` are usage errors with exit 2. `--sink-path` without a file sink, a relative path, and an interval under 1 second exit 1 with a message that names the cause.
+
+`init` exits 0 when it wrote the file or finished a dry run, and 1 when it could not: an existing file without `--force`, no terminal, a refused value, a path it cannot write, or an input that ended early. It exits 2 for a usage error and 130 when it was cancelled.
+
+### The welcome menu
+
+`sysora` with no argument opens a menu instead of printing the help when all of these hold: standard input and standard output are both terminals, `SYSORA_CONFIG` is not set, and no configuration file exists in any place of the [search](#conventions). That is a first run. It is what `sysora` does the first time after `npm install -g sysora@next`, because npm runs no script when it installs the package. The menu offers:
+
+| Choice | What it does |
+| --- | --- |
+| Set up Sysora | The setup described above, which also asks where to save the file. |
+| Check this host | Runs [`sysora doctor`](#doctor) and exits with its code. |
+| Show the commands | Prints the help that `sysora --help` prints and exits 0. |
+| Exit | Prints `Run sysora again whenever you want to set it up` and exits 0. |
+
+Esc and Ctrl-C leave the menu with exit 130. The menu opens only for `sysora` alone, so any argument skips it. In a script or a pipe, with `SYSORA_CONFIG` set, or once a configuration file exists, `sysora` with no command prints the help and exits 2.
+
+**Verify.** The interactive setup and the menu are tested with scripted terminals, and with a real pseudo-terminal on which the binary runs with `TERM` set to `xterm-256color` or to `dumb`. Those tests send SIGTERM, SIGINT and SIGHUP to the setup and SIGINT to the menu. The setup and the menu are not verified on other terminals, in tmux or screen, or on any system other than Linux.
+
+## `agent start`
+
+```console
+$ sysora agent start
+```
+
+Starts the agent in the background and returns when the agent has reported its status. It runs this binary again as [`sysora run`](#run), with the same configuration file. Use it to run the agent as the current user without a service manager. [Deployment](deployment.md#without-root-access) shows how to do the same by hand, and [the unit](deployment.md#bare-metal-or-vm-with-systemd) for systemd.
+
+The command has no options of its own. `--config` and `SYSORA_CONFIG` choose the configuration, as for every command. It works in this order, and a step that fails ends it with exit 1:
+
+1. **The status file is on.** `[status] enabled` must be `true`, which is the default. Sysora finds the agent again through the status file, so an agent started without one would run where `sysora stop`, `sysora status` and `sysora health` cannot see it. Nothing is created in that case.
+2. **No agent runs yet.** It reads the status file at `status.path` and looks for the process that wrote it, as [`stop`](#how-the-agent-is-found) does. It does not start a second agent next to a running one, and it does not start when it cannot tell whether one runs.
+3. **The status file can be written.** It creates the directory of `status.path` when that is missing, as the agent does, creates a probe file named `.sysora-probe-<pid>` in it, with the pid of the command, and removes the file again. If any of that fails, it ends here: it prints nothing on stdout, creates no log and starts no agent. The agent writes its status file in that directory on every round, so an agent that could not would run where nothing can find it.
+4. **The log.** It opens the log file, see [The log](#the-log).
+5. **The process.** It starts `sysora run`, with `--config <file>` when the configuration came from a file. The new process reads nothing from the terminal, because its standard input is `/dev/null`, and it writes its output to the log. It is in its own process group, so a Ctrl-C at the terminal is not sent to it.
+6. **The wait.** It waits up to 10 seconds for the status file to say `running` and to name the new process in `pid`, checking every 100 milliseconds.
+
+It exits 0 when it started the agent, and 1 when it did not. The cases of exit 1 include an invalid configuration, a status file that cannot be read, a status directory that cannot be written, and a log that cannot be opened.
+
+### What it prints
+
+When the agent reports, the command prints the process id and three lines:
+
+```console
+$ sysora agent start --config /home/me/sysora.toml
+Started the agent (pid 1520644).
+  config  /home/me/sysora.toml
+  log     /home/me/.local/state/sysora/agent.log
+  next    sysora status, then sysora stop when you are done
+```
+
+`config` is the file that was loaded, as it was given, or `built-in defaults` when no file was found. `log` is the file that this start writes to. A second start next to a running agent is refused:
+
+```console
+$ sysora agent start --config /home/me/sysora.toml
+error: an agent is already running (pid 1520644), stop it first with `sysora stop`
+```
+
+A status file that the user cannot write is refused too, before the log is opened. The message names the path, the error of the operating system and the way out:
+
+```console
+$ sysora agent start --config /home/me/sysora.toml
+error: cannot write the status file /home/me/ro/status.json: Permission denied (os error 13). `sysora agent start` finds the agent again through that file, so it has to be somewhere you can write: `sysora init` sets that up for your user, or change `path` in [status]
+```
+
+When the agent exits before it reports, the command shows the end of the log: at most the last 8 lines that this start wrote. A file sink in a directory that the user cannot write is one cause:
+
+```console
+$ sysora agent start --config /home/me/sysora.toml
+error: the agent exited right after it started (exit status: 1)
+the end of /home/me/.local/state/sysora/agent.log:
+  2026-12-14T21:35:29.854896Z  INFO no model pack found, running with the statistical observers only dir=/usr/share/sysora/models
+  error: cannot write to /home/me/ro/records.jsonl: Permission denied (os error 13)
+```
+
+When the agent runs but has not reported after 10 seconds, the command still exits 0. Its first line says so, and the three lines that follow are the same as above:
+
+```text
+Started the agent (pid 1538249), but it has not reported its status after 10s.
+```
+
+The directory of the status file can be written at that point, because step 3 checked it, and the agent writes its first status before its first round. So this is a slow start and not a wrong setting. The agent keeps running. Run [`sysora status`](#status) a little later: once the agent has reported, `stop` finds it too. Until then nothing can find it through the status file, so `sysora stop` says that there is no agent to stop, and another `agent start` starts a second agent. If it never reports, stop it with `kill <pid>`, using the pid that was printed, and read the log.
+
+The built-in default of `status.path`, `/run/sysora/status.json`, is in a directory that a regular user cannot create, because `/run` belongs to root. A regular user with no configuration file gets the refusal above. Run [`sysora init`](#init) before the first start, which writes a path that the user can use, or set `path` in `[status]`.
+
+**Verify.** With no configuration file, `agent start` was run once by hand as a regular user, in an empty home directory, on a build that has the status directory check. It exited 1 with the refusal above, wrote nothing on stdout and created nothing in the home directory. Tests cover the refusal with a status directory that cannot be created, for the check and for the binary. No test and no run of this build reached the 10-second case, which needs an agent that takes longer than that to report. The sample line comes from an earlier build, in the case that is now refused.
+
+### The log
+
+The agent's output goes to `agent.log` in the state directory. For a regular user the state directory is `$XDG_STATE_HOME/sysora` or `~/.local/state/sysora`, and for root, and when there is no home directory, it is `/var/lib/sysora`. The directory is created when it is missing. The file is created with mode 0600 and is appended to, so the lines of earlier runs stay.
+
+It holds what `run` writes to stderr, which is the logs, in the level and the format of `[logging]`. It also holds what `run` writes to stdout, which is the records of a `stdout` sink. That sink is the default, so without `[[sinks]]` every finding and incident record is a JSON line in this file. Add a file sink to keep the records apart, and to let [`incidents`](#incidents) read the incidents that are resolved.
+
+A start that finds the log larger than 16 MiB first moves it to `agent.log.1`, and replaces an older `agent.log.1`. Nothing rotates the log while the agent runs.
+
+### What it does not do
+
+- It writes no pid file and does not daemonize with a double fork. The agent is an ordinary process of the same binary, and the status file is what names it.
+- It does not restart the agent after a failure, a logout or a reboot. A service manager does that, see [Deployment](deployment.md#bare-metal-or-vm-with-systemd).
+- It sets no priority and no limit. The commands in [Without root access](deployment.md#without-root-access) start the agent with `nice`, `ionice` and `ulimit`.
+- It does not stop or replace an agent that runs. Run `sysora stop` first.
+
+**Verify.** One check by hand, on one host, showed that closing the terminal does not stop the agent. An interactive shell on a pseudo-terminal ran `sysora agent start` and was closed. The agent kept running, `sysora status` still showed it, and `sysora stop` stopped it. No test covers this and it is not a guarantee. It was not checked on a host where systemd-logind has `KillUserProcesses=yes`, which may end the agent when the user logs out, nor when a service manager starts `sysora agent start`. The command was not run through the npm launcher either: the launcher starts the platform binary, and that binary starts `run` from its own path.
+
+## `agent stop` and `stop`
+
+```console
+$ sysora agent stop [--timeout <DURATION>]
+$ sysora stop [--timeout <DURATION>]
+```
+
+Asks the agent to stop and waits until it has. `stop` is a shorter name for `agent stop`: the two are the same command and take the same option. It stops the agent that [`agent start`](#agent-start) started, and any other agent that writes the status file of the configuration, such as one that `run` started in another terminal, as long as the process belongs to your user or you are root.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--timeout <DURATION>` | `10s` | How long to wait for the process to exit after the signal, such as `500ms`, `5s` or `1m`. A value that is not a duration is a usage error. |
+
+### How the agent is found
+
+There is no pid file. The agent records its process id in the status file, in `pid`, and `stop` reads it there, from `status.path`. So it needs `[status] enabled = true` and the same configuration as the agent. These are the first fields of the file:
+
+```console
+$ sysora status --format json --config /home/me/sysora.toml | head -8
+{
+  "version": "0.1.0-alpha.1",
+  "running": true,
+  "pid": 1550857,
+  "started_at": 1797285069164,
+  "updated_at": 1797285069165,
+  "interval": "2s",
+  "ticks": 1,
+```
+
+`stop` reads `running`, `pid`, `started_at`, `updated_at` and `interval`. It trusts the pid only after it has looked at the process:
+
+- `/proc/<pid>/stat` must exist, and the process must not be a zombie.
+- `/proc/<pid>/comm` must say `sysora`.
+- The process must have started within 60 seconds of `started_at` in the status file. The start time of the process comes from its `stat` and from the boot time in `/proc/stat`. A process that got the number of an agent that is gone fails this check.
+
+What `stop` does depends on the status file and on these checks. A status file is fresh when it is no older than three intervals, the limit that [`health`](#health) uses.
+
+| The status file | The process | What `stop` prints | Exit |
+| --- | --- | --- | --- |
+| does not exist | | `There is no status file at <path>, so there is no agent to stop here.` | `0` |
+| says that the agent stopped | | `The agent is not running, it stopped <age> ago.` | `0` |
+| says that it runs | is the agent | Sends SIGTERM, waits, then `Stopped the agent (pid <pid>).` | `0` |
+| says that it runs | exited before the signal arrived | `The agent (pid <pid>) had already exited.` | `0` |
+| says that it runs, and is not fresh | does not exist, or is not the agent | `The agent is not running: process <pid> is gone and the status file is stale.` | `0` |
+| says that it runs, and is fresh | does not exist | `error: cannot tell whether the agent that updates <path> is running here: no process <pid> exists here, but the status was updated <age> ago, so the agent may run in another pid namespace such as a container` | `1` |
+| says that it runs, and is fresh | is not the agent | `error: cannot tell whether the agent that updates <path> is running here: process <pid> cannot be the agent: <reason>` | `1` |
+| says that it runs, and has no `pid` | | `error: cannot tell whether the agent that updates <path> is running here: the status file does not name the process, it was written by an older version` | `1` |
+| cannot be read, or is not valid | | `error: cannot read <path>: <cause>`, or `error: <path> is not a valid status file: <cause>` | `1` |
+
+The reason for a process that is not the agent is ``the process is `sleep`, not `sysora` ``, with the name of the other program, or `the process started at <time>, but the agent that wrote the status started at <time>`. When the status file is fresh and the process does not match, `stop` refuses to guess: the agent may be alive where this command cannot see it. It never signals a process that is not the agent. A process that passes the checks is stopped whatever the age of the file, so a hung agent that stopped updating it can be stopped too.
+
+### What it sends
+
+It sends SIGTERM to that one process, not to its group, and never SIGKILL. The agent stops as [`run`](#run) describes: it flushes the sinks, writes a final status with `running` set to false, and exits 0. The status file stays, so a later `stop` finds it and says that the agent is not running.
+
+Then `stop` waits for the process to be gone, checking every 100 milliseconds. A process is gone when its entry in `/proc` has vanished or is a zombie, or when its number belongs to a process that started later. This is a stop that worked, and a second one right after it:
+
+```console
+$ sysora stop --config /home/me/sysora.toml
+Stopped the agent (pid 1520644).
+$ sysora stop --config /home/me/sysora.toml
+The agent is not running, it stopped 11s ago.
+```
+
+When the process is still there after `--timeout`, the command exits 1 and leaves the agent running:
+
+```console
+$ sysora stop --timeout 2s --config /home/me/sysora.toml
+error: the agent (pid 1521173) was asked to stop and still runs after 2s, it was not killed
+```
+
+### Edge cases
+
+- **Repeating it is safe.** With no agent, `stop` says so and exits 0, so a script can run it without a check first.
+- **Another user's process.** When the signal is refused because the process belongs to another user, `stop` exits 1 with `error: not allowed to stop process <pid>: it belongs to another user, run this command as that user or as root`. **Verify.** The refusal is derived from the error that `kill` returns. No test and no run by hand sent a signal to a process of another user.
+- **The status file is off.** With `[status] enabled = false`, `stop` exits 1 with `error: the status file is turned off in the configuration, so a running agent cannot be found: stop it with its service manager or with kill`.
+- **A service manager.** The unit of [Deployment](deployment.md#bare-metal-or-vm-with-systemd) runs the agent with `DynamicUser=yes`, so the process belongs to another user than yours, and a regular user cannot signal it. Stop that agent with `systemctl stop sysora`. **Verify.** `stop` was not run against a systemd service.
+- **Another status path.** `stop` reads `status.path` from its own configuration. Pass the same `--config` as the agent, or it looks at another file.
+
+### What it does not do
+
+- It does not kill an agent that does not exit, and it does not send any signal other than SIGTERM.
+- It does not look for processes called `sysora`, as `pkill` would. The agent that the status file names is the only one it can stop.
+- It does not delete the status file or the log.
+
+## `incidents`
+
+```console
+$ sysora incidents [ID] [--all] [--since <DURATION>] [--records <PATH>]... [--limit <COUNT>] [--format text|json]
+```
+
+Lists the incidents that the agent has opened, or, when it is given an id, shows that incident with its members, its timeline and the findings behind it. An [incident](observers.md#incidents-and-cooldown) groups the findings of one domain. The command collects nothing and starts no agent. It reads what the agent wrote.
+
+It reads two kinds of source:
+
+- **Records files.** The files of the file sinks in `[[sinks]]`, or the files that `--records` names, which replace them. Each file is read with the files rotated from it, `<path>.1`, `<path>.2` and so on, oldest first, until a number is missing, up to 64. Only `incident` and `finding` records are used. A line that cannot be read, that is longer than 4 MiB, or that has a newer schema than this build reads is skipped and counted.
+- **The status file.** When `[status] enabled` is `true` and the file exists, the open incidents in it are added. With no file sink, it is the only source.
+
+An incident has the state of its newest event, so one that opened in a records file and resolved later is `resolved`. When the same id is in both sources, the newest update wins.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `ID` | none | Show this incident in detail. It conflicts with `--all`, `--since` and `--limit`. |
+| `--all` | off | Also list the resolved incidents. It conflicts with `ID` and `--since`. |
+| `--since <DURATION>` | none | Also list the incidents that were resolved within this time, such as `30m` or `2h`. It conflicts with `ID`. |
+| `--records <PATH>` | the file sinks | A records file to read. It can be given more than once. |
+| `--limit <COUNT>` | `50` | The most incidents to list, at least 1. It conflicts with `ID`. |
+| `--format <FORMAT>` | `text` | `text` or `json`. |
+
+A conflict between two options is a usage error with exit 2. The values here are examples.
+
+### The list
+
+Without options it lists the open incidents, the newest first. Each line has the columns below. With `--all`, or with `--since` for the recently resolved ones, the resolved incidents join the list:
+
+```console
+$ sysora incidents --config /home/me/sysora.toml
+ID                    DOMAIN  SEVERITY  PEAK     STATE  OPENED                LASTED  ACTIVE
+memory-1797281689574  memory  warning   warning  open   2026-12-14 20:54:49Z  4s      1
+$ sysora incidents --all --config /home/me/sysora.toml
+ID                    DOMAIN  SEVERITY  PEAK     STATE     OPENED                LASTED  ACTIVE
+memory-1797281689574  memory  warning   warning  resolved  2026-12-14 20:54:49Z  23s     0
+```
+
+- **ID.** The domain and the opening time in Unix milliseconds.
+- **SEVERITY and PEAK.** The severity now, and the highest one the incident reached.
+- **STATE.** `open` or `resolved`.
+- **OPENED.** The opening time in UTC.
+- **LASTED.** From the opening to the resolution, or to now for an open incident.
+- **ACTIVE.** The members that have not cleared.
+
+With nothing to list it prints `No open incidents.`, or `No incidents.` when `--all` or `--since` is set, and exits 0. `--limit` cuts the list and says `note: <N> more not shown, raise --limit to see them` on stderr.
+
+With `--format json` the list is one array of incident objects, written with indentation. Times are in Unix milliseconds, and `resolved_at` is `null` while the incident is open:
+
+```json
+[
+  {
+    "id": "memory-1797281689574",
+    "domain": "memory",
+    "severity": "warning",
+    "peak_severity": "warning",
+    "opened_at": 1797281689574,
+    "updated_at": 1797281689574,
+    "resolved_at": null,
+    "members": [
+      {
+        "finding": "threshold/memory.high_usage/mem.used_percent",
+        "rule": "memory.high_usage",
+        "metric": "mem.used_percent",
+        "labels": {},
+        "severity": "warning",
+        "summary": "Memory usage is high: mem.used_percent is 95 (above 90)",
+        "since": 1797281689574,
+        "cleared_at": null
+      }
+    ]
+  }
+]
+```
+
+### One incident
+
+With an id it prints the incident in four parts:
+
+```console
+$ sysora incidents memory-1797281689574 --config /home/me/sysora.toml
+incident memory-1797281689574
+  domain    memory
+  state     resolved at 2026-12-14 20:55:12Z after 23s
+  severity  warning now, warning at its worst
+  members   1 seen, 0 active
+
+members
+  SEVERITY  SINCE                 CLEARED               FINDING                                       SUMMARY
+  warning   2026-12-14 20:54:49Z  2026-12-14 20:55:02Z  threshold/memory.high_usage/mem.used_percent  Memory usage is high: mem.used_percent is 95 (above 90)
+
+timeline
+  AT                    EVENT     SEVERITY  ACTIVE
+  2026-12-14 20:54:49Z  opened    warning   1
+  2026-12-14 20:55:02Z  updated   warning   0
+  2026-12-14 20:55:12Z  resolved  warning   0
+
+evidence
+  2026-12-14 20:54:49Z  raised   warning   threshold/memory.high_usage/mem.used_percent
+      threshold=90, value=95
+      window of mem.used_percent from 2026-12-14 20:54:49Z to 2026-12-14 20:54:49Z, 1 points
+  2026-12-14 20:55:02Z  cleared  warning   threshold/memory.high_usage/mem.used_percent
+      value=40
+      window of mem.used_percent from 2026-12-14 20:55:02Z to 2026-12-14 20:55:02Z, 1 points
+```
+
+- **The header.** The domain, whether the incident is open or resolved and since when, the severity now and at its worst, and how many members it has seen and how many are still active.
+- **members.** Each finding that joined the incident, with the time it joined, the time it cleared (`-` while it is active), its id and its summary.
+- **timeline.** Each `opened`, `updated` and `resolved` event that the records hold, with the severity and the number of active members after it. It shows 1,000 events at most, and then says `<N> later events are not listed`.
+- **evidence.** The findings of the members from the opening to the resolution, with the values that they carry and the windows of data that they were based on. It shows 1,000 findings at most, and then says `<N> more findings are not listed`.
+
+The timeline and the evidence come from the records files. Without them, the command prints the header and the members, which the incident itself carries, and says `note: no records of this incident were found, so only its current state is shown`.
+
+With `--format json` the output is one object with `incident`, `timeline`, `timeline_dropped`, `findings` and `findings_dropped`. The two `dropped` fields count what the limits cut.
+
+### Notes, errors and exit codes
+
+The command exits 0 whenever the read worked, with or without incidents, and whether or not some are open. It does not use the exit code to say that an incident is open. The notes go to stderr and start with `note:`:
+
+| Note | When |
+| --- | --- |
+| `<N> lines of the records could not be read and were skipped` | A records file has lines that could not be used. |
+| `there is nothing to read incidents from: no status file at <path> and no records file` | No records file exists, and the status file is off or missing. |
+| `resolved incidents are only kept in a records file, and there is none: add a file sink to the configuration or pass --records PATH` | `--all` or `--since` was given, and no file sink is configured. |
+| `resolved incidents are only kept in a records file, and there is none: the configured file sink has not been written yet` | `--all` or `--since` was given, and the file of the sink does not exist yet. |
+| `the agent is not reporting, so the open incidents are the last ones it wrote` | The status file holds open incidents, but its agent has stopped or is stale. |
+| `the status file was not used: <error>` | The status file exists and cannot be read. |
+
+Two cases are errors with exit 1:
+
+- An id that no source knows: ``error: no incident has the id <id>, `sysora incidents --all` lists the ones that are known``. The lookup includes the resolved incidents.
+- A `--records` file that does not exist: `error: cannot read <path>: no such file, or not a regular file`. A file sink of the configuration that has not been written yet is not an error.
+
+### What it does not do
+
+- It does not know that an agent stopped while an incident was open. No event closes that incident, and the next agent opens its own incidents with new ids, so the old one stays `open` in the records and its `LASTED` keeps growing. The status file is the better source for the incidents of the agent that runs now, and [`sysora status`](#status) lists them.
+- It lists incidents and the findings of their members. A finding that joined no incident is not shown.
+- It closes, acknowledges and changes nothing. It never writes to the files that it reads.
+
+## `diagnose`
+
+```console
+$ sysora diagnose [--rounds <COUNT>] [--interval <DURATION>] [--format text|json]
+```
+
+Runs a short, bounded, read-only check of this host and prints what the observers found. It runs an agent in memory for a few rounds, prints the report, and exits. It needs no agent that runs, starts no process and writes nothing: the sinks, the status file and the recorder of the configuration are off for the run, so a sink that cannot be opened does not stop it. Everything else in the configuration applies: `[paths]`, `[collectors]`, `[observers]` and `[models]`.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--rounds <COUNT>` | `6` | Rounds to run, from 2 to 3600. It is at least 2 because rates need two readings. |
+| `--interval <DURATION>` | `1s` | Time between two rounds, at least `1s`. |
+| `--format <FORMAT>` | `text` | `text` or `json`. |
+
+A value out of range is a usage error with exit 2, as in `invalid value '1' for '--rounds <COUNT>': 1 is not in 2..=3600`.
+
+The run takes `(rounds - 1) × interval`, so the defaults take 5 seconds. `store.stale_after` is raised to three intervals when it is lower, because the configuration requires at least that.
+
+### Reading the report
+
+The values here are examples, from a host whose root file system is almost full.
+
+```text
+sysora diagnose: 6 rounds, 1s apart, 5s in all
+environment  bare metal host
+collectors   13 healthy, 0 degraded, 0 unavailable
+models       no pack at /usr/share/sysora/models
+
+findings active at the end (2)
+  SEVERITY  DOMAIN   RULE                     SUMMARY                                                                                                          EVIDENCE
+  critical  storage  storage.filesystem_full  Filesystem is nearly full: fs.used_percent{device="/dev/nvme0n1p1",fstype="ext4",mount="/"} is 98.57 (above 95)  threshold=95, value=98.566
+  warning   memory   memory.swap_usage        Swap usage is high: swap.used_percent is 50.44 (above 50)                                                        threshold=50, value=50.443
+
+open incidents
+  ID                     DOMAIN   SEVERITY  PEAK      OPEN FOR  ACTIVE
+  memory-1797281513711   memory   warning   warning   3s        1
+  storage-1797281513711  storage  critical  critical  3s        1
+
+where the load is, as of the last round
+  memory by cgroup (working set)
+       2.4 GiB  self
+  cpu by cgroup
+    0.06 cores  self
+  filesystems by use
+       98.567%  /
+        0.576%  /boot/efi
+  disks by busy time
+          0.3%  nvme0n1
+            0%  sda
+            0%  zram0
+  pressure (some, avg10)
+         3.29%  cpu
+         0.39%  memory
+         0.19%  io
+
+not assessed
+  SOURCE    STATE        SIGNALS  REASON
+  limits    unsupported  1        not_present: fs.file-max is unlimited, so the file table has no fill level
+  pressure  unsupported  4        undefined_by_kernel: the kernel documents full cpu pressure as undefined at the system level and prints zeros only for compatibility
+
+observers
+  NAME       RUNS  FINDINGS  FAULTS  EVALUATED  INSUFFICIENT  UNAVAILABLE  LAST    STATE
+  threshold  6     2         0       241        5             5            226 us  active
+  forecast   6     0         0       0          24            0            10 us   active
+  anomaly    6     0         0       0          24            5            10 us   active
+
+limits
+  This is a bounded run of 6 rounds. Detectors that need a longer history report as insufficient, so a quiet report does not show that the host is healthy.
+  It lists what the observers saw and where load sits. It is not a root-cause analysis: no model reasons over the findings yet.
+```
+
+- **Header.** The rounds, the interval, and the time from the first round to the last. That time is rounded to the nearest second when it is one second or more, so six rounds one second apart show `5s`. The JSON output has the exact time in `elapsed_millis`.
+- **environment, collectors and models.** What detection found, how many collectors are `healthy`, `degraded` and `unavailable` with one line for each of those that are not healthy, and the model pack, as in [`status`](#status).
+- **findings active at the end.** The findings that were raised and not cleared when the last round ended, the most severe first, with the values they carry. A finding that was raised and cleared during the run is not listed. With none, it says `none`.
+- **open incidents.** The incidents that are open at the end, with how long each has been open, as in `status`.
+- **where the load is.** Five rankings with up to five entries each: memory by cgroup (the working set), CPU by cgroup, file systems by use, disks by busy time, and pressure (`some`, `avg10`). Only series that the last round updated count. A ranking with none says `none measured`, which is what a disabled collector gives. The cgroups are the ones that [`collectors.cgroup`](configuration.md#collectorscgroup) measures. By default that is only the cgroup of the process itself, `self`, so the two rankings by cgroup have one entry until `paths` lists more.
+- **not assessed.** The sources and signals that are not `available`, grouped by source, state and reason, with how many signals each group has. It says `every source is available` when there are none.
+- **observers.** The same table as in `status`.
+- **limits.** What the report cannot say. It adds `The run was interrupted after <N> of <M> rounds.` for an early stop, and `Rates need two rounds, so CPU, disk and network rates are missing.` when fewer than two rounds ran.
+
+With `--format json` the output is one object with `run`, `status`, `findings`, `hotspots` and `limits`. `run` has `requested_rounds`, `completed_rounds`, `interval`, `elapsed_millis` and `interrupted`. `status` is the status report that the agent in memory would write, with the fields of `sysora status --format json`. `findings` has the findings that are active at the end, with the fields of a finding in the [records](observers.md#records), without the header and the `resource`. `hotspots` has the five rankings, each a list of `subject`, `value` and `quantity`, which is `bytes`, `cores` or `percent`. `limits` has the sentences of the text report.
+
+```json
+{"requested_rounds":6,"completed_rounds":6,"interval":"1s","elapsed_millis":4999,"interrupted":false}
+```
+
+### Stopping early
+
+SIGINT and SIGTERM end the wait between two rounds. `diagnose` then prints the report of the rounds that ran, with `interrupted after <N> of <M> rounds` in the header and `"interrupted": true` in the JSON, and exits 130. At least one round always runs.
+
+### Exit codes
+
+`diagnose` exits 0 when the run is complete, whatever it found: findings do not change the exit code. It exits 130 when it was stopped early, 1 when the configuration is invalid or the agent cannot be built from it, and 2 for a usage error.
+
+### What it does not do
+
+- It does not find a root cause. No model reasons over the findings yet, and the report says so.
+- It does not show that a host is healthy. A few rounds are too short for the detectors that need history, which report `INSUFFICIENT`, and a quiet report only says that the observers saw nothing in that time.
+- It writes no records, no status file and no trace, and it does not read the status file of an agent that runs.
 
 ## `run`
 
@@ -97,7 +681,7 @@ A collector that fails is reported on stderr as `collector <name> failed: <reaso
 $ sysora status [--format text|json]
 ```
 
-Reads the status file written by a running agent, at `status.path`, and prints it. With `--format json` it prints the whole report as JSON. It exits 1 when the file is missing or unreadable, with a message such as `error: cannot read /run/sysora/status.json: No such file or directory (os error 2)`, and when it is not a valid status file, with `error: <path> is not a valid status file: <cause>`.
+Reads the status file written by a running agent, at `status.path`, and prints it. An agent writes the file only when `[status] enabled` is `true`, which is the default. With `--format json` it prints the whole report as JSON, which includes `pid`, the process id of the agent that wrote the file. [`stop`](#agent-stop-and-stop) uses it to find the agent. The text format does not show it, and a file written by an earlier version does not have it. The command exits 1 when the file is missing or unreadable, with a message such as `error: cannot read /run/sysora/status.json: No such file or directory (os error 2)`, and when it is not a valid status file, with `error: <path> is not a valid status file: <cause>`.
 
 ### Reading the status
 
@@ -189,7 +773,7 @@ Checks the configuration, detects the environment, runs every collector once, an
 The values here are examples.
 
 ```text
-[ ok ] configuration         valid (built-in defaults)
+[info] configuration         built-in defaults, no file found, `sysora init` creates one
 [ ok ] environment           aws virtual machine
 [ ok ] collector memory      6 samples
 [ ok ] collector vmstat      1 samples
@@ -208,17 +792,17 @@ The values here are examples.
 [info] status                no status file at /run/sysora/status.json, the agent is not running
 [info] sinks                 stdout
 
-15 passed, 3 informational, 0 warnings, 0 failures
+14 passed, 4 informational, 0 warnings, 0 failures
 ```
 
 | Tag | Meaning |
 | --- | --- |
 | `[ ok ]` | The check passed. |
-| `[info]` | A fact, not a problem. For example, a collector whose data source does not exist here, such as `cgroup` on a host without cgroup v2, shows its reason as `info`. So does a missing model pack: no pack has been published yet, and the agent runs on its statistical observers alone. |
+| `[info]` | A fact, not a problem. For example, a collector whose data source does not exist here, such as `cgroup` on a host without cgroup v2, shows its reason as `info`. So does a missing model pack: no pack has been published yet, and the agent runs on its statistical observers alone. So does the `configuration` line when no configuration file exists: the agent then runs on its built-in defaults, and the line points to [`sysora init`](#init). |
 | `[warn]` | Something to look at: a degraded collector, a model that the loader rejected, a stale or unreadable status file, no sink configured. |
 | `[FAIL]` | The agent cannot do its job: no collector has a data source (usually `/proc` is not mounted where `paths.proc` points), or the model pack is present but its manifest is invalid. |
 
-The collectors run once, so rate metrics have no value yet and `disk` says so. The `environment` line is what detection found. [deployment.md](deployment.md#cloud-notes) explains it for AWS, GCP and Azure.
+When a configuration file was found, the first line is `[ ok ]` and names it, as in `valid (/home/me/.config/sysora/sysora.toml)`. A file that exists and is invalid fails the command before the report. The collectors run once, so rate metrics have no value yet and `disk` says so. The `environment` line is what detection found. [deployment.md](deployment.md#cloud-notes) explains it for AWS, GCP and Azure.
 
 ## `config check` and `config show`
 
@@ -230,14 +814,14 @@ $ sysora config show
 
 `config check` validates the configuration and names where it came from: a file, or `built-in defaults`. It exits 1 with the reason when the configuration is invalid. `config show` prints the effective configuration, the file merged over the defaults, as TOML. Feed the output back to `config check` and it is valid. See [How the file is loaded](configuration.md#how-the-file-is-loaded).
 
-## `models list` and `models verify`
+## `models list`, `models verify` and `models install`
 
 ```console
 $ sysora models list
 $ sysora models verify
 ```
 
-Both read the pack in `models.dir`.
+These two read the pack in `models.dir`. [`models install`](#models-install) puts a pack there.
 
 `models list` loads the pack inside `models.memory_budget_mb` and shows each model with its tier, domain, number of parameters, memory, and state, `loaded` or `rejected: <reason>`, then how much of the budget is in use. It exits 0 when the pack is missing, saying `no model pack at <dir>`, and when models are rejected. It exits 1 when the manifest itself cannot be read or is invalid.
 
@@ -253,6 +837,59 @@ nano-memory  nano  memory  241         1.2 KiB  loaded
 ```
 
 No trained model exists yet, so the install ships an empty pack directory and both commands report that there is no pack. [observers.md](observers.md#the-model-pack) describes the format and the reasons a model is rejected.
+
+### `models install`
+
+```console
+$ sysora models install <DIR> [--force]
+```
+
+Verifies the model pack in `<DIR>` and copies it to `models.dir`. A pack is a directory with `manifest.toml` and the weight files that the manifest lists, see [the model pack](observers.md#the-model-pack).
+
+| Option | Meaning |
+| --- | --- |
+| `<DIR>` | The directory of the pack. It is required, and its absence is a usage error. |
+| `--force` | Replace a `models.dir` that already holds files. The old directory is kept as a backup. |
+
+The command works in this order, and a step that fails ends it with exit 1 before it changes `models.dir`:
+
+1. **Verify the pack.** It checks the SHA-256 digest of every model file against the manifest. A pack that does not verify is not installed. A directory without `manifest.toml` is not a pack.
+2. **Check the target.** It refuses when `<DIR>` is `models.dir` itself, when `models.dir` is a file, and when `models.dir` holds files and `--force` is not given. An empty directory is filled without `--force`.
+3. **Copy.** It copies `manifest.toml` and the files that the manifest lists, and nothing else in `<DIR>`, to a staging directory next to `models.dir`, named `.<name>.installing-<pid>`. It creates the parent directory when it is missing. Files get mode 0644 and the directory 0755, whatever the source had, and each file is synced.
+4. **Verify the copy.** It checks the digests again, on the copy.
+5. **Put it in place.** It renames the staging directory to `models.dir`. With `--force` on a directory that holds files, it first renames the old directory to `<models.dir>.bak-YYYYMMDD-HHMMSS`, in UTC, as `init` does for a file.
+
+It then prints the pack and the models in the form of `models list`. The pack in this example is the test pack of the repository, `ml/tests/fixtures/pack`, which has synthetic weights:
+
+```console
+$ sysora models install /home/me/pack --config /home/me/sysora.toml
+Installed contract-fixture 0.0.1 (1 model) in /home/me/models
+ID             TIER  DOMAIN  PARAMETERS  MEMORY  STATE
+nano-contract  nano  memory  78          624 B   loaded
+624 B of 100.0 MiB in use
+$ sysora models verify --config /home/me/sysora.toml
+ok       nano-contract
+```
+
+When `--force` replaced a directory, a line `Kept the previous pack as /home/me/models.bak-20261214-212615` follows the first line. When `models.enabled` is `false`, the line `models.enabled is false, so the agent does not load this pack` follows it.
+
+The errors name the cause:
+
+```console
+$ sysora models install /home/me/pack --config /home/me/sysora.toml
+error: /home/me/models already holds files, pass --force to replace them (a backup is kept)
+$ sysora models install /home/me/damaged --config /home/me/sysora.toml
+error: the pack does not verify, so nothing was installed: nano-contract: the digest does not match: expected b661cba2a3413a4b530420f16e0f633efccea231df939a0c97ea01366273cf66, found 7dc60f0dd26b8aa2db2698277d8ec2d2e7dee5675ad9429498a016d1054e0a1f
+```
+
+**Edge cases.**
+
+- The install verifies the pack and does not load it. A model that the loader rejects, for example because it does not fit in `models.memory_budget_mb`, is still installed, and the table shows `rejected: <reason>` for it.
+- A directory that the user cannot write ends with `error: cannot write in <dir>, run the command as a user who can or set models.dir to a directory you own: <cause>`.
+- A source without a manifest ends with `error: cannot open the model pack: cannot read <DIR>/manifest.toml: No such file or directory (os error 2)`.
+- The agent reads the pack once, when it starts. Restart it to use the new pack, see [Installing a model pack](deployment.md#installing-a-model-pack).
+
+**What it does not do.** It does not show who made a pack. The digests are in the pack's own manifest, so a pack whose files and manifest were both changed still verifies. The check finds a damaged copy, and nothing is signed. It downloads nothing: a pack comes from a directory that you provide, and `models pull` does not exist. It does not restart the agent.
 
 ## `replay` and `trace`
 

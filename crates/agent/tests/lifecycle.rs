@@ -234,6 +234,7 @@ fn the_status_file_follows_the_agent_through_its_life() {
     let file = StatusFile::new(&path);
     let report = file.read().unwrap();
     assert!(report.running);
+    assert_eq!(report.pid, Some(std::process::id()));
     assert_eq!(report.ticks, 1);
     assert_eq!(report.updated_at, at(0));
     assert_eq!(report.liveness(at(0)), Liveness::Alive);
@@ -249,6 +250,7 @@ fn the_status_file_follows_the_agent_through_its_life() {
     agent.stop();
     let stopped = file.read().unwrap();
     assert!(!stopped.running);
+    assert_eq!(stopped.pid, Some(std::process::id()));
     assert_eq!(stopped.liveness(at(0)), Liveness::Stopped);
 }
 

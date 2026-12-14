@@ -1,4 +1,5 @@
 #[cfg(test)]
+#[allow(dead_code)]
 mod support;
 
 use std::fs;
@@ -6,8 +7,8 @@ use std::io::Read;
 use std::time::Duration;
 
 use support::{
-    Fixture, spawn_run, sysora, sysora_with, terminate, text, wait_for_exit, wait_until,
-    write_trace,
+    Fixture, spawn_run, sysora, sysora_home, sysora_with, terminate, text, wait_for_exit,
+    wait_until, write_trace,
 };
 use sysora_agent::{Agent, Config, StatusFile};
 use sysora_telemetry::Timestamp;
@@ -314,4 +315,144 @@ fn status_shows_the_recorder_when_it_is_on() {
     let plain_path = plain.config("");
     Agent::new(Config::load(&plain_path).unwrap()).unwrap().tick(Timestamp::now());
     assert!(!text(&sysora_with(&plain_path, &["status"]).stdout).contains("recorder"));
+}
+
+#[test]
+fn init_without_a_terminal_refuses_and_says_how_to_continue() {
+    let fixture = Fixture::new();
+    let output = sysora_home(fixture.root(), &["init"]);
+    assert_eq!(output.status.code(), Some(1));
+    let message = text(&output.stderr);
+    assert!(message.contains("needs a terminal"), "{message}");
+    assert!(message.contains("--non-interactive"), "{message}");
+}
+
+#[test]
+fn init_can_write_a_file_from_options_and_the_agent_accepts_it() {
+    let fixture = Fixture::new();
+    let path = fixture.root().join("made/sysora.toml");
+    let records = fixture.records_path();
+    let output = sysora_home(
+        fixture.root(),
+        &[
+            "init",
+            "--non-interactive",
+            "--output",
+            path.to_str().unwrap(),
+            "--interval",
+            "30s",
+            "--collectors",
+            "memory,cpu",
+            "--sink",
+            "both",
+            "--sink-path",
+            records.to_str().unwrap(),
+            "--no-status",
+            "--log-level",
+            "warn",
+        ],
+    );
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert_eq!(text(&output.stdout), format!("Wrote {}\n", path.display()));
+    let checked = sysora_with(&path, &["config", "check"]);
+    assert_eq!(checked.status.code(), Some(0), "{}", text(&checked.stderr));
+    let shown = Config::from_toml(&text(&sysora_with(&path, &["config", "show"]).stdout)).unwrap();
+    assert_eq!(shown.agent.interval, Duration::from_secs(30));
+    assert_eq!(shown.collectors.enabled.len(), 2);
+    assert_eq!(shown.sinks.len(), 2);
+    assert!(!shown.status.enabled);
+    assert_eq!(shown.logging.level, "warn");
+}
+
+#[test]
+fn init_prints_the_file_on_a_dry_run_and_writes_nothing() {
+    let fixture = Fixture::new();
+    let path = fixture.root().join("sysora.toml");
+    let output = sysora_home(
+        fixture.root(),
+        &["init", "--non-interactive", "--dry-run", "--output", path.to_str().unwrap()],
+    );
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert!(text(&output.stdout).starts_with("# Sysora configuration"));
+    assert!(!path.exists());
+}
+
+#[test]
+fn init_replaces_a_file_only_when_asked_and_keeps_a_backup() {
+    let fixture = Fixture::new();
+    let path = fixture.root().join("sysora.toml");
+    fs::write(&path, "[agent]\ninterval = \"45s\"\n").unwrap();
+    let arguments = ["init", "--non-interactive", "--output", path.to_str().unwrap()];
+    let refused = sysora_home(fixture.root(), &arguments);
+    assert_eq!(refused.status.code(), Some(1));
+    assert!(text(&refused.stderr).contains("--force"), "{}", text(&refused.stderr));
+    assert_eq!(fs::read_to_string(&path).unwrap(), "[agent]\ninterval = \"45s\"\n");
+
+    let forced = sysora_home(fixture.root(), &[&arguments[..], &["--force"]].concat());
+    assert_eq!(forced.status.code(), Some(0), "{}", text(&forced.stderr));
+    assert!(text(&forced.stdout).contains("Kept the previous file as"));
+    let backups: Vec<_> = fs::read_dir(fixture.root())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with("sysora.toml.bak-"))
+        .collect();
+    assert_eq!(backups.len(), 1, "{backups:?}");
+    assert_eq!(
+        fs::read_to_string(fixture.root().join(&backups[0])).unwrap(),
+        "[agent]\ninterval = \"45s\"\n"
+    );
+    assert_eq!(sysora_with(&path, &["config", "check"]).status.code(), Some(0));
+}
+
+#[test]
+fn init_does_not_need_the_existing_configuration_to_be_valid() {
+    let fixture = Fixture::new();
+    let broken = fixture.root().join("broken.toml");
+    fs::write(&broken, "[agent]\ninterval = \"0s\"\n").unwrap();
+    let output = sysora_home(
+        fixture.root(),
+        &["--config", broken.to_str().unwrap(), "init", "--non-interactive", "--force"],
+    );
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert_eq!(sysora_with(&broken, &["config", "check"]).status.code(), Some(0));
+}
+
+#[test]
+fn init_names_the_option_that_is_wrong() {
+    let fixture = Fixture::new();
+    let relative = sysora_home(
+        fixture.root(),
+        &["init", "--non-interactive", "--dry-run", "--status-path", "status.json"],
+    );
+    assert_eq!(relative.status.code(), Some(1));
+    assert!(text(&relative.stderr).contains("--status-path must be an absolute path"));
+
+    let contradiction =
+        sysora_home(fixture.root(), &["init", "--no-status", "--status-path", "/x"]);
+    assert_eq!(contradiction.status.code(), Some(2));
+
+    let unknown = sysora_home(fixture.root(), &["init", "--collectors", "memory,gpu"]);
+    assert_eq!(unknown.status.code(), Some(2));
+    assert!(text(&unknown.stderr).contains("unknown collector `gpu`"));
+
+    let orphan = sysora_home(fixture.root(), &["init", "--record-path", "/x"]);
+    assert_eq!(orphan.status.code(), Some(2));
+}
+
+#[test]
+fn a_file_in_the_user_directory_is_found_without_any_flag() {
+    if rustix::process::geteuid().is_root() {
+        return;
+    }
+    let fixture = Fixture::new();
+    let made = sysora_home(fixture.root(), &["init", "--non-interactive", "--interval", "20s"]);
+    assert_eq!(made.status.code(), Some(0), "{}", text(&made.stderr));
+    let expected = fixture.root().join(".config/sysora/sysora.toml");
+    assert!(expected.is_file());
+    let shown = sysora_home(fixture.root(), &["config", "show"]);
+    assert_eq!(shown.status.code(), Some(0), "{}", text(&shown.stderr));
+    let config = Config::from_toml(&text(&shown.stdout)).unwrap();
+    assert_eq!(config.agent.interval, Duration::from_secs(20));
+    let checked = sysora_home(fixture.root(), &["config", "check"]);
+    assert!(text(&checked.stdout).contains(&expected.display().to_string()));
 }

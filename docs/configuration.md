@@ -4,7 +4,7 @@ The agent reads one TOML file, `sysora.toml`. Every key on this page is read by 
 
 ## How the file is loaded
 
-- `sysora --config <PATH>` or the `SYSORA_CONFIG` environment variable names the file. Without either, `/etc/sysora/sysora.toml` is used when it exists, and the built-in defaults otherwise. An explicit path that cannot be read or parsed is an error.
+- `sysora --config <PATH>` or the `SYSORA_CONFIG` environment variable names the file. Without either, the first file that exists of these is used: the user file, `$XDG_CONFIG_HOME/sysora/sysora.toml` or, when that variable is not set to an absolute path, `~/.config/sysora/sysora.toml`, and then `/etc/sysora/sysora.toml`. Root never reads the user file. When none exists, the built-in defaults apply. An explicit path that cannot be read or parsed is an error. So is an invalid file that the search finds, and the search does not go on to the next file. The user file is not in `0.1.0-alpha.1`, where only `/etc/sysora/sysora.toml` is searched. [`sysora init`](cli.md#init) writes the file.
 - Every key has a default, except the ones that the tables mark as required: the `kind` of a sink, the `path` of a file sink, and the identity and condition keys of a custom rule, which [Writing custom rules](#writing-custom-rules) lists. An empty file, or no file, gives the default configuration. Write only what you change.
 - An unknown key is an error at every level. A misspelled table or key stops the agent with a message that names the key, its position and the valid choices:
 
@@ -32,7 +32,7 @@ unknown field `agnet`, expected one of `agent`, `paths`, `store`, `collectors`, 
 | [`observers`](#observers) | detector sections, default rules, custom rules and incident grouping |
 | [`models`](#models) | whether to load the installed model pack, where it is, and the memory budget |
 | [`sinks`](#sinks) | where records go |
-| [`status`](#status) | the status file that `sysora status` and `sysora health` read |
+| [`status`](#status) | the status file that `sysora status`, `sysora health`, `sysora agent start` and `sysora stop` use |
 | [`recorder`](#recorder) | the trace of each round's input, for replay |
 | [`logging`](#logging) | the level and the format of the agent's own logs |
 
@@ -385,7 +385,7 @@ Findings of the same domain are grouped into one incident. See [Incidents](obser
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `enabled` | boolean | `true` | Load the model pack at start. `false` skips loading, and the status reports `disabled`. |
-| `dir` | path | `"/usr/share/sysora/models"` | The directory with `manifest.toml` and the `.safetensors` weight files. A missing directory is not an error: the agent runs on its statistical observers and `sysora doctor` warns. A pack that is present but invalid is reported in the status file, and the agent keeps running. |
+| `dir` | path | `"/usr/share/sysora/models"` | The directory with `manifest.toml` and the `.safetensors` weight files. A missing directory is not an error: the agent runs on its statistical observers and `sysora doctor` reports it as information. A pack that is present but invalid is reported in the status file, and the agent keeps running. |
 | `memory_budget_mb` | integer, above 0 | `100` | Memory that the loaded models may use together, in MiB (1 MiB is 1,048,576 bytes). Models load in manifest order until the budget is used up, and one that does not fit is rejected whole. Must be above 0 while models are enabled. |
 
 No trained model exists yet, and the install ships an empty pack directory. The format and the loader are described in [observers.md](observers.md#the-model-pack).
@@ -414,12 +414,12 @@ For `kind = "file"`:
 
 ## `status`
 
-The agent rewrites the status file after every round, and once more when it stops with `running` set to false. The write is atomic: a temporary file, then a rename. `sysora status` prints it, and `sysora health` reads it.
+The agent rewrites the status file after every round, and once more when it stops with `running` set to false. The write is atomic: a temporary file, then a rename. `sysora status` prints it, and `sysora health` reads it. The report names the process of the agent in `pid`, and `sysora agent start` and `sysora stop` find the agent through it, see [`agent stop` and `stop`](cli.md#agent-stop-and-stop).
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `enabled` | boolean | `true` | Write the status file. With `false`, `sysora status` has nothing to read and `sysora health` always fails. |
-| `path` | path | `"/run/sysora/status.json"` | Where to write it. The directory is created if the agent may. In a container with a read-only root filesystem, mount a writable volume there. |
+| `enabled` | boolean | `true` | Write the status file. With `false`, `sysora status` has nothing to read, `sysora health` always fails, and `sysora agent start` and `sysora stop` refuse to run, because they cannot find the agent. |
+| `path` | path | `"/run/sysora/status.json"` | Where to write it. The directory is created if the agent may. In a container with a read-only root filesystem, mount a writable volume there. `sysora agent start` creates the directory and a probe file in it before it starts the agent, and refuses when that fails. |
 
 ## `recorder`
 
@@ -761,4 +761,4 @@ configuration is valid (sysora.toml)
 $ sysora config show --config sysora.toml
 ```
 
-`sysora doctor` runs the same validation, and also reports the collectors, the model pack and the status path of the host it runs on.
+`sysora doctor` runs the same validation, and also reports the collectors, the model pack and the status path of the host it runs on. Its first line says where the configuration came from: a loaded file is a pass that names the path, and the built-in defaults are information that points to `sysora init`.

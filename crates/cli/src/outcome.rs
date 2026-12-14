@@ -4,7 +4,10 @@ use std::process::ExitCode;
 pub enum Outcome {
     Success,
     Failure,
+    Interrupted,
 }
+
+const INTERRUPTED_EXIT_CODE: u8 = 130;
 
 impl Outcome {
     pub fn from_success(success: bool) -> Self {
@@ -15,6 +18,7 @@ impl Outcome {
         match self {
             Self::Success => ExitCode::SUCCESS,
             Self::Failure => ExitCode::FAILURE,
+            Self::Interrupted => ExitCode::from(INTERRUPTED_EXIT_CODE),
         }
     }
 }
@@ -31,6 +35,14 @@ mod tests {
         assert_eq!(
             format!("{:?}", Outcome::Success.exit_code()),
             format!("{:?}", ExitCode::SUCCESS)
+        );
+    }
+
+    #[test]
+    fn an_interrupted_command_exits_like_a_shell_that_was_interrupted() {
+        assert_eq!(
+            format!("{:?}", Outcome::Interrupted.exit_code()),
+            format!("{:?}", ExitCode::from(130))
         );
     }
 
