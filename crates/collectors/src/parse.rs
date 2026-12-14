@@ -1,12 +1,26 @@
-use std::fs;
+use std::fs::File;
+use std::io::Read;
 use std::path::Path;
 use std::str::FromStr;
 
 use crate::CollectError;
 use crate::error::is_absent_kind;
 
+pub(crate) const MAX_READ_BYTES: u64 = 8 * 1024 * 1024;
+
 pub(crate) fn read_text(path: &Path) -> Result<String, CollectError> {
-    let bytes = fs::read(path).map_err(|source| CollectError::read(path, source))?;
+    read_capped(path, MAX_READ_BYTES)
+}
+
+fn read_capped(path: &Path, limit: u64) -> Result<String, CollectError> {
+    let file = File::open(path).map_err(|source| CollectError::read(path, source))?;
+    let mut bytes = Vec::new();
+    file.take(limit.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(|source| CollectError::read(path, source))?;
+    if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > limit {
+        return Err(CollectError::too_large(path, limit));
+    }
     Ok(String::from_utf8(bytes)
         .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned()))
 }
@@ -100,9 +114,11 @@ fn octal_byte(bytes: &[u8], start: usize) -> Option<u8> {
 mod tests {
     use std::path::Path;
 
+    use sysora_telemetry::{CapabilityState, ReasonCode};
+
     use super::{
-        colon_pairs, decode_octal_escapes, limit_or_max, parse_number, read_limit, read_number,
-        read_optional, read_text, single_number, space_pairs,
+        colon_pairs, decode_octal_escapes, limit_or_max, parse_number, read_capped, read_limit,
+        read_number, read_optional, read_text, single_number, space_pairs,
     };
 
     const PATH: &str = "/proc/test";
@@ -181,6 +197,25 @@ mod tests {
         let path = dir.path().join("mounts");
         std::fs::write(&path, [b'a', 0xff, b'b']).unwrap();
         assert_eq!(read_text(&path).unwrap(), "a\u{fffd}b");
+    }
+
+    #[test]
+    fn a_file_at_the_limit_is_read_and_one_byte_more_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("table");
+        std::fs::write(&path, "0123456789").unwrap();
+        assert_eq!(read_capped(&path, 10).unwrap(), "0123456789");
+        let error = read_capped(&path, 9).unwrap_err();
+        assert_eq!(error.capability(), (CapabilityState::Degraded, ReasonCode::Limited));
+        assert_eq!(error.to_string(), format!("{} is larger than 9 bytes", path.display()));
+    }
+
+    #[test]
+    fn an_empty_file_is_an_empty_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("empty");
+        std::fs::write(&path, "").unwrap();
+        assert_eq!(read_capped(&path, 0).unwrap(), "");
     }
 
     #[test]

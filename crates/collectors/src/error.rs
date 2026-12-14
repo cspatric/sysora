@@ -10,6 +10,8 @@ pub enum CollectError {
     Read { path: PathBuf, source: io::Error },
     #[error("unexpected content in {}: {reason}", .path.display())]
     Parse { path: PathBuf, reason: String },
+    #[error("{} is larger than {limit} bytes", .path.display())]
+    TooLarge { path: PathBuf, limit: u64 },
     #[error("{0}")]
     Unsupported(String),
 }
@@ -28,6 +30,7 @@ impl CollectError {
                 _ => (CapabilityState::Degraded, ReasonCode::Faulted),
             },
             Self::Parse { .. } => (CapabilityState::Degraded, ReasonCode::Malformed),
+            Self::TooLarge { .. } => (CapabilityState::Degraded, ReasonCode::Limited),
             Self::Unsupported(_) => (CapabilityState::Unsupported, ReasonCode::NotPresent),
         }
     }
@@ -42,6 +45,10 @@ impl CollectError {
 
     pub(crate) fn parse(path: &Path, reason: impl Into<String>) -> Self {
         Self::Parse { path: path.to_owned(), reason: reason.into() }
+    }
+
+    pub(crate) fn too_large(path: &Path, limit: u64) -> Self {
+        Self::TooLarge { path: path.to_owned(), limit }
     }
 }
 
@@ -109,6 +116,15 @@ mod tests {
             state(CollectError::Unsupported("cgroup v1".to_owned())),
             (CapabilityState::Unsupported, ReasonCode::NotPresent)
         );
+        assert_eq!(
+            state(CollectError::too_large(Path::new("/proc/x"), 10)),
+            (CapabilityState::Degraded, ReasonCode::Limited)
+        );
+    }
+
+    #[test]
+    fn an_oversized_file_is_degraded_and_not_unavailable() {
+        assert!(!CollectError::too_large(Path::new("/proc/x"), 10).is_unavailable());
     }
 
     #[test]
