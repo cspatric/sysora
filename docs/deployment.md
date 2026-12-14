@@ -49,7 +49,7 @@ $ sysora status
 $ sysora health
 ```
 
-`sysora doctor`, `status` and `health` read `/etc/sysora/sysora.toml` without an option, because it exists, so they look at the same status file as the service.
+`sysora doctor`, `status` and `health` read `/etc/sysora/sysora.toml` without an option, because it exists, so they look at the same status file as the service. When you run them as a regular user who has a file at `~/.config/sysora/sysora.toml`, that file is read first, so pass `--config /etc/sysora/sysora.toml` to look at the service.
 
 The example configuration, `deploy/config/sysora.toml`, keeps the defaults for collectors and rules. It runs every 10 seconds, writes records to stdout and to a rotating file, `/var/log/sysora/records.jsonl` (32 MiB per file, 5 kept), and keeps the status file at `/run/sysora/status.json`. Under systemd, stdout and stderr go to the journal, so `journalctl -u sysora -o cat` shows records and logs together, and the file holds the records alone.
 
@@ -81,7 +81,7 @@ $ mkdir -p ~/sysora/bin ~/sysora/data
 $ install -m 0755 sysora ~/sysora/bin/sysora
 ```
 
-Write `~/sysora/sysora.toml` with absolute paths, because the file does not expand `~`:
+Write `~/sysora/sysora.toml` with absolute paths, because the file does not expand `~`. `sysora init --output ~/sysora/sysora.toml` can write the paths of the status file, the records and the trace for you, but it does not ask for the size limits of the files or for the model directory, so this file sets them by hand:
 
 ```toml
 [agent]
@@ -431,7 +431,7 @@ Read the [changelog](../CHANGELOG.md) before you upgrade.
 
 ## Uninstalling
 
-Sysora installs no package, no kernel module and no user account, and writes only to the paths in its configuration.
+Sysora installs no package, no kernel module and no user account, and writes only to the paths in its configuration. The one exception is `sysora init`, which writes the configuration file that you choose, and a backup of the file it replaces.
 
 - **systemd.** Run `sudo systemctl disable --now sysora`. Remove `/etc/systemd/system/sysora.service`, `/usr/bin/sysora` and `/etc/sysora`, and `/etc/systemd/system/sysora.service.d` if you added a drop-in, then `sudo systemctl daemon-reload`. systemd removes `/run/sysora` when the service stops. Remove `/var/log/sysora` if you do not need the records, and `/var/lib/sysora`, which holds the trace only if the recorder was on. systemd keeps both directories on after the service stops. With `DynamicUser` it may store them under `/var/log/private/sysora` and `/var/lib/private/sysora`, with the paths above as links to them. **Verify** on your systemd version.
 - **Docker.** `docker rm -f sysora`, then `docker rmi` for the image.
