@@ -246,7 +246,7 @@ The manifest adds a few details that the format leaves implicit:
 
 ### What gets rejected
 
-A problem in the manifest rejects the whole pack: a missing or unreadable file, a TOML error, a `schema` other than 1, an empty or duplicate model id, a `file` that is not a plain file name, a malformed digest, an invalid input specification, or thresholds out of range. Anything else rejects only the model concerned, with a reason, and the other models still load.
+A directory without a `manifest.toml` is not a pack. The agent logs that at info level and runs without models, `sysora models list` says there is no pack and succeeds, and `sysora doctor` warns. A problem in the manifest rejects the whole pack: a manifest that cannot be read, a TOML error, a `schema` other than 1, an empty or duplicate model id, a `file` that is not a plain file name, a malformed digest, an invalid input specification, or thresholds out of range. Anything else rejects only the model concerned, with a reason, and the other models still load.
 
 | Reason for rejecting one model | Meaning |
 | --- | --- |
