@@ -6,6 +6,8 @@ mod terminal;
 mod text;
 mod theme;
 
+pub mod testing;
+
 pub use capabilities::{Capabilities, ColorSupport};
 pub use error::PromptError;
 pub use key::{Key, KeyDecoder};
