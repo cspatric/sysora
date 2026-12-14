@@ -1,10 +1,12 @@
 use std::fs::File;
-use std::io::Read;
+use std::io::{ErrorKind, Read};
 use std::path::Path;
 use std::str::FromStr;
 
-use crate::CollectError;
+use sysora_telemetry::{CapabilityState, Labels, Metric, Reason, ReasonCode};
+
 use crate::error::is_absent_kind;
+use crate::{CollectContext, CollectError};
 
 pub(crate) const MAX_READ_BYTES: u64 = 8 * 1024 * 1024;
 
@@ -28,6 +30,27 @@ fn read_capped(path: &Path, limit: u64) -> Result<String, CollectError> {
 pub(crate) fn read_optional(path: &Path) -> Result<Option<String>, CollectError> {
     match read_text(path) {
         Ok(text) => Ok(Some(text)),
+        Err(CollectError::Read { source, .. }) if is_absent_kind(source.kind()) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+pub(crate) fn read_noted(
+    context: &CollectContext<'_>,
+    path: &Path,
+    metric: &Metric,
+    labels: &Labels,
+) -> Result<Option<String>, CollectError> {
+    match read_text(path) {
+        Ok(text) => Ok(Some(text)),
+        Err(CollectError::Read { source, .. }) if source.kind() == ErrorKind::PermissionDenied => {
+            let reason = Reason::new(
+                ReasonCode::PermissionDenied,
+                format!("cannot read {}: {source}", path.display()),
+            );
+            context.notes().signal(metric, labels, CapabilityState::Denied, reason);
+            Ok(None)
+        }
         Err(CollectError::Read { source, .. }) if is_absent_kind(source.kind()) => Ok(None),
         Err(error) => Err(error),
     }
@@ -123,12 +146,14 @@ fn octal_byte(bytes: &[u8], start: usize) -> Option<u8> {
 mod tests {
     use std::path::Path;
 
-    use sysora_telemetry::{CapabilityState, ReasonCode};
+    use sysora_telemetry::{CapabilityState, Labels, ReasonCode};
 
     use super::{
         colon_pairs, decode_octal_escapes, limit_or_max, parse_finite, parse_number, read_capped,
-        read_limit, read_number, read_optional, read_text, single_number, space_pairs,
+        read_limit, read_noted, read_number, read_optional, read_text, single_number, space_pairs,
     };
+
+    use crate::testing::{FakeHost, signals};
 
     const PATH: &str = "/proc/test";
 
@@ -243,5 +268,23 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(read_optional(&dir.path().join("missing")).unwrap(), None);
         assert!(read_optional(dir.path()).is_err());
+    }
+
+    #[test]
+    fn a_noted_read_records_a_denial_and_stays_quiet_about_absence() {
+        let host = FakeHost::new();
+        host.proc("secret", "1\n");
+        let context = host.context(0);
+        let metric = &crate::metric::LOAD_1M;
+        let labels = Labels::new();
+        let absent = host.paths().proc_path("absent");
+        assert_eq!(read_noted(&context, &absent, metric, &labels).unwrap(), None);
+        assert!(context.notes().is_empty());
+        if !host.deny_proc("secret") {
+            return;
+        }
+        let secret = host.paths().proc_path("secret");
+        assert_eq!(read_noted(&context, &secret, metric, &labels).unwrap(), None);
+        assert_eq!(signals(&context), [("load.1m".to_owned(), CapabilityState::Denied)]);
     }
 }

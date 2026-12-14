@@ -1,4 +1,5 @@
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use std::time::Duration;
@@ -49,10 +50,23 @@ impl FakeHost {
         self
     }
 
+    pub(crate) fn deny_proc(&self, relative: &str) -> bool {
+        deny(&self.paths.proc_path(relative))
+    }
+
+    pub(crate) fn deny_sys(&self, relative: &str) -> bool {
+        deny(&self.paths.sys_path(relative))
+    }
+
     pub(crate) fn root_dir(&self, relative: &str) -> &Self {
         fs::create_dir_all(self.dir.path().join(relative)).unwrap();
         self
     }
+}
+
+fn deny(path: &Path) -> bool {
+    fs::set_permissions(path, fs::Permissions::from_mode(0o000)).unwrap();
+    fs::File::open(path).is_err()
 }
 
 fn write(path: &Path, content: &str) {

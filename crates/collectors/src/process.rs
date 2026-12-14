@@ -8,7 +8,7 @@ use sysora_telemetry::{
 
 use crate::buffer::SampleBuffer;
 use crate::metric::{AGENT_CPU_PERCENT, AGENT_MEMORY_RSS_BYTES, AGENT_OPEN_FILES, AGENT_THREADS};
-use crate::parse::{colon_pairs, parse_number, read_optional, read_text};
+use crate::parse::{colon_pairs, parse_number, read_noted, read_text};
 use crate::{CollectContext, CollectError, Collector, RateTracker};
 
 fn resident_bytes(path: &Path, text: &str) -> Result<u64, CollectError> {
@@ -81,7 +81,10 @@ impl Collector for ProcessCollector {
             (_, None) => {}
         }
         let status = context.paths.proc_path("self/status");
-        if let Some(threads) = read_optional(&status)?.as_deref().and_then(thread_count) {
+        if let Some(threads) = read_noted(context, &status, &AGENT_THREADS, &unlabeled)?
+            .as_deref()
+            .and_then(thread_count)
+        {
             buffer.count(&AGENT_THREADS, threads);
         }
         if let Ok(entries) = fs::read_dir(context.paths.proc_path("self/fd")) {
