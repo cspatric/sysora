@@ -168,6 +168,7 @@ enum Launch {
 struct Outcome {
     measured: usize,
     skipped: usize,
+    ignored: usize,
     first: Option<Reason>,
 }
 
@@ -176,6 +177,16 @@ impl Outcome {
         self.skipped += 1;
         self.first.get_or_insert_with(|| reason.clone());
     }
+
+    fn ignore(&mut self) {
+        self.ignored += 1;
+    }
+}
+
+fn is_inaccessible_overlay(mount: &MountEntry, error: &io::Error) -> bool {
+    mount.fstype == "overlay"
+        && mount.mount_point != "/"
+        && error.kind() == io::ErrorKind::PermissionDenied
 }
 
 pub struct FilesystemCollector {
@@ -317,7 +328,11 @@ impl FilesystemCollector {
                     let detail = format!("statvfs on {}: {error}", mount.mount_point);
                     let reason = Reason::new(code, detail);
                     note_mount(context, &mount_labels(&mount), state, &reason);
-                    outcome.skip(&reason);
+                    if is_inaccessible_overlay(&mount, &error) {
+                        outcome.ignore();
+                    } else {
+                        outcome.skip(&reason);
+                    }
                 }
                 Err(RecvTimeoutError::Timeout) => {
                     let detail = format!(
@@ -372,9 +387,10 @@ impl Collector for FilesystemCollector {
             self.probe_batch(context, batch, &mut buffer, &mut outcome);
         }
         let unexamined = remaining.count();
+        let considered = total.saturating_sub(outcome.ignored);
         if let Some(reason) = outcome.first {
             let detail = format!(
-                "{} of {total} mounts were not measured, first: {}",
+                "{} of {considered} mounts were not measured, first: {}",
                 outcome.skipped, reason.detail
             );
             context.notes().degrade(Reason::new(reason.code, detail));
@@ -397,14 +413,14 @@ mod tests {
     use std::thread;
     use std::time::{Duration, Instant};
 
-    use sysora_telemetry::{CapabilityState, ReasonCode, Sample};
+    use sysora_telemetry::{CapabilityState, Reason, ReasonCode, Sample};
 
     use super::{
         FilesystemCollector, FilesystemSettings, FsStats, Measurement, Stat, measure, parse_mounts,
         select, stat_filesystem,
     };
-    use crate::Collector;
     use crate::testing::{FakeHost, assert_close, count, degradations, find, signals, value_where};
+    use crate::{CollectContext, Collector, Note};
 
     struct Gate {
         open: Mutex<bool>,
@@ -568,8 +584,93 @@ broken line
         let context = host.context(0);
         let samples = FilesystemCollector::with_stat(quick(8), stat).collect(&context).unwrap();
         assert_eq!(mounts_measured(&samples), ["/a"]);
-        let noted = signals(&context);
-        assert!(noted.iter().all(|(_, state)| *state == CapabilityState::Denied), "{noted:?}");
+        let (states, degraded) = noted(&context);
+        assert_eq!(states.len(), 5);
+        assert!(states.iter().all(|state| *state == CapabilityState::Denied), "{states:?}");
+        assert_eq!(degraded.len(), 1);
+        assert_eq!(degraded[0].code, ReasonCode::PermissionDenied);
+        assert!(degraded[0].detail.contains("1 of 2 mounts were not measured"), "{degraded:?}");
+    }
+
+    fn noted(context: &CollectContext<'_>) -> (Vec<CapabilityState>, Vec<Reason>) {
+        let mut states = Vec::new();
+        let mut degraded = Vec::new();
+        for note in context.notes().take() {
+            match note {
+                Note::Signal { state, .. } => states.push(state),
+                Note::Degrade(reason) => degraded.push(reason),
+                Note::Interrupt { .. } => {}
+            }
+        }
+        (states, degraded)
+    }
+
+    fn denying(suffix: &'static str) -> Stat {
+        Arc::new(move |path| {
+            if path.ends_with(suffix) {
+                Err(io::Error::from(io::ErrorKind::PermissionDenied))
+            } else {
+                stat_filesystem(path)
+            }
+        })
+    }
+
+    #[test]
+    fn a_denied_overlay_is_noted_but_does_not_degrade_the_collector() {
+        let host = FakeHost::new();
+        host.proc("self/mounts", "overlay /locked overlay rw 0 0\n/dev/sdb1 /a ext4 rw 0 0\n")
+            .root_dir("a");
+        let context = host.context(0);
+        let samples =
+            FilesystemCollector::with_stat(quick(8), denying("locked")).collect(&context).unwrap();
+        assert_eq!(mounts_measured(&samples), ["/a"]);
+        let (states, degraded) = noted(&context);
+        assert_eq!(states.len(), 5);
+        assert!(states.iter().all(|state| *state == CapabilityState::Denied), "{states:?}");
+        assert_eq!(degraded, Vec::new());
+    }
+
+    #[test]
+    fn a_denied_overlay_is_left_out_of_the_counts_of_a_real_degradation() {
+        let host = FakeHost::new();
+        host.proc(
+            "self/mounts",
+            "overlay /locked overlay rw 0 0\n/dev/sda1 /gone ext4 rw 0 0\n/dev/sdb1 /a ext4 rw 0 0\n",
+        )
+        .root_dir("a");
+        let context = host.context(0);
+        FilesystemCollector::with_stat(quick(8), denying("locked")).collect(&context).unwrap();
+        let degraded = degradations(&context);
+        assert_eq!(degraded.len(), 1);
+        assert_eq!(degraded[0].code, ReasonCode::NotPresent);
+        assert!(degraded[0].detail.contains("1 of 2 mounts were not measured"), "{degraded:?}");
+    }
+
+    #[test]
+    fn a_denied_overlay_at_the_root_is_still_reported() {
+        let host = FakeHost::new();
+        host.proc("self/mounts", "overlay / overlay rw 0 0\n");
+        let stat: Stat = Arc::new(|_| Err(io::Error::from(io::ErrorKind::PermissionDenied)));
+        let context = host.context(0);
+        let samples = FilesystemCollector::with_stat(quick(8), stat).collect(&context).unwrap();
+        assert_eq!(samples, Vec::new());
+        let degraded = degradations(&context);
+        assert_eq!(degraded.len(), 1);
+        assert_eq!(degraded[0].code, ReasonCode::PermissionDenied);
+        assert!(degraded[0].detail.contains("1 of 1 mounts were not measured"), "{degraded:?}");
+    }
+
+    #[test]
+    fn an_overlay_that_fails_for_another_reason_is_still_reported() {
+        let host = FakeHost::new();
+        host.proc("self/mounts", "overlay /gone overlay rw 0 0\n/dev/sdb1 /a ext4 rw 0 0\n")
+            .root_dir("a");
+        let context = host.context(0);
+        FilesystemCollector::new(quick(8)).collect(&context).unwrap();
+        let degraded = degradations(&context);
+        assert_eq!(degraded.len(), 1);
+        assert_eq!(degraded[0].code, ReasonCode::NotPresent);
+        assert!(degraded[0].detail.contains("1 of 2 mounts were not measured"), "{degraded:?}");
     }
 
     #[test]
