@@ -2,6 +2,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use clap::{Args, Parser, Subcommand, ValueEnum, ValueHint};
+use clap_complete::Shell;
 use sysora_collectors::CollectorKind;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
@@ -86,6 +87,8 @@ pub enum Command {
     Replay(TraceArgs),
     #[command(about = "Summarise a recorded trace")]
     Trace(TraceArgs),
+    #[command(about = "Print the completion script of a shell")]
+    Completions(CompletionsArgs),
     #[command(about = "Print the version")]
     Version,
 }
@@ -227,6 +230,12 @@ pub struct TraceArgs {
 pub struct FormatArgs {
     #[arg(long, value_enum, default_value_t = Format::Text, help = "Output format")]
     pub format: Format,
+}
+
+#[derive(Debug, Args)]
+pub struct CompletionsArgs {
+    #[arg(value_enum, value_name = "SHELL", help = "Shell to print the completion script for")]
+    pub shell: Shell,
 }
 
 fn parse_interval(text: &str) -> Result<Duration, String> {

@@ -5,6 +5,7 @@ use sysora_telemetry::Timestamp;
 use crate::args::{AgentCommand, Cli, Command, ConfigCommand, ModelsCommand};
 use crate::{CliError, Context, Locations, Outcome, control, init};
 
+mod completions;
 mod config;
 mod diagnose;
 mod doctor;
@@ -27,6 +28,7 @@ pub fn execute(cli: Cli, out: &mut dyn Write, err: &mut dyn Write) -> Result<Out
         Command::Init(args) => init::execute(&args, config.as_deref(), out),
         Command::Version => version::execute(out),
         Command::Trace(args) => trace::execute(&args, out),
+        Command::Completions(args) => completions::execute(&args, out),
         Command::Run => run::execute(load()?.config),
         Command::Agent { command: AgentCommand::Start } => {
             control::start(&load()?, &Locations::from_process(), out)
