@@ -4,6 +4,7 @@ use crate::args::{AgentCommand, Cli, Command, ConfigCommand, ModelsCommand};
 use crate::{CliError, Context, Locations, Outcome, control, init};
 
 mod config;
+mod diagnose;
 mod doctor;
 mod health;
 mod incidents;
@@ -32,6 +33,7 @@ pub fn execute(cli: Cli, out: &mut dyn Write, err: &mut dyn Write) -> Result<Out
         Command::Snapshot(args) => snapshot::execute(&load()?.config, &args, out, err),
         Command::Status(args) => status::execute(&load()?.config, &args, out),
         Command::Incidents(args) => incidents::execute(&load()?.config, &args, out, err),
+        Command::Diagnose(args) => diagnose::execute(&load()?.config, &args, out),
         Command::Health => health::execute(&load()?.config, err),
         Command::Doctor => doctor::execute(&load()?, out),
         Command::Config { command: ConfigCommand::Check } => config::check(&load()?, out),

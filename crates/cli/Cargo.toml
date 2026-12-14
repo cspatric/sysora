@@ -24,6 +24,7 @@ signal-hook.workspace = true
 sysora-agent.workspace = true
 sysora-cloud.workspace = true
 sysora-collectors.workspace = true
+sysora-event-engine.workspace = true
 sysora-host.workspace = true
 sysora-models.workspace = true
 sysora-observers.workspace = true

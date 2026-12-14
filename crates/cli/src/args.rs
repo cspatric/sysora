@@ -65,6 +65,8 @@ pub enum Command {
     Status(FormatArgs),
     #[command(about = "List the incidents the agent has opened, or show one in detail")]
     Incidents(IncidentsArgs),
+    #[command(about = "Run a short bounded check of this host and report what the observers saw")]
+    Diagnose(DiagnoseArgs),
     #[command(about = "Exit 0 when the agent is running and its status is fresh")]
     Health,
     #[command(about = "Check the configuration, the host and the installed models")]
@@ -218,6 +220,36 @@ pub struct TraceArgs {
 
 #[derive(Debug, Args)]
 pub struct FormatArgs {
+    #[arg(long, value_enum, default_value_t = Format::Text, help = "Output format")]
+    pub format: Format,
+}
+
+fn parse_interval(text: &str) -> Result<Duration, String> {
+    let interval = sysora_telemetry::duration::parse(text).map_err(|error| error.to_string())?;
+    if interval < Duration::from_secs(1) {
+        return Err("the interval must be at least 1s".to_owned());
+    }
+    Ok(interval)
+}
+
+#[derive(Clone, Debug, Args)]
+pub struct DiagnoseArgs {
+    #[arg(
+        long,
+        default_value_t = 6,
+        value_parser = clap::value_parser!(u32).range(2..=3_600),
+        value_name = "COUNT",
+        help = "Collection rounds to run (at least 2, because rates need two)"
+    )]
+    pub rounds: u32,
+    #[arg(
+        long,
+        value_parser = parse_interval,
+        default_value = "1s",
+        value_name = "DURATION",
+        help = "Time between two rounds (at least 1s)"
+    )]
+    pub interval: Duration,
     #[arg(long, value_enum, default_value_t = Format::Text, help = "Output format")]
     pub format: Format,
 }
@@ -518,6 +550,34 @@ mod tests {
         assert!(fail(&["incidents", "memory-1", "--limit", "3"]));
         assert!(fail(&["incidents", "--limit", "0"]));
         assert!(fail(&["incidents", "--since", "soon"]));
+    }
+
+    #[test]
+    fn diagnose_has_a_short_bounded_default_and_checks_its_limits() {
+        let Command::Diagnose(args) = parse(&["diagnose"]).command else {
+            panic!("not diagnose");
+        };
+        assert_eq!(args.rounds, 6);
+        assert_eq!(args.interval, Duration::from_secs(1));
+        assert_eq!(args.format, Format::Text);
+
+        let Command::Diagnose(args) =
+            parse(&["diagnose", "--rounds", "30", "--interval", "2s", "--format", "json"]).command
+        else {
+            panic!("not diagnose");
+        };
+        assert_eq!(
+            (args.rounds, args.interval, args.format),
+            (30, Duration::from_secs(2), Format::Json)
+        );
+
+        let fail = |arguments: &[&str]| {
+            Cli::try_parse_from(std::iter::once("sysora").chain(arguments.iter().copied())).is_err()
+        };
+        assert!(fail(&["diagnose", "--rounds", "1"]));
+        assert!(fail(&["diagnose", "--rounds", "4000"]));
+        assert!(fail(&["diagnose", "--interval", "500ms"]));
+        assert!(fail(&["diagnose", "--interval", "soon"]));
     }
 
     #[test]

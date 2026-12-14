@@ -501,6 +501,7 @@ dependencies = [
  "sysora-agent",
  "sysora-cloud",
  "sysora-collectors",
+ "sysora-event-engine",
  "sysora-host",
  "sysora-models",
  "sysora-observers",
