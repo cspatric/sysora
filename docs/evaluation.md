@@ -67,6 +67,40 @@ The onset and the end come from the clock at the moment of injection, and the to
 
 This is not the fault catalog of the research plan. It has two faults and no storage, network or process faults, which need more care on a host that is not disposable.
 
+## Running a campaign
+
+`scripts/lab-campaign.sh` repeats `lab-run.sh` over both faults and a number of fault-free runs, so that a detector is scored on enough runs to get an interval:
+
+```console
+$ scripts/lab-campaign.sh target/release/sysora runs
+```
+
+The arguments are the binary and the output directory, and then the runs per fault and the fault-free runs, which default to 5 and 3. Each count is an integer from 0 to 9999, and they cannot both be zero. Five is the fewest runs for which the report gives an interval. `scripts/lab-campaign.sh target/release/sysora runs 8 4` makes 20 runs. The script refuses to start, with exit code 2, when the output directory exists and is not empty, so a campaign never overwrites another, when the binary is not an executable file, when `lab-run.sh` is not an executable file next to the script, and when `SYSORA_LAB_CONDITIONS` names a file that cannot be read, which `lab-run.sh` would only notice at the end of its first run.
+
+The runs go in a fixed order: for each number from 1, `cpu-burn` and then `memory-cgroup`, and last the fault-free runs. Each one has its own directory, `<fault>-<number>`, with the files that `lab-run.sh` writes, and the campaign adds nothing else:
+
+```text
+runs/
+  cpu-burn-1/
+  memory-cgroup-1/
+  cpu-burn-2/
+  memory-cgroup-2/
+  ...
+  none-1/
+  none-2/
+  none-3/
+```
+
+A directory holds `sysora.toml`, `trace.jsonl`, `agent.log`, `timeline.toml`, `alerts.jsonl` and `replay.log`, and a `memory-cgroup` run also leaves `onset` and `end`. Score the campaign by giving `sysora-ml evaluate` one `--run` for each directory, as in [Running it](#running-it). `SYSORA_LAB_CONDITIONS` applies to every run, so the same known conditions are appended to every timeline.
+
+The lead, the fault and the tail are fixed at 120, 90 and 90 seconds, the values of the example above. The script prints a line when each run starts and ends and a summary at the end. A failed run does not stop the campaign: the script runs the rest, lists the failed runs, and exits with code 1. An interrupt, Ctrl-C or SIGTERM, stops the run in progress, which cleans up after itself, starts no other, and exits with 130 or 143. The duration is:
+
+```text
+(2 * runs_per_fault + fault_free_runs) * (lead + fault + tail + start_up)
+```
+
+The start-up is the few seconds that a run spends outside the three phases: the `memory-cgroup` fault waits 3 seconds more than the others, and the agent has to start and the trace to be replayed. With the defaults that is 13 runs of 300 seconds plus the start-up, about 65 minutes. Leave the host alone for that time, because the lead has to be quiet and the faults load it.
+
 ## What is counted
 
 An alert is one finding in the phase `raised`. Updates, clears and incidents are not alerts, so an episode counts once.
