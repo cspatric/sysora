@@ -8,7 +8,7 @@ DURATION ?= 60
 
 .DEFAULT_GOAL := help
 
-.PHONY: build release test fmt fmt-check lint doc deny run snapshot footprint docker clean help
+.PHONY: build release test fmt fmt-check lint doc deny run snapshot footprint cross-check docker clean help
 
 build:
 	$(CARGO) build --workspace --locked
@@ -43,6 +43,9 @@ snapshot:
 footprint: release
 	scripts/footprint.sh $(BINARY) $(INTERVAL) $(DURATION)
 
+cross-check: release
+	scripts/cross-check.sh $(BINARY)
+
 docker:
 	$(DOCKER) build --tag $(IMAGE):$(TAG) .
 
@@ -62,6 +65,7 @@ help:
 	@echo "  run         run the agent in the foreground"
 	@echo "  snapshot    print what the collectors see right now"
 	@echo "  footprint   measure the CPU and memory of a release agent for DURATION seconds"
+	@echo "  cross-check compare the metrics with free, df, vmstat and iostat on this host"
 	@echo "  docker      build the container image as $(IMAGE):$(TAG)"
 	@echo "  clean       remove build artifacts"
 	@echo "  help        print this list"
