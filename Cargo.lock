@@ -576,6 +576,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "sysora-prompt"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "thiserror",
+]
+
+[[package]]
 name = "sysora-telemetry"
 version = "0.1.0-alpha.1"
 dependencies = [
