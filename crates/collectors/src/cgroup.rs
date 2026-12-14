@@ -305,11 +305,13 @@ impl Collector for CgroupCollector {
 
 #[cfg(test)]
 mod tests {
-    use sysora_telemetry::{CapabilityState, GapReason};
+    use sysora_telemetry::{CapabilityState, GapReason, ReasonCode};
 
     use super::{CgroupCollector, CgroupSettings, cpu_limit_cores, is_contained, self_cgroup_path};
     use crate::Collector;
-    use crate::testing::{FakeHost, assert_close, count, has, interruptions, signals, value_where};
+    use crate::testing::{
+        FakeHost, assert_close, count, degradations, has, interruptions, signals, value_where,
+    };
 
     const SELF_DIR: &str = "fs/cgroup/system.slice/app.service";
 
@@ -435,6 +437,21 @@ mod tests {
         assert!(!has(&samples, "cgroup.memory_current_bytes"));
         assert_close(own(&samples, "cgroup.pids_current"), 25.0);
         assert_close(own(&samples, "cgroup.cpu_limit_cores"), 0.5);
+    }
+
+    #[test]
+    fn a_denied_file_degrades_the_source_and_keeps_the_other_readings() {
+        let host = host();
+        if !host.deny_sys(&format!("{SELF_DIR}/memory.events")) {
+            return;
+        }
+        let context = host.context(0);
+        let samples = CgroupCollector::default().collect(&context).unwrap();
+        assert_close(own(&samples, "cgroup.pids_current"), 25.0);
+        assert_close(own(&samples, "cgroup.memory_current_bytes"), 1_073_741_824.0);
+        let reasons = degradations(&context);
+        assert_eq!(reasons.len(), 1);
+        assert_eq!(reasons[0].code, ReasonCode::PermissionDenied);
     }
 
     #[test]

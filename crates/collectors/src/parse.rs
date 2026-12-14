@@ -280,6 +280,18 @@ mod tests {
     }
 
     #[test]
+    fn a_denied_optional_read_is_an_error_and_not_an_absence() {
+        let host = FakeHost::new();
+        host.proc("secret", "1\n");
+        if !host.deny_proc("secret") {
+            return;
+        }
+        let error = read_optional(&host.paths().proc_path("secret")).unwrap_err();
+        assert!(error.is_unavailable());
+        assert_eq!(error.capability(), (CapabilityState::Denied, ReasonCode::PermissionDenied));
+    }
+
+    #[test]
     fn a_noted_read_records_a_denial_and_stays_quiet_about_absence() {
         let host = FakeHost::new();
         host.proc("secret", "1\n");

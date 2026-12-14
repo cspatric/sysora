@@ -53,10 +53,7 @@ impl CollectError {
 }
 
 pub(crate) fn is_absent_kind(kind: io::ErrorKind) -> bool {
-    matches!(
-        kind,
-        io::ErrorKind::NotFound | io::ErrorKind::PermissionDenied | io::ErrorKind::Unsupported
-    )
+    matches!(kind, io::ErrorKind::NotFound | io::ErrorKind::Unsupported)
 }
 
 #[cfg(test)]
