@@ -2,7 +2,7 @@
 
 **Autonomous infrastructure intelligence for Linux servers.**
 
-> **Status: a proposal with one part built.** The per-host observer agent, version `0.1.0-alpha.1`, exists and runs. Nothing else does: there is no Hub, no LLM, no remediation, no trained model and no release. Every performance figure in this repository is an experimental *target*, not a result. See [What works today](#what-works-today) and [docs/roadmap.md](docs/roadmap.md) for what is built, what is planned and in what order.
+> **Status: a proposal with one part built.** The per-host observer agent, version `0.1.0-alpha.1`, exists and runs, and it has a pre-release on GitHub. Nothing else does: there is no Hub, no LLM, no remediation and no trained model, and nothing is published to npm. Every performance figure in this repository is an experimental *target*, not a result. See [What works today](#what-works-today) and [docs/roadmap.md](docs/roadmap.md) for what is built, what is planned and in what order.
 
 Sysora is a planned open-source, local-first, cloud-independent platform that turns Linux servers into a network of distributed intelligence. It aims to continuously observe hosts, predict failures, diagnose root causes, propose and (when explicitly authorized) execute remediations, verify the outcome, and communicate incidents — while connecting infrastructure signals to source code without ever changing production arbitrarily.
 
@@ -18,7 +18,7 @@ The v0.1 observer agent is one Rust binary, `sysora`. It only reads the host.
 - **Reports.** Findings and incidents are JSON lines on stdout and, optionally, in a rotating file. Logs go to stderr. A status file and `sysora health` serve as a container probe.
 - **Knows where it runs.** It detects the cloud provider, the orchestrator, the container runtime and virtualization offline, with no call to a metadata service. A container can observe its node through host mounts.
 - **Is configured by one strict TOML file.** Unknown keys are errors, and every key has a default except the few that the reference marks as required, such as the `kind` of a sink and the identity of a custom rule ([docs/configuration.md](docs/configuration.md)).
-- **Has packaging files.** A `Dockerfile`, a hardened systemd unit and a Kubernetes DaemonSet are in the repository, with CI and release workflows. No release or image has been published, and the manifests have not been run on a cluster ([docs/deployment.md](docs/deployment.md)).
+- **Has packaging files.** A `Dockerfile`, a hardened systemd unit and a Kubernetes DaemonSet are in the repository, with CI and release workflows. The pre-release `v0.1.0-alpha.1` has static binaries for x86_64 and aarch64 and the image `ghcr.io/cspatric/sysora:0.1.0-alpha.1`. The manifests have not been run on a cluster ([docs/deployment.md](docs/deployment.md)).
 
 The agent has not been benchmarked. A first smoke measurement on one machine, with no model pack and no workload, shows about 6 MiB of resident memory and 0.02% of one core at the default interval, which is 0.7 MiB to 0.8 MiB more than v0.1 and misses the M0 target of 0.5 MiB ([docs/observability.md](docs/observability.md#overhead-against-v01)). The targets for a 4 GB host under a real workload are still unmeasured.
 
@@ -52,9 +52,11 @@ path = "/tmp/sysora-status.json"
 
 Then run `sysora run --config sysora.toml` in one terminal, and `sysora status --config sysora.toml` in another. [docs/cli.md](docs/cli.md) is the command reference.
 
-**Docker.** `make docker` builds `ghcr.io/cspatric/sysora:dev`. [docs/deployment.md](docs/deployment.md#containers-with-docker) shows how to run it read only, and how to observe the host from a container.
+**Pre-release binary.** The [release](https://github.com/cspatric/sysora/releases/tag/v0.1.0-alpha.1) has a static binary for x86_64 and one for aarch64. Download the tarball and its `.sha256` file, check it with `sha256sum --check`, unpack it and run `./sysora doctor` in that directory. [docs/deployment.md](docs/deployment.md#bare-metal-or-vm-with-systemd) covers the systemd install.
 
-**Kubernetes.** `deploy/kubernetes/` holds a DaemonSet that observes each node, with a kustomization. Set an image tag, then `kubectl apply -k deploy/kubernetes`. Read [the security trade-offs of host mounts](docs/deployment.md#security-trade-offs-of-host-mounts) first.
+**Docker.** `docker pull ghcr.io/cspatric/sysora:0.1.0-alpha.1` pulls the pre-release image, and `make docker` builds `ghcr.io/cspatric/sysora:dev`. [docs/deployment.md](docs/deployment.md#containers-with-docker) shows how to run it read only, and how to observe the host from a container.
+
+**Kubernetes.** `deploy/kubernetes/` holds a DaemonSet that observes each node, with a kustomization that points to the pre-release image. Run `kubectl apply -k deploy/kubernetes`. Read [the security trade-offs of host mounts](docs/deployment.md#security-trade-offs-of-host-mounts) first.
 
 **systemd.** `deploy/systemd/sysora.service` runs `sysora run` with hardening. [docs/deployment.md](docs/deployment.md#bare-metal-or-vm-with-systemd) lists the install steps.
 
