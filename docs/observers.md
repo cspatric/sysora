@@ -94,6 +94,9 @@ A finding says that something about one series needs attention.
 | `metric`, `labels` | The series the finding is about. |
 | `summary` | One sentence for a person. |
 | `evidence` | Numbers behind the finding, such as `value` and `threshold`, as a map from name to number. |
+| `windows` | The window of each series that the verdict rests on, left out when there is none. Each entry names the series (`metric` and `labels`), the time of its first and last point (`from` and `to`, in Unix milliseconds) and the number of `points`. |
+
+A threshold rule reads one point, or two for a delta. A forecast, anomaly or shift rule reads the whole window it fits or compares, and a model lists one window per input series, in the order of its features. A window never crosses an interruption of its series. When a counter reset or a clock step cut the series and older points were left out, the window has `bounded_by`, with the `at` and the `reason` of that interruption, so a reader can tell that the history before it was not used. A finding that closes because its series stopped reporting has no window, because nothing was evaluated. The windows say where the verdict came from. They do not say that the inputs were healthy, and a finding does not yet list an input whose collector was degraded or denied.
 
 The identity of a finding is `observer/rule/series`, for example `threshold/storage.filesystem_full/fs.used_percent{device="/dev/vda1",fstype="ext4",mount="/"}`. One rule on a labeled metric keeps one finding per series.
 
@@ -165,14 +168,14 @@ The agent writes findings and incident changes as JSON lines. Each line has a `r
 
 Every record also carries a header, flattened into the object, so that a consumer can detect gaps:
 
-- `schema` is the record schema version, 2 at present. A record without it is read as schema 1.
+- `schema` is the record schema version, 2 at present. A record without it is read as schema 1. A field can be added without changing the number, so a reader ignores the fields it does not know, as `sysora-ml` does. The number changes when a field is removed or changes its meaning.
 - `boot_id` is new for each agent run. It is built from the start time, the process id and a counter, and it is not a UUID.
 - `seq` starts at 1 in each run and counts findings and incident events together. A jump means missing records, a drop to 1 with a new `boot_id` means a restart, and a repeated pair means a replay.
 
 The examples below leave the header out for width. A real line starts `{"record":"finding","schema":2,"boot_id":"19b2f0c8a40-3a7f-0","seq":41,`.
 
 ```json
-{"record":"finding","resource":{"host.name":"node-1","service.name":"sysora-agent","service.version":"0.1.0-dev","virtualization":"virtual"},"at":1760000000000,"observer":"threshold","rule":"storage.filesystem_full","domain":"storage","severity":"critical","phase":"raised","metric":"fs.used_percent","labels":{"device":"/dev/vda1","fstype":"ext4","mount":"/"},"summary":"Filesystem is nearly full: fs.used_percent{device=\"/dev/vda1\",fstype=\"ext4\",mount=\"/\"} is 96.2 (above 95)","evidence":{"threshold":95.0,"value":96.2}}
+{"record":"finding","resource":{"host.name":"node-1","service.name":"sysora-agent","service.version":"0.1.0-dev","virtualization":"virtual"},"at":1760000000000,"observer":"threshold","rule":"storage.filesystem_full","domain":"storage","severity":"critical","phase":"raised","metric":"fs.used_percent","labels":{"device":"/dev/vda1","fstype":"ext4","mount":"/"},"summary":"Filesystem is nearly full: fs.used_percent{device=\"/dev/vda1\",fstype=\"ext4\",mount=\"/\"} is 96.2 (above 95)","evidence":{"threshold":95.0,"value":96.2},"windows":[{"metric":"fs.used_percent","labels":{"device":"/dev/vda1","fstype":"ext4","mount":"/"},"from":1760000000000,"to":1760000000000,"points":1}]}
 ```
 
 An incident record carries the whole incident with its members. `change` is `opened`, `updated` or `resolved`.
@@ -269,7 +272,7 @@ A loaded model becomes a `ModelObserver`. Each round it gathers the `window` new
 
 - The score is the series `model.score`, a gauge with unit `ratio` and the label `model` set to the model id. It is clamped to `[0, 1]`. A network that fails or produces a value that is not finite produces a soft fault and no score.
 - The score is compared with the manifest's `thresholds`: at or above `critical` is critical, at or above `warning` is a warning. It then goes through hysteresis, raise after 2 rounds and clear after 3, like any other series.
-- The finding has `observer` set to `model`, `rule` set to the model id, and the subject `model.score{model="<id>"}`. Its evidence holds `score`, `warning` and `critical`. In the status file the observer is named `model:<id>`.
+- The finding has `observer` set to `model`, `rule` set to the model id, and the subject `model.score{model="<id>"}`. Its evidence holds `score`, `warning` and `critical`, and its windows name the points of each input series that the network read. In the status file the observer is named `model:<id>`.
 - The score is a series like any other, kept in the store. A threshold, forecast, anomaly or shift rule can watch it, as in [Watching a model score](configuration.md#watching-a-model-score).
 
 ## How a model is trained and exported
