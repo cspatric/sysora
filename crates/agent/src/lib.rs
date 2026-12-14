@@ -12,13 +12,14 @@ mod shutdown;
 mod sink;
 mod status;
 mod tick;
+mod trace;
 
 pub use agent::{Agent, AgentBuilder};
 pub use config::{
     AgentSection, Config, LogFormat, LoggingConfig, ModelsConfig, SinkConfig, StatusConfig,
     StoreConfig,
 };
-pub use error::{AgentError, ConfigError, ConfigProblem, SinkError, StatusError};
+pub use error::{AgentError, ConfigError, ConfigProblem, SinkError, StatusError, TraceError};
 pub use jsonl::{JsonLinesSink, RotatingFile};
 pub use models::ModelsStatus;
 pub use publisher::SinkStatus;
@@ -28,3 +29,4 @@ pub use status::{
     CollectorReport, CollectorState, Liveness, StatusFile, StatusReport, StoreReport,
 };
 pub use tick::TickReport;
+pub use trace::{Observation, TRACE_SCHEMA, TraceHeader, TraceReader, TraceStats, TraceWriter};

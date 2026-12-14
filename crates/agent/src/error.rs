@@ -79,6 +79,42 @@ pub enum StatusError {
 }
 
 #[derive(Debug, Error)]
+pub enum TraceError {
+    #[error("cannot read {}: {source}", path.display())]
+    Read {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
+    #[error("cannot write {target}: {source}")]
+    Write {
+        target: String,
+        #[source]
+        source: io::Error,
+    },
+    #[error("cannot encode a trace line: {0}")]
+    Encode(#[source] serde_json::Error),
+    #[error("line {line} is not a valid trace line: {source}")]
+    Decode {
+        line: usize,
+        #[source]
+        source: serde_json::Error,
+    },
+    #[error("the trace is empty")]
+    Empty,
+    #[error("the first line of the trace is not a header")]
+    MissingHeader,
+    #[error("the trace has schema {found} and this build reads schema {supported}")]
+    Schema { found: u32, supported: u32 },
+    #[error("line {line} is a second header, and a trace file holds the rounds of one run")]
+    RepeatedHeader { line: usize },
+    #[error("line {line} refers to series {id}, which the trace never declared")]
+    UnknownSeries { line: usize, id: u32 },
+    #[error("cannot read the trace: {0}")]
+    Io(#[from] io::Error),
+}
+
+#[derive(Debug, Error)]
 pub enum AgentError {
     #[error(transparent)]
     Config(#[from] ConfigError),
@@ -86,6 +122,8 @@ pub enum AgentError {
     Observers(#[from] sysora_observers::ConfigError),
     #[error(transparent)]
     Sink(#[from] SinkError),
+    #[error(transparent)]
+    Trace(#[from] TraceError),
     #[error("cannot install the signal handlers: {0}")]
     Signals(#[source] io::Error),
 }
