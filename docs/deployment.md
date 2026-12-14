@@ -2,7 +2,7 @@
 
 The v0.1 agent runs as a systemd service on a host or VM, as a container, and as a Kubernetes DaemonSet that observes its node. All three run the same `sysora run` with the same configuration model. This page covers how to install, probe, size, upgrade and remove each of them.
 
-> Status. No release has been published, so there is no downloadable binary or image yet. Build from source. On a `v*` tag, `.github/workflows/release.yml` is set up to build a tarball for `x86_64-unknown-linux-musl` and for `aarch64-unknown-linux-musl`, each with a SHA-256 file, and a multi-architecture image on `ghcr.io/cspatric/sysora`. `crates/agent/tests/example_config.rs` checks that both example configurations parse and validate, and that the host example stays inside the directories the systemd unit creates. The manifests and the container commands on this page have not been run on a cluster or on a managed cloud. Treat what is marked **Verify** as unconfirmed.
+> Status. The pre-release `v0.1.0-alpha.1` is published on GitHub, with a tarball for `x86_64-unknown-linux-musl` and one for `aarch64-unknown-linux-musl`, each with a SHA-256 file, and on `ghcr.io/cspatric/sysora` as a multi-architecture image. Nothing is signed. `crates/agent/tests/example_config.rs` checks that both example configurations parse and validate, and that the host example stays inside the directories the systemd unit creates. The amd64 image was run in Docker on one host with the command of [A container that watches itself](#a-container-that-watches-itself). Apart from that, the systemd unit, the manifests and the container commands on this page have not been run. Treat what is marked **Verify** as unconfirmed.
 
 | Where | Files | The agent sees |
 | --- | --- | --- |
@@ -25,7 +25,7 @@ $ sudo systemctl daemon-reload
 $ sudo systemctl enable --now sysora
 ```
 
-When a release exists, its tarball `sysora-<tag>-<target>.tar.gz` holds the binary, `LICENSE`, `README.md`, `sysora.service` and `sysora.toml` in one directory. Check it against the `.sha256` file next to it, and install the same files:
+A release tarball `sysora-<tag>-<target>.tar.gz`, such as the two of `v0.1.0-alpha.1`, holds the binary, `LICENSE`, `README.md`, `sysora.service` and `sysora.toml` in one directory. Check it against the `.sha256` file next to it, and install the same files:
 
 ```console
 $ sha256sum --check sysora-<tag>-<target>.tar.gz.sha256
@@ -134,13 +134,14 @@ It was run this way on one Ubuntu 24.04 virtual machine on AWS with two vCPUs an
 
 The `Dockerfile` builds a static musl binary and puts it in a distroless image that runs as user 65532. The image holds `/usr/local/bin/sysora`, an empty `/usr/share/sysora/models`, and a `/run/sysora` owned by that user. It contains no model weights and no shell. Its entrypoint is `sysora` with the command `run`, so a bare `docker run` uses the built-in defaults. Its `HEALTHCHECK` runs `sysora health`.
 
-No image has been published. Build one:
+The pre-release image is on `ghcr.io` for `linux/amd64` and `linux/arm64`. Pull it, or build one:
 
 ```console
+$ docker pull ghcr.io/cspatric/sysora:0.1.0-alpha.1
 $ make docker
 ```
 
-This tags `ghcr.io/cspatric/sysora:dev`. `make docker TAG=<tag>` sets another tag, and `IMAGE=<name>` another name. The release workflow is set up to publish `ghcr.io/cspatric/sysora` for `linux/amd64` and `linux/arm64` on a `v*` tag.
+`make docker` tags `ghcr.io/cspatric/sysora:dev`. `make docker TAG=<tag>` sets another tag, and `IMAGE=<name>` another name. Use `:dev` in the commands below to run your own build. The release workflow publishes `ghcr.io/cspatric/sysora` for `linux/amd64` and `linux/arm64` on a `v*` tag.
 
 ### A container that watches itself
 
@@ -148,12 +149,12 @@ This tags `ghcr.io/cspatric/sysora:dev`. `make docker TAG=<tag>` sets another ta
 $ docker run -d --name sysora --restart unless-stopped \
     --read-only --tmpfs /run/sysora:size=16m,uid=65532,gid=65532 \
     --cap-drop ALL --security-opt no-new-privileges \
-    ghcr.io/cspatric/sysora:dev
+    ghcr.io/cspatric/sysora:0.1.0-alpha.1
 ```
 
 The root filesystem is read-only. The agent's only write is the status file, in a small in-memory volume at `/run/sysora`. Records are on `docker logs sysora`, and so are the logs.
 
-`uid=65532,gid=65532` gives the volume to the user of the image. Without those two options, on Docker 29.9.0 the agent could not write the status file there: it logged a warning, and the health check never passed. With them, the container was healthy 45 seconds after it started, and `sysora health` exited with 0. That was checked with the published image of `v0.1.0-alpha.1`.
+`uid=65532,gid=65532` gives the volume to the user of the image. Without those two options, on Docker 29.9.0 the agent could not write the status file there: it logged a warning, and the health check never passed. With them, the container was healthy 45 seconds after it started, and `sysora health` exited with 0.
 
 This container describes itself: its own cgroup, its network namespace and the mounts it has. It is useful to try the agent. To describe a host, give it the host's view.
 
@@ -168,7 +169,7 @@ $ docker run -d --name sysora --restart unless-stopped \
     --pid host --network host \
     -v /:/host:ro,rslave -v /sys:/host/sys:ro \
     -v "$PWD/sysora.toml:/etc/sysora/sysora.toml:ro" \
-    ghcr.io/cspatric/sysora:dev run --config /etc/sysora/sysora.toml
+    ghcr.io/cspatric/sysora:0.1.0-alpha.1 run --config /etc/sysora/sysora.toml
 ```
 
 - `--pid host` makes `/proc` list the node's processes, and makes `1/mounts` the node's mount table. `--network host` makes `/proc/net` the node's.
