@@ -24,11 +24,11 @@ The [autonomy architecture](autonomy.md) and the [agent runtime](agent-runtime.m
 | `sysora-collectors` | The 13 collectors, rate tracking and the collector set with health and backoff | host, telemetry | 9,335 |
 | `sysora-cloud` | Offline detection of provider, orchestrator, container runtime and virtualization | host, telemetry | 1,513 |
 | `sysora-observers` | Threshold, forecast, anomaly and shift evaluators, the model observer, hysteresis, findings and incidents | event-engine, models, telemetry | 5,315 |
-| `sysora-agent` | The composition root: configuration, tick loop, sinks, status file, shutdown | cloud, collectors, event-engine, host, models, observers, telemetry | 5,157 |
+| `sysora-agent` | The composition root: configuration, tick loop, sinks, status file, shutdown | cloud, collectors, event-engine, host, models, observers, telemetry | 5,165 |
 | `sysora-prompt` | Terminal prompts, a spinner and a virtual screen for tests | none | 3,704 |
-| `sysora-cli` | The `sysora` binary: `init`, `run`, `snapshot`, `status`, `health`, `doctor`, `config`, `models`, `replay`, `trace`, `version`, and the welcome menu | agent, cloud, collectors, host, models, prompt, telemetry | 6,160 |
+| `sysora-cli` | The `sysora` binary: `init`, `agent`, `stop`, `run`, `snapshot`, `status`, `incidents`, `diagnose`, `health`, `doctor`, `config`, `models` with `list`, `verify` and `install`, `replay`, `trace`, `version`, and the welcome menu | agent, cloud, collectors, event-engine, host, models, observers, prompt, telemetry | 10,711 |
 
-The line counts are `wc -l` over every `.rs` file in the directory of the crate, measured on 2026-12-14. `sysora-prompt` depends on no Sysora crate, and only `sysora-cli` depends on it. It is a leaf of the host binary, and it adds no external package: it uses `rustix` and `thiserror`, which the workspace already had. The figures of about 6 MiB resident and 3.5 MB on disk in this document were measured before `sysora-prompt` existed, and they have not been measured again. **Verify.**
+The line counts are `wc -l` over every `.rs` file in the directory of the crate, measured on 2026-12-14. `sysora-prompt` depends on no Sysora crate, and only `sysora-cli` depends on it. It is a leaf of the host binary, and it adds no external package: it uses `rustix` and `thiserror`, which the workspace already had. The figures of about 6 MiB resident and 3.5 MB on disk in this document were measured before `sysora-prompt` and the commands `agent`, `stop`, `incidents`, `diagnose` and `models install` existed, and they have not been measured again. **Verify.**
 
 External dependencies are few: `clap`, `rustix`, `safetensors`, `serde`, `serde_json`, `sha2`, `signal-hook`, `thiserror`, `toml`, `tracing` and `tracing-subscriber`, all declared once in the workspace. There is no async runtime and no HTTP or TLS stack. That is why the agent is small, and it is the property that the rules below defend.
 
