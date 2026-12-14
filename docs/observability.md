@@ -320,9 +320,30 @@ A first measurement exists. It is a smoke test of the footprint, not the validat
 
 The agent exited with status 0 on SIGTERM. The two threads are the main thread and `sysora-signals`. The short-lived threads that some collectors start inside a round, listed under [Performance and isolation](#performance-and-isolation), are not in that number. `scripts/footprint.sh`, or `make footprint`, repeats the measurement with any binary, interval and duration. Over a short run at the default interval the CPU share is below the resolution of the clock ticks that `/proc` reports, so use a run of a minute or more.
 
-The measurement did not record the commit it ran on, and it found a release binary of 3.0 MB. The release build at commit 8bc0352 is 3.5 MB (3,520,128 bytes): an x86_64 executable linked dynamically against glibc and stripped, built with the release profile of the workspace `Cargo.toml` (`lto = "thin"`, `codegen-units = 1`, `strip = "symbols"`). The CPU and memory figures above were not repeated on that build. The release workflow builds musl binaries, and their size was not measured.
+The measurement did not record the commit it ran on, and it found a release binary of 3.0 MB. The release build at commit 8bc0352 is 3.5 MB (3,520,128 bytes): an x86_64 executable linked dynamically against glibc and stripped, built with the release profile of the workspace `Cargo.toml` (`lto = "thin"`, `codegen-units = 1`, `strip = "symbols"`). The [overhead measurement](#overhead-against-v01) repeats the CPU and memory figures on a later build. The release workflow builds musl binaries, and their size was not measured.
 
 What this does not show: a long run in which the ring buffers fill, a host with thousands of series or hundreds of containers, a loaded model pack, incidents in progress, a 4 GB host, and the effect on a workload. The targets for those stay unmeasured.
+
+### Overhead against v0.1
+
+The M0 target is at most 0.5 MiB more resident memory and 0.05% of a core more than v0.1. To check it, `scripts/footprint.sh` measured a release build of the v0.1 code (commit `dbd0b58`, 3,006,696 bytes) and a release build of the code of commit `f0e8d50` (3,533,744 bytes, with the version string still `0.1.0-dev`), on the development machine and with the models and the status file off. The two agents ran at the same time, and the one that started first alternated from one pair to the next, so the other work on the machine falls on both. The machine was in use, with a load average of about 3.
+
+| Interval | Run | v0.1, CPU | Now, CPU | v0.1, resident | Now, resident |
+| --- | --- | --- | --- | --- | --- |
+| 1 s | 120 s | 0.33% | 0.53% | 5.3 MiB | 6.1 MiB |
+| 1 s | 120 s | 0.25% | 0.40% | 5.3 MiB | 6.1 MiB |
+| 1 s | 120 s | 0.21% | 0.29% | 5.3 MiB | 6.1 MiB |
+| 10 s | 300 s | 0.01% | 0.02% | 5.1 MiB | 5.8 MiB |
+| 10 s | 300 s | 0.01% | 0.02% | 5.0 MiB | 5.8 MiB |
+
+**The memory target is not met.** Resident memory is 0.7 MiB to 0.8 MiB higher at both intervals. **The CPU target is met at the 10 s default and not at one second.** The difference is 0.01 points at 10 s, which is a few clock ticks of 10 ms over 300 s and therefore coarse, and 0.08 to 0.20 points at one second.
+
+What the two builds show about the cause is partial:
+
+- **Memory.** One sample of each agent, 15 s after the start at a one second interval, split by `/proc/<pid>/status`: file-backed pages went from 4,644 kB to 5,212 kB and anonymous pages from 512 kB to 736 kB. Of the 792 kB more, 568 kB is file-backed, which is about the size of the growth of the binary, 527 KB.
+- **CPU.** A count of system calls over 12 rounds at one second, made with `strace -c -f`, shows 97 `clone3` calls in the current agent and none in v0.1. The filesystem collector starts one thread for each mount in every round, 8 on this machine, to probe it under a deadline, and each thread takes about a dozen system calls to start and to end (`mmap`, `mprotect`, `sigaltstack`, `rt_sigprocmask`, `set_robust_list`, `munmap`, `madvise` and others). The time that `strace` attributes to those extra calls adds up to a few milliseconds a second, which is the order of the difference at one second. This is the likely cause. It was not confirmed by changing the code, and a pool of probe threads that live across rounds, which would remove the cost, has not been built.
+
+What this does not show: other machines and kernels, a loaded model pack, a host with many mounts, where the number of probe threads in every round grows up to `collectors.filesystem.max_mounts`, and a 2 GB or 4 GB host. Five pairs give no interval for the difference.
 
 ### Cross-checking the values
 
