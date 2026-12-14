@@ -54,7 +54,7 @@ Records go to stdout, or to the sinks in `[[sinks]]`. Logs go to stderr. A start
 2026-12-11T16:07:40.073520Z  INFO the agent started version="0.1.0-dev" interval=10s environment=bare metal host observers=3 sinks=1
 ```
 
-With `format = "json"`, each log is one object with `timestamp`, `level` and `fields`, and the message is in `fields.message`. `observers=3` counts the detectors that run: threshold, forecast and anomaly. A round that takes longer than the interval is logged, and the missed rounds are skipped instead of run in a burst.
+With `format = "json"`, each log is one object with `timestamp`, `level` and `fields`, and the message is in `fields.message`. `observers` counts the observers in the pipeline: 3 with the default rules and no loaded model, which are threshold, forecast and anomaly. The shift detector, once it has a rule, each loaded model and each observer that a program embedding the agent adds count too, and a detector that is disabled or has no rules does not. A round that takes longer than the interval is logged, and the missed rounds are skipped instead of run in a burst.
 
 ## `snapshot`
 
