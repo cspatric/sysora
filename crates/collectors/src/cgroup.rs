@@ -6,6 +6,7 @@ use sysora_host::HostPaths;
 use sysora_telemetry::{CapabilityState, Labels, Metric, Reason, ReasonCode, Sample, lossy_f64};
 
 use crate::buffer::SampleBuffer;
+use crate::glob;
 use crate::math::percent_of;
 use crate::metric::{
     CGROUP_CPU_LIMIT_CORES, CGROUP_CPU_THROTTLED_PERCENT, CGROUP_CPU_USAGE_CORES,
@@ -185,13 +186,23 @@ impl CgroupCollector {
             }
         }
         for configured in self.settings.paths.iter().filter(|path| is_contained(path)) {
-            let directory = root.join(configured.trim_start_matches('/'));
-            scopes.push(Scope { label: configured.clone(), directory });
+            if glob::has_wildcard(configured) {
+                scopes.extend(
+                    glob::expand(&root, configured)
+                        .into_iter()
+                        .map(|label| Scope { directory: root.join(&label), label }),
+                );
+            } else {
+                let directory = root.join(configured.trim_start_matches('/'));
+                scopes.push(Scope { label: configured.clone(), directory });
+            }
         }
         let mut labels = HashSet::new();
-        scopes.retain(|scope| scope.directory.is_dir() && labels.insert(scope.label.clone()));
-        scopes.truncate(self.settings.max_cgroups);
-        Ok(scopes)
+        Ok(scopes
+            .into_iter()
+            .filter(|scope| scope.directory.is_dir() && labels.insert(scope.label.clone()))
+            .take(self.settings.max_cgroups)
+            .collect())
     }
 
     fn key(scope: &Scope, field: &str) -> String {
@@ -590,6 +601,118 @@ mod tests {
             25.0,
         );
         assert_eq!(count(&samples, "cgroup.pids_current"), 1);
+    }
+
+    fn only(paths: &[&str], max_cgroups: usize) -> CgroupSettings {
+        CgroupSettings {
+            include_self: false,
+            paths: paths.iter().map(|path| (*path).to_owned()).collect(),
+            max_cgroups,
+        }
+    }
+
+    fn scopes_of(samples: &[sysora_telemetry::Sample]) -> Vec<String> {
+        samples
+            .iter()
+            .filter(|sample| sample.metric.name() == "cgroup.pids_current")
+            .filter_map(|sample| sample.labels.get("cgroup").map(str::to_owned))
+            .collect()
+    }
+
+    fn container_host() -> FakeHost {
+        let host = host();
+        for id in ["bbb", "aaa", "ccc"] {
+            scope_files(&host, &format!("fs/cgroup/system.slice/docker-{id}.scope"), 1, 1, 0);
+        }
+        scope_files(&host, "fs/cgroup/system.slice/docker-ddd.service", 1, 1, 0);
+        host.sys("fs/cgroup/system.slice/docker-eee.scope", "a file and not a directory\n");
+        host
+    }
+
+    #[test]
+    fn a_wildcard_selects_the_matching_directories_in_name_order() {
+        let settings = only(&["system.slice/docker-*.scope"], 16);
+        let samples = CgroupCollector::new(settings).collect(&container_host().context(0)).unwrap();
+        assert_eq!(
+            scopes_of(&samples),
+            [
+                "system.slice/docker-aaa.scope",
+                "system.slice/docker-bbb.scope",
+                "system.slice/docker-ccc.scope",
+            ]
+        );
+    }
+
+    #[test]
+    fn an_expanded_scope_is_labelled_with_its_matched_relative_path() {
+        let settings = only(&["/system.slice/docker-a*.scope"], 16);
+        let samples = CgroupCollector::new(settings).collect(&container_host().context(0)).unwrap();
+        assert_close(
+            value_where(&samples, "cgroup.pids_current", "cgroup", "system.slice/docker-aaa.scope"),
+            25.0,
+        );
+        assert_eq!(count(&samples, "cgroup.pids_current"), 1);
+    }
+
+    #[test]
+    fn a_wildcard_that_matches_nothing_is_not_an_error() {
+        let settings = only(&["system.slice/podman-*.scope", "missing.slice/*"], 16);
+        let samples = CgroupCollector::new(settings).collect(&container_host().context(0)).unwrap();
+        assert_eq!(samples, Vec::new());
+    }
+
+    #[test]
+    fn a_wildcard_path_cannot_leave_the_cgroup_root() {
+        let host = container_host();
+        host.sys("fs/decoy/pids.current", "9\n");
+        let settings = only(&["../*", "system.slice/../../*"], 16);
+        let samples = CgroupCollector::new(settings).collect(&host.context(0)).unwrap();
+        assert_eq!(samples, Vec::new());
+    }
+
+    #[test]
+    fn a_literal_path_and_a_wildcard_naming_the_same_cgroup_make_one_series() {
+        let settings = only(&["system.slice/docker-bbb.scope", "system.slice/docker-*.scope"], 16);
+        let samples = CgroupCollector::new(settings).collect(&container_host().context(0)).unwrap();
+        assert_eq!(
+            scopes_of(&samples),
+            [
+                "system.slice/docker-bbb.scope",
+                "system.slice/docker-aaa.scope",
+                "system.slice/docker-ccc.scope",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_cap_keeps_the_first_matches_by_name() {
+        let settings = only(&["system.slice/docker-*.scope"], 2);
+        let samples = CgroupCollector::new(settings).collect(&container_host().context(0)).unwrap();
+        assert_eq!(
+            scopes_of(&samples),
+            ["system.slice/docker-aaa.scope", "system.slice/docker-bbb.scope"]
+        );
+    }
+
+    #[test]
+    fn the_own_cgroup_shares_the_cap_with_the_expanded_scopes() {
+        let settings = CgroupSettings { include_self: true, ..only(&["system.slice/docker-*"], 2) };
+        let samples = CgroupCollector::new(settings).collect(&container_host().context(0)).unwrap();
+        assert_eq!(scopes_of(&samples), ["self", "system.slice/docker-aaa.scope"]);
+    }
+
+    #[test]
+    fn a_wildcard_can_stand_in_several_components() {
+        let host = host();
+        for pod in ["burstable.slice/pod2", "besteffort.slice/pod1", "besteffort.slice/other"] {
+            scope_files(&host, &format!("fs/cgroup/kubepods.slice/{pod}"), 1, 1, 0);
+        }
+        let settings = only(&["kubepods.slice/*/pod*"], 16);
+        let samples = CgroupCollector::new(settings).collect(&host.context(0)).unwrap();
+        assert_eq!(
+            scopes_of(&samples),
+            ["kubepods.slice/besteffort.slice/pod1", "kubepods.slice/burstable.slice/pod2"]
+        );
     }
 
     #[test]

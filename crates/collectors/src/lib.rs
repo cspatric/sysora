@@ -7,6 +7,7 @@ mod cpu;
 mod disk;
 mod error;
 mod filesystem;
+mod glob;
 mod limits;
 mod load;
 mod math;
