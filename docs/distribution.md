@@ -1,8 +1,8 @@
 # Distribution and product
 
-> Proposal. Nothing here is published. Package names are unverified and may change.
+> Proposal. The only thing published is the pre-release `v0.1.0-alpha.1` on GitHub, with its container image on `ghcr.io`. Nothing is published to npm or crates.io. Package names are unverified and may change.
 >
-> Status. The repository can build a static binary and a container image, and it has a systemd unit and Kubernetes manifests. [What exists today](#what-exists-today) separates those from the npm packages, which are built and tested but not published, and from signing, model weights and the Hub, which are Conceptual.
+> Status. The repository builds a static binary and a container image, and the release workflow published both for `v0.1.0-alpha.1`. It also has a systemd unit and Kubernetes manifests. [What exists today](#what-exists-today) separates those from the npm packages, which are built and tested but not published, and from signing, model weights and the Hub, which are Conceptual.
 
 ## Ecosystem
 
@@ -12,23 +12,23 @@ Sysora Core (daemon), Nano (micro-agents), Predictor, Reasoner/Cortex, Verifier,
 
 | Channel | Content | Status |
 |---|---|---|
-| GitHub | Source code and releases, in one monorepo ([ADR 0005](adr/0005-single-monorepo-under-apache-2-0.md)) | The source is published. The release workflow exists and has not run, so there are no releases. |
+| GitHub | Source code and releases, in one monorepo ([ADR 0005](adr/0005-single-monorepo-under-apache-2-0.md)) | The source is published. The release workflow ran once, for the tag `v0.1.0-alpha.1` on 2026-12-14, and created a pre-release with two tarballs and their SHA-256 files. |
 | crates.io | Rust crates | Conceptual. The workspace sets `publish = false`. |
 | npm | The `sysora` launcher and one package with the binary per platform. The SDK is Conceptual. | Built and tested from the release artifacts in [`packages/npm`](../packages/npm/README.md). Nothing is published, and the first publication is manual, see [Publishing to npm](#publishing-to-npm). |
 | Hugging Face | Model weights, adapters and datasets | Conceptual. No weights exist. |
-| Docker Hub / other registry | Hub and Lab images | Conceptual. The agent image is built for `ghcr.io/cspatric/sysora`, see below. |
+| Docker Hub / other registry | Hub and Lab images | Conceptual. The agent image is on `ghcr.io/cspatric/sysora`, see below. |
 | Project site | Documentation, installation, architecture, model cards, benchmarks, security guides | Conceptual. The documentation is in `docs/`. |
 
 ## What exists today
 
 | Artifact | Status |
 |---|---|
-| Static `sysora` binary for `x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl` | `.github/workflows/release.yml` builds it on a `v*` tag, in a tarball with `LICENSE`, `README.md`, the unit file and the example configuration, and a SHA-256 file. The workflow has not run. |
-| Container image `ghcr.io/cspatric/sysora` for `linux/amd64` and `linux/arm64` | The `Dockerfile` builds it on a distroless nonroot base, and the same workflow publishes it. No image is published. It contains no model weights. |
+| Static `sysora` binary for `x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl` | `.github/workflows/release.yml` builds it on a `v*` tag, in a tarball with `LICENSE`, `README.md`, the unit file and the example configuration, and a SHA-256 file. The workflow ran once, for `v0.1.0-alpha.1`. Both builds passed, and each binary ran `sysora version` on a runner of its own architecture. The x86_64 binary, which is `static-pie` linked, also ran `sysora version` and `sysora doctor` on a development host. The aarch64 binary has run nothing beyond that step. |
+| Container image `ghcr.io/cspatric/sysora` for `linux/amd64` and `linux/arm64` | The `Dockerfile` builds it on a distroless nonroot base, and the same workflow publishes it. `0.1.0-alpha.1` is published, and a request without credentials lists its tag and reads its manifest. The manifest is an index with an image for each platform and an attestation manifest for each image, whose content was not read. The amd64 image is about 11 MB and ran with its default command on a Docker host: `sysora doctor` passed and the health check reported healthy. The arm64 image has not been run. The `image` job took 14.5 minutes, 13.9 of them in the build step, where the arm64 half is compiled under QEMU emulation, the likely reason. The native build of each tarball took about one minute. It contains no model weights. |
 | systemd unit | `deploy/systemd/sysora.service`, in the tarball. |
 | Kubernetes DaemonSet | `deploy/kubernetes/`, in the repository only. |
 | Example configurations | `deploy/config/sysora.toml` and `deploy/kubernetes/sysora.toml`. |
-| npm packages `sysora`, `@sysora/cli-linux-x64` and `@sysora/cli-linux-arm64` | `packages/npm` holds the launcher, the script that stages the packages from the release tarballs, the script that publishes them and their tests, which run in CI. The `npm` job of the release workflow publishes after an approval, once the repository variable `NPM_PUBLISH` is `true`. Nothing is published. |
+| npm packages `sysora`, `@sysora/cli-linux-x64` and `@sysora/cli-linux-arm64` | `packages/npm` holds the launcher, the script that stages the packages from the release tarballs, the script that publishes them and their tests, which run in CI. The `npm` job of the release workflow publishes after an approval, once the repository variable `NPM_PUBLISH` is `true`. The build script and a dry run of the publish script ran on the tarballs of `v0.1.0-alpha.1`, and the staged launcher and x86_64 package, installed offline from local tarballs, ran `sysora version` and `sysora doctor`. Nothing is published. |
 | Signed releases and signed artifacts | Conceptual. The release workflow publishes SHA-256 files and signs nothing, so a checksum detects a damaged download and not a tampered one. |
 | Model weights, `sysora models pull` | Conceptual |
 | Hub and Lab images | Conceptual |
@@ -145,7 +145,7 @@ The agent keys are in [Configuration](configuration.md#models). The earlier sket
 
 ## Binaries and npm
 
-- Linux **x86_64** and **ARM64**. The release workflow builds both as static musl binaries, but it has not run.
+- Linux **x86_64** and **ARM64**. The release workflow builds both as static musl binaries. It ran for `v0.1.0-alpha.1`, and each binary ran `sysora version` on a runner of its own architecture.
 - The npm packages are `sysora`, a Node launcher, and one package with the binary for each platform, `@sysora/cli-linux-x64` and `@sysora/cli-linux-arm64`. The launcher lists the platform packages as optional dependencies pinned to its own version, so npm installs only the one that matches the host. The launcher forwards its arguments to the binary **without a shell**, forwards SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGUSR1, SIGUSR2 and SIGALRM, and exits with the status of the binary ([`packages/npm`](../packages/npm/README.md)). It is meant for interactive use and CI. A service runs the native binary, because the launcher stays resident (about 44 MiB) and Node does not start under the `MemoryDenyWriteExecute=yes` of the hardened unit.
 - No package runs an install script or downloads anything. Installing with `--omit=optional` leaves no binary, and the launcher says so. On another operating system npm refuses the install with `EBADPLATFORM`, because the launcher package is limited to `linux`.
 - `packages/npm/scripts/build.js` stages the packages from the release tarballs. It refuses a checksum mismatch, a missing artifact and a binary that is not a 64-bit ELF executable for the platform or that asks for a program interpreter, and it records the SHA-256 of each binary in the manifest. `packages/npm/scripts/publish.js` first checks that the staged packages are the ones in the manifest, with the digests that the build recorded, and then publishes the platform packages first, waits until the registry serves each one, and skips what is already published. A version with a hyphen is published under the dist-tag `next`.
@@ -154,7 +154,7 @@ The agent keys are in [Configuration](configuration.md#models). The earlier sket
 
 ## Publishing to npm
 
-Nothing is published. The steps below follow npm's documentation as read on 2026-12-14. npm changed its rules for tokens, two-factor authentication and staged publishing several times in 2025 and 2026, so compare each screen with the current documentation. Verify every step that mentions an npm setting.
+Nothing is published to npm. The steps below follow npm's documentation as read on 2026-12-14. npm changed its rules for tokens, two-factor authentication and staged publishing several times in 2025 and 2026, so compare each screen with the current documentation. Verify every step that mentions an npm setting.
 
 **Once, by the maintainer**
 
@@ -165,7 +165,7 @@ Nothing is published. The steps below follow npm's documentation as read on 2026
 
 **The first version is published by hand.** npm configures a trusted publisher only for a package that already exists, so the three packages get their first version from the maintainer's terminal, with the second factor. The input is the release tarballs, so the binaries are the ones that CI built and checksummed.
 
-1. Set `version` in the `[workspace.package]` table of `Cargo.toml` and run `cargo update --workspace`, so that `Cargo.lock` follows. The release workflow refuses a tag that differs from the version and builds with `--locked`. Merge to `main` with CI green and push the tag `v<version>`. The `npm` job is skipped while the repository variable `NPM_PUBLISH` is not `true`. The `image` job runs beside the `release` job and does not hold it back: when the image fails, the GitHub release and its tarballs still exist, and the failed job can be run again by itself.
+1. Set `version` in the `[workspace.package]` table of `Cargo.toml` and run `cargo update --workspace`, so that `Cargo.lock` follows, and set the image `newTag` in `deploy/kubernetes/kustomization.yaml` to the same version. The release workflow refuses a tag that differs from the version and builds with `--locked`. Merge to `main` with CI green and push the tag `v<version>`. The `npm` job is skipped while the repository variable `NPM_PUBLISH` is not `true`. The `image` job runs beside the `release` job and does not hold it back: when the image fails, the GitHub release and its tarballs still exist, and the failed job can be run again by itself. For `0.1.0-alpha.1` this step is done.
 2. Download the two tarballs and their `.sha256` files from the GitHub release into an empty directory.
 3. Stage the packages:
 

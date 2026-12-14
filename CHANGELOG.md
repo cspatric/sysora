@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- The Kubernetes kustomization pins the image to the pre-release `0.1.0-alpha.1` instead of a placeholder tag.
+
+### Fixed
+
+- The read-only container examples in the deployment guide mount `/run/sysora` with `uid=65532,gid=65532`. Without those options the agent could not write its status file in the volume, and the health check never passed.
+
 ## [0.1.0-alpha.1] - 2026-12-14
 
 ### Added
@@ -29,7 +37,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A strict TOML configuration with per-key defaults and validation, in which unknown keys are errors ([ADR 0009](docs/adr/0009-toml-configuration.md)).
 - The `sysora` command line: `run`, `snapshot`, `status`, `health`, `doctor`, `config check`, `config show`, `models list`, `models verify` and `version` (`sysora-cli`).
 - A `Dockerfile` for a static musl binary in a distroless nonroot image, a hardened systemd unit, a Kubernetes DaemonSet with a kustomization, and example configurations in `deploy/`.
-- A CI workflow for formatting, clippy, tests, docs, the minimum Rust version 1.88, cargo-deny, the Python checks of `ml/` on Python 3.11 and 3.13 and the npm package tests on Node 20, 22 and 24, and a release workflow for musl tarballs and a multi-architecture image. The release workflow has not run.
+- A CI workflow for formatting, clippy, tests, docs, the minimum Rust version 1.88, cargo-deny, the Python checks of `ml/` on Python 3.11 and 3.13 and the npm package tests on Node 20, 22 and 24, and a release workflow for musl tarballs and a multi-architecture image, which first ran for the tag of this version.
 - `sysora-ml`, Python tooling that builds and verifies model packs, with a contract test against the Rust loader (`ml/`).
 - A `Makefile` with targets for build, test, lint, docs, cargo-deny, the container image and a footprint measurement, which `scripts/footprint.sh` runs against a release binary.
 - Documentation: references for configuration and the command line, guides for deployment and observers, a metric catalog, [ADRs 0007 to 0009](docs/adr/README.md), `SECURITY.md` and development notes in `CONTRIBUTING.md`.

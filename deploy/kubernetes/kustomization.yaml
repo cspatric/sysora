@@ -16,4 +16,4 @@ generatorOptions:
     app.kubernetes.io/part-of: sysora
 images:
   - name: ghcr.io/cspatric/sysora
-    newTag: REPLACE_ME
+    newTag: 0.1.0-alpha.1
