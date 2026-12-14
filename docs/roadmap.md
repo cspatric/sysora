@@ -95,8 +95,8 @@ Status of the delivery criteria above, and of what was added while building them
 - [x] Strict TOML configuration ([ADR 0009](adr/0009-toml-configuration.md)).
 - [x] Offline detection of provider, orchestrator, container runtime and virtualization, and `HostPaths` for observing a node from a pod ([ADR 0008](adr/0008-cloud-native-agent-contract.md)).
 - [x] Packaging files: a Dockerfile, a hardened systemd unit and a Kubernetes DaemonSet, and CI with formatting, clippy, tests, docs, the minimum Rust version and cargo-deny.
-- [ ] A published release. No tag exists, and the release workflow has not run. The tag is cut after M0 and the first E1 run.
-- [ ] The container image and the DaemonSet run on a real cluster.
+- [x] A published release. The pre-release `v0.1.0-alpha.1` of 2026-12-14 has static binaries for x86_64 and aarch64 and the image on `ghcr.io`. It was cut before M0 was accepted and before the first E1 run, so it is an alpha. The npm packages are not published yet.
+- [ ] The container image and the DaemonSet run on a real cluster. The amd64 image has run in Docker on one host, and the DaemonSet has not run anywhere.
 - [x] Pulled forward from v0.2: the model pack format, the loader with integrity checks and memory budget, and the model observer, tested with synthetic weights ([ADR 0007](adr/0007-models-and-detectors-as-observers.md)). No trained model exists.
 - [ ] Configuration reload on SIGHUP. Moves to M1, and keeps the last good configuration when a reload fails.
 
