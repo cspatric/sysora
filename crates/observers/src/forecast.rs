@@ -2,13 +2,13 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use sysora_event_engine::Series;
+use sysora_event_engine::{Freshness, Series};
 
 use crate::episodes::{Episodes, Hysteresis};
 use crate::format::{duration, number};
 use crate::rule::{
-    Evaluation, Origin, Rule, RuleProblem, Selector, check_finite, check_hysteresis,
-    check_identity, default_clear_after, default_raise_after, run_rule,
+    Evaluation, Origin, Rule, RuleProblem, Selector, Skip, check_finite, check_hysteresis,
+    check_identity, default_clear_after, default_raise_after, observe_window, run_rule,
 };
 use crate::{Domain, Observer, Output, Severity, Update};
 
@@ -102,13 +102,13 @@ impl ForecastRule {
         }
     }
 
-    fn evaluate(&self, series: &Series) -> Evaluation {
-        let window = series.window_last(self.window);
-        if window.len() < self.min_points {
-            return Evaluation::quiet();
-        }
+    fn evaluate(&self, series: &Series, freshness: Freshness) -> Evaluation {
+        let window = match observe_window(series, self.window, self.min_points, freshness) {
+            Ok(window) => window,
+            Err(skip) => return Evaluation::skipped(skip),
+        };
         let Some(trend) = window.trend() else {
-            return Evaluation::quiet();
+            return Evaluation::skipped(Skip::Unavailable);
         };
         if trend.r_squared < self.min_r_squared {
             return Evaluation::quiet();
@@ -201,7 +201,7 @@ impl Observer for ForecastObserver {
             };
             let selector = Selector { metric: &rule.metric, labels: &rule.labels };
             run_rule(&mut state.episodes, &origin, &selector, update, output, |series| {
-                rule.evaluate(series)
+                rule.evaluate(series, update.freshness())
             });
         }
     }

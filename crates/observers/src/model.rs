@@ -1,14 +1,13 @@
 use std::borrow::Cow;
 
-use sysora_event_engine::SeriesStore;
 use sysora_models::{InputProblem, InputSpec, LoadedModel, Model, Thresholds};
 use sysora_telemetry::{Labels, Metric, Sample, SeriesKey, Unit};
 use thiserror::Error;
 
 use crate::episodes::{Episodes, Hysteresis};
 use crate::format::number;
-use crate::rule::{Evaluation, Origin};
-use crate::{Domain, Observer, Output, Severity, Update};
+use crate::rule::{Evaluation, Origin, Skip, observe_window};
+use crate::{Domain, Observer, Outcome, Output, Severity, Update};
 
 pub const SCORE_METRIC: Metric = Metric::gauge("model.score", Unit::Ratio);
 
@@ -106,21 +105,23 @@ impl ModelObserver {
         &self.id
     }
 
-    fn score(&self, store: &SeriesStore, output: &mut Output) -> Option<f64> {
+    fn score(&self, update: &Update<'_>, output: &mut Output) -> Result<f64, Skip> {
         let window = self.input.window;
+        let freshness = update.freshness();
         let mut input = Vec::with_capacity(self.input.input_len());
         for (feature, key) in self.input.features.iter().zip(&self.features) {
-            let points = store.get(key)?.window_last(window);
-            if points.len() < window {
-                return None;
-            }
+            let series = update.store.get(key).ok_or(Skip::Insufficient)?;
+            let points = observe_window(series, window, window, freshness)?;
             input.extend(points.values().map(|value| feature.normalize(value)));
         }
         match self.model.predict(&input) {
-            Ok(values) => values.first().map(|value| f64::from(*value).clamp(0.0, 1.0)),
+            Ok(values) => values
+                .first()
+                .map(|value| f64::from(*value).clamp(0.0, 1.0))
+                .ok_or(Skip::Unavailable),
             Err(error) => {
                 output.fault(format!("model {}: {error}", self.id));
-                None
+                Err(Skip::Unavailable)
             }
         }
     }
@@ -143,28 +144,33 @@ impl Observer for ModelObserver {
 
     fn observe(&mut self, update: &Update<'_>, output: &mut Output) {
         self.episodes.begin_round();
-        let score = self.score(update.store, output);
-        if let Some(score) = score {
-            let labels = Labels::single("model", self.id.clone());
-            output.sample(Sample::new(&SCORE_METRIC, score, update.at).labeled(labels));
-        }
-        let severity = score.and_then(|score| self.severity_of(score));
-        let evaluation = score.map_or_else(Evaluation::quiet, |score| {
-            Evaluation::new(
-                severity,
-                format!(
-                    "scored {} (warning at {}, critical at {})",
-                    number(score),
-                    number(self.thresholds.warning),
-                    number(self.thresholds.critical)
-                ),
-                &[
-                    ("score", score),
-                    ("warning", self.thresholds.warning),
-                    ("critical", self.thresholds.critical),
-                ],
-            )
-        });
+        let score = match self.score(update, output) {
+            Ok(score) => score,
+            Err(skip) => {
+                self.episodes.hold(&self.score_key);
+                output.record(skip.outcome());
+                self.episodes.finish_round();
+                return;
+            }
+        };
+        output.record(Outcome::Evaluated);
+        let labels = Labels::single("model", self.id.clone());
+        output.sample(Sample::new(&SCORE_METRIC, score, update.at).labeled(labels));
+        let severity = self.severity_of(score);
+        let evaluation = Evaluation::new(
+            severity,
+            format!(
+                "scored {} (warning at {}, critical at {})",
+                number(score),
+                number(self.thresholds.warning),
+                number(self.thresholds.critical)
+            ),
+            &[
+                ("score", score),
+                ("warning", self.thresholds.warning),
+                ("critical", self.thresholds.critical),
+            ],
+        );
         if let Some(transition) = self.episodes.observe(&self.score_key, severity) {
             let origin = Origin {
                 observer: "model",
@@ -276,6 +282,40 @@ mod tests {
         assert_eq!(feed(&mut harness, &mut observer, 0.1).samples().len(), 0);
         assert_eq!(feed(&mut harness, &mut observer, 0.1).samples().len(), 0);
         assert_eq!(feed(&mut harness, &mut observer, 0.1).samples().len(), 1);
+    }
+
+    #[test]
+    fn a_missing_window_is_counted_and_a_stale_one_holds_the_incident() {
+        let mut harness = Harness::new();
+        let mut observer = observer(Box::new(MeanModel { inputs: 3 }));
+        let early = feed(&mut harness, &mut observer, 1.0);
+        assert_eq!(early.outcomes().insufficient, 1);
+        feed(&mut harness, &mut observer, 1.0);
+        let raised = feed(&mut harness, &mut observer, 1.0);
+        assert_eq!(raised.findings().len(), 1);
+        assert_eq!(raised.outcomes().evaluated, 1);
+        for _ in 0..5 {
+            let output = harness.observe(&mut observer);
+            harness.tick();
+            assert_eq!(output.findings().len(), 0);
+            assert_eq!(output.samples().len(), 0);
+            assert_eq!(output.outcomes().unavailable, 1);
+        }
+        let cleared: Vec<_> =
+            (0..3).flat_map(|_| feed(&mut harness, &mut observer, 0.0).into_parts().0).collect();
+        assert!(cleared.iter().all(|finding| finding.phase != Phase::Raised));
+        assert_eq!(cleared.last().map(|finding| finding.phase), Some(Phase::Cleared));
+    }
+
+    #[test]
+    fn a_failing_model_is_counted_as_unavailable() {
+        let mut harness = Harness::new();
+        let mut observer = observer(Box::new(BrokenModel));
+        feed(&mut harness, &mut observer, 0.5);
+        feed(&mut harness, &mut observer, 0.5);
+        let output = feed(&mut harness, &mut observer, 0.5);
+        assert_eq!(output.outcomes().unavailable, 1);
+        assert_eq!(output.outcomes().evaluated, 0);
     }
 
     #[test]

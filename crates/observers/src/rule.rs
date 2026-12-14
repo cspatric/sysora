@@ -1,11 +1,11 @@
 use std::collections::BTreeMap;
 
-use sysora_event_engine::Series;
+use sysora_event_engine::{Freshness, Observed, Series, Window};
 use sysora_telemetry::{SeriesKey, Timestamp};
 use thiserror::Error;
 
 use crate::episodes::{Episodes, Transition, Vanished};
-use crate::{Domain, Finding, Output, Phase, Severity, Subject, Update};
+use crate::{Domain, Finding, Outcome, Output, Phase, Severity, Subject, Update};
 
 pub const DEFAULT_RAISE_AFTER: u32 = 3;
 pub const DEFAULT_CLEAR_AFTER: u32 = 3;
@@ -83,15 +83,48 @@ pub(crate) struct Reading {
     pub evidence: BTreeMap<String, f64>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Skip {
+    Insufficient,
+    Unavailable,
+}
+
+impl Skip {
+    pub(crate) const fn outcome(self) -> Outcome {
+        match self {
+            Self::Insufficient => Outcome::Insufficient,
+            Self::Unavailable => Outcome::Unavailable,
+        }
+    }
+}
+
+pub(crate) fn observe_window(
+    series: &Series,
+    count: usize,
+    min_points: usize,
+    freshness: Freshness,
+) -> Result<Window, Skip> {
+    match series.observe_last(count, min_points, freshness) {
+        Observed::Ready(window) => Ok(window),
+        Observed::Insufficient { .. } => Err(Skip::Insufficient),
+        Observed::Unavailable(_) => Err(Skip::Unavailable),
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Evaluation {
     pub severity: Option<Severity>,
     pub reading: Option<Reading>,
+    pub skip: Option<Skip>,
 }
 
 impl Evaluation {
     pub(crate) fn quiet() -> Self {
         Self::default()
+    }
+
+    pub(crate) fn skipped(skip: Skip) -> Self {
+        Self { skip: Some(skip), ..Self::default() }
     }
 
     pub(crate) fn new(
@@ -100,7 +133,7 @@ impl Evaluation {
         evidence: &[(&str, f64)],
     ) -> Self {
         let evidence = evidence.iter().map(|(name, value)| ((*name).to_owned(), *value)).collect();
-        Self { severity, reading: Some(Reading { detail, evidence }) }
+        Self { severity, reading: Some(Reading { detail, evidence }), skip: None }
     }
 }
 
@@ -177,6 +210,12 @@ pub(crate) fn run_rule(
             continue;
         }
         let evaluation = evaluate(series);
+        if let Some(skip) = evaluation.skip {
+            episodes.hold(key);
+            output.record(skip.outcome());
+            continue;
+        }
+        output.record(Outcome::Evaluated);
         if let Some(transition) = episodes.observe(key, evaluation.severity) {
             output.finding(origin.finding(update.at, key, transition, evaluation.reading));
         }
