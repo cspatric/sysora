@@ -87,6 +87,10 @@ impl Locations {
         self.state_dir().join("trace.jsonl")
     }
 
+    pub fn agent_log(&self) -> PathBuf {
+        self.state_dir().join("agent.log")
+    }
+
     pub fn expand(&self, text: &str) -> PathBuf {
         match (text.strip_prefix("~/"), &self.home) {
             (Some(rest), Some(home)) => home.join(rest),
@@ -121,6 +125,7 @@ mod tests {
             PathBuf::from("/home/ana/.local/state/sysora/records.jsonl")
         );
         assert_eq!(user.trace_file(), PathBuf::from("/home/ana/.local/state/sysora/trace.jsonl"));
+        assert_eq!(user.agent_log(), PathBuf::from("/home/ana/.local/state/sysora/agent.log"));
     }
 
     #[test]
@@ -157,6 +162,7 @@ mod tests {
         assert_eq!(root.config_target(), PathBuf::from("/etc/sysora/sysora.toml"));
         assert_eq!(root.status_file(), PathBuf::from("/run/sysora/status.json"));
         assert_eq!(root.state_dir(), PathBuf::from("/var/lib/sysora"));
+        assert_eq!(root.agent_log(), PathBuf::from("/var/lib/sysora/agent.log"));
     }
 
     #[test]

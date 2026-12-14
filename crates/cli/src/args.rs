@@ -52,6 +52,13 @@ pub enum Command {
     Init(InitArgs),
     #[command(about = "Run the agent until it receives SIGINT or SIGTERM")]
     Run,
+    #[command(about = "Start or stop the agent in the background")]
+    Agent {
+        #[command(subcommand)]
+        command: AgentCommand,
+    },
+    #[command(about = "Ask the agent to stop and wait until it has")]
+    Stop(StopArgs),
     #[command(about = "Collect twice and print what the collectors see right now")]
     Snapshot(SnapshotArgs),
     #[command(about = "Print the status file written by a running agent")]
@@ -211,6 +218,26 @@ pub struct TraceArgs {
 pub struct FormatArgs {
     #[arg(long, value_enum, default_value_t = Format::Text, help = "Output format")]
     pub format: Format,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum AgentCommand {
+    #[command(about = "Start the agent in the background and wait until it reports")]
+    Start,
+    #[command(about = "Ask the agent to stop and wait until it has")]
+    Stop(StopArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct StopArgs {
+    #[arg(
+        long,
+        value_parser = sysora_telemetry::duration::parse,
+        default_value = "10s",
+        value_name = "DURATION",
+        help = "How long to wait for the agent to exit"
+    )]
+    pub timeout: Duration,
 }
 
 #[derive(Debug, Subcommand)]

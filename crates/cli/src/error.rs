@@ -7,6 +7,7 @@ use sysora_models::PackError;
 use sysora_prompt::PromptError;
 use thiserror::Error;
 
+use crate::control::ControlError;
 use crate::init::SetupError;
 
 #[derive(Debug, Error)]
@@ -31,6 +32,8 @@ pub enum CliError {
     Prompt(#[from] PromptError),
     #[error(transparent)]
     Setup(#[from] SetupError),
+    #[error(transparent)]
+    Control(#[from] ControlError),
     #[error("cannot render the configuration")]
     Render(#[from] toml::ser::Error),
     #[error("cannot write {}", .path.display())]
