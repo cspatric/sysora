@@ -1,5 +1,7 @@
 use std::io::Write;
 
+use sysora_telemetry::Timestamp;
+
 use crate::args::{AgentCommand, Cli, Command, ConfigCommand, ModelsCommand};
 use crate::{CliError, Context, Locations, Outcome, control, init};
 
@@ -15,6 +17,8 @@ pub(crate) mod snapshot;
 mod status;
 mod trace;
 mod version;
+
+pub use models::InstallError;
 
 pub fn execute(cli: Cli, out: &mut dyn Write, err: &mut dyn Write) -> Result<Outcome, CliError> {
     let Cli { config, command } = cli;
@@ -40,6 +44,9 @@ pub fn execute(cli: Cli, out: &mut dyn Write, err: &mut dyn Write) -> Result<Out
         Command::Config { command: ConfigCommand::Show } => config::show(&load()?, out),
         Command::Models { command: ModelsCommand::List } => models::list(&load()?.config, out),
         Command::Models { command: ModelsCommand::Verify } => models::verify(&load()?.config, out),
+        Command::Models { command: ModelsCommand::Install(args) } => {
+            models::install(&load()?.config, &args, Timestamp::now(), out)
+        }
         Command::Replay(args) => replay::execute(&load()?.config, &args, out, err),
     }
 }

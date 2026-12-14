@@ -1,11 +1,16 @@
 use std::io::Write;
 
 use sysora_agent::Config;
-use sysora_models::{LoadSummary, MemoryBudget, ModelPack, Tier, Verification};
+use sysora_models::{LoadSummary, Manifest, MemoryBudget, ModelPack, Tier, Verification};
 use sysora_telemetry::count_as_f64;
 
 use crate::render::{self, Table};
 use crate::{CliError, Outcome};
+
+mod install;
+
+pub use install::InstallError;
+pub(crate) use install::install;
 
 fn open(config: &Config, out: &mut dyn Write) -> Result<Option<ModelPack>, CliError> {
     match ModelPack::open(&config.models.dir) {
@@ -43,6 +48,14 @@ fn write_listing(
 ) -> Result<(), CliError> {
     let manifest = pack.manifest();
     writeln!(out, "{} {} ({})", manifest.name, manifest.version, pack.root().display())?;
+    write_models(out, manifest, summary)
+}
+
+fn write_models(
+    out: &mut dyn Write,
+    manifest: &Manifest,
+    summary: &LoadSummary,
+) -> Result<(), CliError> {
     let mut table = Table::new(&["ID", "TIER", "DOMAIN", "PARAMETERS", "MEMORY", "STATE"]);
     for loaded in &summary.loaded {
         table.row(vec![

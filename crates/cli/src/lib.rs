@@ -20,9 +20,9 @@ mod testing;
 
 pub use args::{
     AgentCommand, Cli, Command, ConfigCommand, DiagnoseArgs, Format, FormatArgs, IncidentsArgs,
-    InitArgs, ModelsCommand, SinkChoice, SnapshotArgs, StopArgs,
+    InitArgs, InstallArgs, ModelsCommand, SinkChoice, SnapshotArgs, StopArgs,
 };
-pub use commands::execute;
+pub use commands::{InstallError, execute};
 pub use context::{ConfigSource, Context, DEFAULT_CONFIG_PATH};
 pub use control::ControlError;
 pub use error::{CliError, report};

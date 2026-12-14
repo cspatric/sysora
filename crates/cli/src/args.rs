@@ -325,6 +325,16 @@ pub enum ModelsCommand {
     List,
     #[command(about = "Verify the digest of every model file")]
     Verify,
+    #[command(about = "Verify a pack and put a copy of it in the model directory")]
+    Install(InstallArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct InstallArgs {
+    #[arg(value_name = "DIR", help = "Directory with manifest.toml and the weight files")]
+    pub source: PathBuf,
+    #[arg(long, help = "Replace a model directory that already holds files, keeping a backup")]
+    pub force: bool,
 }
 
 #[cfg(test)]
@@ -474,6 +484,24 @@ mod tests {
         };
         assert_eq!(args.format, Format::Text);
         assert!(Cli::try_parse_from(["sysora", "replay"]).is_err());
+    }
+
+    #[test]
+    fn models_install_takes_a_directory_and_an_optional_force() {
+        let Command::Models { command: ModelsCommand::Install(args) } =
+            parse(&["models", "install", "/tmp/pack"]).command
+        else {
+            panic!("not an install");
+        };
+        assert_eq!(args.source, PathBuf::from("/tmp/pack"));
+        assert!(!args.force);
+        let Command::Models { command: ModelsCommand::Install(args) } =
+            parse(&["models", "install", "--force", "pack"]).command
+        else {
+            panic!("not an install");
+        };
+        assert!(args.force);
+        assert!(Cli::try_parse_from(["sysora", "models", "install"]).is_err());
     }
 
     #[test]

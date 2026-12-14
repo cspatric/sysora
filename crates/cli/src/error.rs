@@ -7,6 +7,7 @@ use sysora_models::PackError;
 use sysora_prompt::PromptError;
 use thiserror::Error;
 
+use crate::commands::InstallError;
 use crate::control::ControlError;
 use crate::history::RecordsError;
 use crate::init::SetupError;
@@ -35,6 +36,8 @@ pub enum CliError {
     Setup(#[from] SetupError),
     #[error(transparent)]
     Control(#[from] ControlError),
+    #[error(transparent)]
+    Install(#[from] InstallError),
     #[error(transparent)]
     Records(#[from] RecordsError),
     #[error("no incident has the id {0}, `sysora incidents --all` lists the ones that are known")]
