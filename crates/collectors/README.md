@@ -2,7 +2,7 @@
 
 Collectors read Linux kernel interfaces and turn them into `sysora_telemetry::Sample`s.
 
-They need no root, no network, no external commands and no eBPF: only files under `/proc`, `/sys` and the cgroup v2 tree. The one optional exception is the container name lookup of the `cgroup` collector, which is off by default and reads from a container runtime's Unix socket, see [Container names](#container-names). Every path goes through `sysora_host::HostPaths`, so the same code observes a bare-metal host, a virtual machine, a container, or a whole Kubernetes node from a `DaemonSet`, and the tests run against fake directory trees.
+They need no root, no network, no external commands and no eBPF: only files under `/proc`, `/sys` and the cgroup v2 tree, plus a `statvfs` call on each mount point that the `filesystem` collector measures. The one optional exception is the container name lookup of the `cgroup` collector, which is off by default and reads from a container runtime's Unix socket, see [Container names](#container-names). The agent opens no socket for `statvfs`, but `nfs`, `nfs4` and `cifs` are in the default `include_fstypes`, so the call can reach a network filesystem, and the kernel may then contact the file server to answer it. **Verify** on a host that has such a mount. Every path goes through `sysora_host::HostPaths`, so the same code observes a bare-metal host, a virtual machine, a container, or a whole Kubernetes node from a `DaemonSet`, and the tests run against fake directory trees.
 
 ```rust
 use sysora_collectors::{CollectorKind, CollectorsSettings};
