@@ -204,18 +204,18 @@ The values here are examples.
 [ ok ] collector limits      4 samples
 [ ok ] collector cgroup      13 samples
 [ ok ] collector process     3 samples
-[warn] models                no pack at /usr/share/sysora/models, the agent runs on its statistical observers only
+[info] models                no pack at /usr/share/sysora/models, the agent runs on its statistical observers only
 [info] status                no status file at /run/sysora/status.json, the agent is not running
 [info] sinks                 stdout
 
-15 passed, 2 informational, 1 warnings, 0 failures
+15 passed, 3 informational, 0 warnings, 0 failures
 ```
 
 | Tag | Meaning |
 | --- | --- |
 | `[ ok ]` | The check passed. |
-| `[info]` | A fact, not a problem. For example, a collector whose data source does not exist here, such as `cgroup` on a host without cgroup v2, shows its reason as `info`. |
-| `[warn]` | Something to look at: a degraded collector, no model pack, a model that the loader rejected, a stale or unreadable status file, no sink configured. |
+| `[info]` | A fact, not a problem. For example, a collector whose data source does not exist here, such as `cgroup` on a host without cgroup v2, shows its reason as `info`. So does a missing model pack: no pack has been published yet, and the agent runs on its statistical observers alone. |
+| `[warn]` | Something to look at: a degraded collector, a model that the loader rejected, a stale or unreadable status file, no sink configured. |
 | `[FAIL]` | The agent cannot do its job: no collector has a data source (usually `/proc` is not mounted where `paths.proc` points), or the model pack is present but its manifest is invalid. |
 
 The collectors run once, so rate metrics have no value yet and `disk` says so. The `environment` line is what detection found. [deployment.md](deployment.md#cloud-notes) explains it for AWS, GCP and Azure.

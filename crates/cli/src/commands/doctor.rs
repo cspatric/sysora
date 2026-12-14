@@ -108,7 +108,7 @@ fn model_checks(config: &Config) -> Vec<Check> {
         Ok(pack) => pack,
         Err(error) if error.is_missing() => {
             return vec![Check::new(
-                Level::Warn,
+                Level::Info,
                 "models",
                 format!(
                     "no pack at {}, the agent runs on its statistical observers only",
@@ -290,14 +290,14 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_pack_is_a_warning_and_a_good_pack_passes() {
+    fn a_missing_pack_is_a_fact_and_a_good_pack_passes() {
         let dir = tempfile::tempdir().unwrap();
         with_memory(dir.path());
         let mut context = context_for(dir.path());
         context.config.models =
             ModelsConfig { enabled: true, dir: dir.path().join("models"), memory_budget_mb: 100 };
         let checks = diagnose(&context, Timestamp::from_unix_millis(1_000));
-        assert_eq!(find(&checks, "models").level, Level::Warn);
+        assert_eq!(find(&checks, "models").level, Level::Info);
         fs::create_dir_all(dir.path().join("models")).unwrap();
         write_pack(&dir.path().join("models"), false);
         let checks = diagnose(&context, Timestamp::from_unix_millis(1_000));
