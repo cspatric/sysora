@@ -1,5 +1,4 @@
-use sysora_host::HostPaths;
-use sysora_telemetry::{CapabilityState, Labels, Reason, ReasonCode, Sample};
+use sysora_telemetry::{CapabilityState, Labels, Metric, Reason, ReasonCode, Sample};
 
 use crate::buffer::SampleBuffer;
 use crate::load::parse_loadavg;
@@ -7,7 +6,7 @@ use crate::math::percent_of;
 use crate::metric::{
     KERNEL_CONNTRACK_PERCENT, KERNEL_FILE_HANDLES_PERCENT, KERNEL_TASKS, KERNEL_TASKS_PERCENT,
 };
-use crate::parse::{parse_number, read_number, read_optional};
+use crate::parse::{parse_number, read_noted, read_number_noted};
 use crate::{CollectContext, CollectError, Collector};
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -19,9 +18,10 @@ impl LimitsCollector {
     }
 }
 
-fn file_handles(paths: &HostPaths) -> Result<Option<(u64, u64)>, CollectError> {
-    let path = paths.proc_path("sys/fs/file-nr");
-    let Some(text) = read_optional(&path)? else { return Ok(None) };
+fn file_handles(context: &CollectContext<'_>) -> Result<Option<(u64, u64)>, CollectError> {
+    let path = context.paths.proc_path("sys/fs/file-nr");
+    let metric = &KERNEL_FILE_HANDLES_PERCENT;
+    let Some(text) = read_noted(context, &path, metric, &Labels::new())? else { return Ok(None) };
     let numbers = text
         .split_whitespace()
         .map(|field| parse_number::<u64>(&path, "a file-nr field", field))
@@ -32,25 +32,40 @@ fn file_handles(paths: &HostPaths) -> Result<Option<(u64, u64)>, CollectError> {
     Ok(Some((*allocated, *maximum)))
 }
 
+fn number(
+    context: &CollectContext<'_>,
+    relative: &str,
+    metric: &Metric,
+    labels: &Labels,
+) -> Result<Option<u64>, CollectError> {
+    read_number_noted(context, &context.paths.proc_path(relative), metric, labels)
+}
+
 fn is_unlimited(maximum: u64) -> bool {
     maximum >= i64::MAX.unsigned_abs()
 }
 
-fn conntrack(paths: &HostPaths) -> Result<Option<f64>, CollectError> {
-    let count = read_number(&paths.proc_path("sys/net/netfilter/nf_conntrack_count"))?;
-    let maximum = read_number(&paths.proc_path("sys/net/netfilter/nf_conntrack_max"))?;
+fn conntrack(context: &CollectContext<'_>) -> Result<Option<f64>, CollectError> {
+    let metric = &KERNEL_CONNTRACK_PERCENT;
+    let labels = Labels::new();
+    let count = number(context, "sys/net/netfilter/nf_conntrack_count", metric, &labels)?;
+    let maximum = number(context, "sys/net/netfilter/nf_conntrack_max", metric, &labels)?;
     Ok(count.zip(maximum).and_then(|(count, maximum)| percent_of(count, maximum)))
 }
 
-fn total_tasks(paths: &HostPaths) -> Result<Option<u64>, CollectError> {
-    let path = paths.proc_path("loadavg");
-    let Some(text) = read_optional(&path)? else { return Ok(None) };
+fn total_tasks(context: &CollectContext<'_>) -> Result<Option<u64>, CollectError> {
+    let path = context.paths.proc_path("loadavg");
+    let Some(text) = read_noted(context, &path, &KERNEL_TASKS, &Labels::new())? else {
+        return Ok(None);
+    };
     Ok(parse_loadavg(&path, &text)?.total_tasks)
 }
 
-fn task_limit(paths: &HostPaths) -> Result<Option<u64>, CollectError> {
-    let pid_max = read_number(&paths.proc_path("sys/kernel/pid_max"))?;
-    let threads_max = read_number(&paths.proc_path("sys/kernel/threads-max"))?;
+fn task_limit(context: &CollectContext<'_>) -> Result<Option<u64>, CollectError> {
+    let metric = &KERNEL_TASKS_PERCENT;
+    let labels = Labels::new();
+    let pid_max = number(context, "sys/kernel/pid_max", metric, &labels)?;
+    let threads_max = number(context, "sys/kernel/threads-max", metric, &labels)?;
     Ok([pid_max, threads_max].into_iter().flatten().min())
 }
 
@@ -60,10 +75,9 @@ impl Collector for LimitsCollector {
     }
 
     fn collect(&mut self, context: &CollectContext<'_>) -> Result<Vec<Sample>, CollectError> {
-        let paths = context.paths;
         let mut buffer = SampleBuffer::new(context.at);
         let mut readable = 0_usize;
-        if let Some((allocated, maximum)) = file_handles(paths)? {
+        if let Some((allocated, maximum)) = file_handles(context)? {
             readable += 1;
             if is_unlimited(maximum) {
                 let reason = Reason::new(
@@ -77,14 +91,14 @@ impl Collector for LimitsCollector {
                 buffer.gauge(&KERNEL_FILE_HANDLES_PERCENT, percent);
             }
         }
-        if let Some(percent) = conntrack(paths)? {
+        if let Some(percent) = conntrack(context)? {
             readable += 1;
             buffer.gauge(&KERNEL_CONNTRACK_PERCENT, percent);
         }
-        if let Some(tasks) = total_tasks(paths)? {
+        if let Some(tasks) = total_tasks(context)? {
             readable += 1;
             buffer.count(&KERNEL_TASKS, tasks);
-            if let Some(percent) = task_limit(paths)?.and_then(|limit| percent_of(tasks, limit)) {
+            if let Some(percent) = task_limit(context)?.and_then(|limit| percent_of(tasks, limit)) {
                 buffer.gauge(&KERNEL_TASKS_PERCENT, percent);
             }
         }
@@ -125,6 +139,23 @@ mod tests {
         assert_eq!(
             signals(&context),
             [("kernel.file_handles_percent".to_owned(), CapabilityState::Unsupported)]
+        );
+    }
+
+    #[test]
+    fn a_denied_source_is_reported_and_the_others_survive() {
+        let host = host();
+        if !host.deny_proc("sys/net/netfilter/nf_conntrack_count") {
+            return;
+        }
+        let context = host.context(0);
+        let samples = LimitsCollector::new().collect(&context).unwrap();
+        assert!(!has(&samples, "kernel.conntrack_percent"));
+        assert_close(value(&samples, "kernel.file_handles_percent"), 25.0);
+        assert_close(value(&samples, "kernel.tasks"), 500.0);
+        assert_eq!(
+            signals(&context),
+            [("kernel.conntrack_percent".to_owned(), CapabilityState::Denied)]
         );
     }
 

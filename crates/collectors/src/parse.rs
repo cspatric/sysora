@@ -56,6 +56,15 @@ pub(crate) fn read_noted(
     }
 }
 
+pub(crate) fn read_number_noted(
+    context: &CollectContext<'_>,
+    path: &Path,
+    metric: &Metric,
+    labels: &Labels,
+) -> Result<Option<u64>, CollectError> {
+    read_noted(context, path, metric, labels)?.map(|text| single_number(path, &text)).transpose()
+}
+
 pub(crate) fn parse_number<T: FromStr>(
     path: &Path,
     what: &str,

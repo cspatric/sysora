@@ -14,7 +14,7 @@ use crate::metric::{
     CGROUP_PIDS_CURRENT, CGROUP_PIDS_LIMIT, CGROUP_PIDS_USED_PERCENT, CGROUP_PRESSURE_FULL_AVG10,
     CGROUP_PRESSURE_SOME_AVG10,
 };
-use crate::parse::{read_limit, read_number, read_optional, space_pairs};
+use crate::parse::{read_limit, read_noted, read_number, read_optional, space_pairs};
 use crate::pressure::parse_pressure;
 use crate::{CollectContext, CollectError, Collector, RateTracker, Step};
 
@@ -136,12 +136,18 @@ fn pids(scope: &Scope, labels: &Labels, buffer: &mut SampleBuffer) -> Result<(),
     Ok(())
 }
 
-fn pressure(scope: &Scope, labels: &Labels, buffer: &mut SampleBuffer) {
+fn pressure(
+    context: &CollectContext<'_>,
+    scope: &Scope,
+    labels: &Labels,
+    buffer: &mut SampleBuffer,
+) {
     for resource in PRESSURE_RESOURCES {
         let path = scope.directory.join(format!("{resource}.pressure"));
-        let Some(text) = read_optional(&path).ok().flatten() else { continue };
-        let Ok(parsed) = parse_pressure(&path, &text) else { continue };
         let labels = labels.with("resource", resource);
+        let noted = read_noted(context, &path, &CGROUP_PRESSURE_SOME_AVG10, &labels);
+        let Some(text) = noted.ok().flatten() else { continue };
+        let Ok(parsed) = parse_pressure(&path, &text) else { continue };
         if let Some(some) = parsed.some {
             buffer.labeled(&CGROUP_PRESSURE_SOME_AVG10, &labels, some.avg10);
         }
@@ -258,7 +264,7 @@ impl CgroupCollector {
                 failure.get_or_insert(error);
             }
         }
-        pressure(scope, &labels, &mut buffer);
+        pressure(context, scope, &labels, &mut buffer);
         (buffer.finish(), failure)
     }
 }
@@ -429,6 +435,21 @@ mod tests {
         assert!(!has(&samples, "cgroup.memory_current_bytes"));
         assert_close(own(&samples, "cgroup.pids_current"), 25.0);
         assert_close(own(&samples, "cgroup.cpu_limit_cores"), 0.5);
+    }
+
+    #[test]
+    fn a_denied_pressure_file_is_reported_for_its_resource() {
+        let host = host();
+        if !host.deny_sys(&format!("{SELF_DIR}/memory.pressure")) {
+            return;
+        }
+        let context = host.context(0);
+        let samples = CgroupCollector::default().collect(&context).unwrap();
+        assert_eq!(count(&samples, "cgroup.pressure_some_avg10"), 1);
+        assert_eq!(
+            signals(&context),
+            [("cgroup.pressure_some_avg10".to_owned(), CapabilityState::Denied)]
+        );
     }
 
     #[test]
