@@ -31,5 +31,5 @@ Exit codes are `0` for success, `1` for a failed check, an unhealthy agent or an
 ## Output
 
 - Command results go to stdout. Diagnostics and errors go to stderr, prefixed with `error:`.
-- `snapshot --format json` and `status --format json` print machine readable output, one object per line for `snapshot`.
+- `snapshot`, `status`, `replay` and `trace` take `--format json` and print machine readable output. `snapshot` prints one object per sample and `replay` the records of a sink as JSON lines, with its summary on stderr. `status` and `trace` print one object.
 - `run` writes records as JSON lines to the configured sinks and logs to stderr, in the format chosen by `[logging]`.
