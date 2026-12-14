@@ -81,8 +81,8 @@ Conceptual, except the rows marked v0.1. The v0.1 agent runs every collector on 
 
 | Item | Budget | Notes |
 |---|---|---|
-| Record file sink | 64 MiB per file, 3 rotated | Limit in the code: up to about 256 MiB including the active file. There is no free-space guard, and a failed write is counted in `agent.sink_errors` |
-| Series recorder for training data | Off by default. 1 GiB rotating when on | Needed by experiment E0 and the training pipeline |
+| Record file sink | 64 MiB per file, 3 rotated | Limit in the code: up to about 256 MiB including the active file. There is no free-space guard, and a failed write is counted in `agent.sink_errors_total` |
+| Series recorder for training data | Off by default. 64 MiB per file with 3 rotated, about 256 MiB, when on | Limit in the code, the defaults of `recorder.max_bytes` and `recorder.keep`. Needed by experiment E0 and the training pipeline |
 | Network | None by default | The agent is local first. A Hub link has a target of 5 KiB/s average and 64 KiB/s in bursts |
 | OpenTelemetry export | Off unless configured | Conceptual: v0.1 has no export. Optional integration, never required |
 
