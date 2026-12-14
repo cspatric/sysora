@@ -1,0 +1,42 @@
+# sysora
+
+Sysora is a read-only observer for Linux hosts. It reads procfs, sysfs and cgroup v2, keeps a bounded history of every series, and writes findings and incidents as JSON lines. It needs no OpenTelemetry collector, Grafana, Prometheus or network access.
+
+This package installs the `sysora` command. The command is a small Node launcher that starts the native binary shipped in a platform package, `@sysora/cli-linux-x64` or `@sysora/cli-linux-arm64`. The binary is statically linked, so it runs on glibc and musl distributions alike.
+
+## Install
+
+```bash
+npm install -g sysora
+sysora version
+sysora doctor
+```
+
+Requirements: Linux on x86_64 or aarch64, and Node.js 20 or later for the launcher. Installing on another operating system fails with an `EBADPLATFORM` error.
+
+Installing runs no script and downloads nothing beyond the npm packages. Do not install with `--omit=optional`: the native binary is an optional dependency, and the launcher stops with a message that says so when it is missing.
+
+## Use
+
+```bash
+sysora snapshot
+sysora run
+sysora status
+```
+
+`sysora run` keeps going until SIGINT or SIGTERM. The agent reads `/etc/sysora/sysora.toml` when it exists, or the file named by `--config` or `SYSORA_CONFIG`. It runs read-only and does not execute commands on the host.
+
+The launcher forwards its arguments to the binary without a shell, passes the termination signals to it, and exits with the same status.
+
+## What this release does not include
+
+No trained model ships with this version, so every finding comes from the statistical detectors. Remediation, the Hub and the Reasoner do not exist yet.
+
+## Documentation
+
+- Commands: https://github.com/cspatric/sysora/blob/main/docs/cli.md
+- Configuration: https://github.com/cspatric/sysora/blob/main/docs/configuration.md
+- Deployment, including systemd and Kubernetes: https://github.com/cspatric/sysora/blob/main/docs/deployment.md
+- Source and issues: https://github.com/cspatric/sysora
+
+Licensed under Apache-2.0.
