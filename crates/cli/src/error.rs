@@ -8,6 +8,7 @@ use sysora_prompt::PromptError;
 use thiserror::Error;
 
 use crate::control::ControlError;
+use crate::history::RecordsError;
 use crate::init::SetupError;
 
 #[derive(Debug, Error)]
@@ -34,6 +35,10 @@ pub enum CliError {
     Setup(#[from] SetupError),
     #[error(transparent)]
     Control(#[from] ControlError),
+    #[error(transparent)]
+    Records(#[from] RecordsError),
+    #[error("no incident has the id {0}, `sysora incidents --all` lists the ones that are known")]
+    UnknownIncident(String),
     #[error("cannot render the configuration")]
     Render(#[from] toml::ser::Error),
     #[error("cannot write {}", .path.display())]

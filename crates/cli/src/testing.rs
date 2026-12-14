@@ -3,14 +3,23 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use safetensors::tensor::{Dtype, View, serialize};
-use sysora_agent::{Config, ModelsConfig};
+use sysora_agent::{Agent, Config, ModelsConfig, SinkConfig, StatusConfig};
 use sysora_host::HostPaths;
 use sysora_models::sha256_hex;
+use sysora_observers::{IncidentConfig, ObserversConfig};
 use sysora_prompt::testing::ScriptedTerminal;
 use sysora_telemetry::Timestamp;
 
 use crate::init::Session;
 use crate::locations::Locations;
+
+const FIRST_ROUND_MILLIS: u64 = 1_700_000_000_000;
+const ROUND_MILLIS: u64 = 10_000;
+const TOTAL_KIB: u64 = 1_000_000;
+
+pub(crate) fn at(round: u64) -> Timestamp {
+    Timestamp::from_unix_millis(FIRST_ROUND_MILLIS + round * ROUND_MILLIS)
+}
 
 pub(crate) struct Host {
     dir: tempfile::TempDir,
@@ -34,6 +43,60 @@ impl Host {
 
     pub(crate) fn home(&self) -> PathBuf {
         self.path().join("home")
+    }
+
+    pub(crate) fn records_path(&self) -> PathBuf {
+        self.path().join("records.jsonl")
+    }
+
+    pub(crate) fn status_path(&self) -> PathBuf {
+        self.path().join("run/status.json")
+    }
+
+    pub(crate) fn set_memory_used(&self, percent: u64) {
+        let available = TOTAL_KIB - TOTAL_KIB * percent / 100;
+        fs::write(
+            self.path().join("proc/meminfo"),
+            format!(
+                "MemTotal: {TOTAL_KIB} kB\nMemAvailable: {available} kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n"
+            ),
+        )
+        .unwrap();
+    }
+
+    pub(crate) fn agent_config(&self) -> Config {
+        Config {
+            paths: HostPaths::under(self.path()),
+            sinks: vec![SinkConfig::File {
+                path: self.records_path(),
+                max_bytes: 64 * 1024 * 1024,
+                keep: 3,
+            }],
+            status: StatusConfig { enabled: true, path: self.status_path() },
+            models: ModelsConfig { enabled: false, ..ModelsConfig::default() },
+            observers: ObserversConfig {
+                incidents: IncidentConfig {
+                    cooldown: std::time::Duration::from_secs(30),
+                    ..IncidentConfig::default()
+                },
+                ..ObserversConfig::default()
+            },
+            ..Config::default()
+        }
+    }
+
+    pub(crate) fn run_agent(&self, plan: &[(u64, u64)]) -> Config {
+        let config = self.agent_config();
+        let mut agent = Agent::new(config.clone()).unwrap();
+        let mut round = 0;
+        for (percent, rounds) in plan {
+            self.set_memory_used(*percent);
+            for _ in 0..*rounds {
+                agent.tick(at(round));
+                round += 1;
+            }
+        }
+        config
     }
 
     pub(crate) fn session(&self) -> Session {

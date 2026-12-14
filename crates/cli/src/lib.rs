@@ -5,6 +5,7 @@ mod commands;
 mod context;
 mod control;
 mod error;
+mod history;
 mod init;
 mod locations;
 mod logging;
@@ -17,13 +18,14 @@ mod welcome;
 mod testing;
 
 pub use args::{
-    AgentCommand, Cli, Command, ConfigCommand, Format, FormatArgs, InitArgs, ModelsCommand,
-    SinkChoice, SnapshotArgs, StopArgs,
+    AgentCommand, Cli, Command, ConfigCommand, Format, FormatArgs, IncidentsArgs, InitArgs,
+    ModelsCommand, SinkChoice, SnapshotArgs, StopArgs,
 };
 pub use commands::execute;
 pub use context::{ConfigSource, Context, DEFAULT_CONFIG_PATH};
 pub use control::ControlError;
 pub use error::{CliError, report};
+pub use history::RecordsError;
 pub use init::SetupError;
 pub use locations::Locations;
 pub use outcome::Outcome;

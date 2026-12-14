@@ -26,6 +26,7 @@ sysora-cloud.workspace = true
 sysora-collectors.workspace = true
 sysora-host.workspace = true
 sysora-models.workspace = true
+sysora-observers.workspace = true
 sysora-prompt.workspace = true
 sysora-telemetry.workspace = true
 thiserror.workspace = true

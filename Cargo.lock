@@ -503,6 +503,7 @@ dependencies = [
  "sysora-collectors",
  "sysora-host",
  "sysora-models",
+ "sysora-observers",
  "sysora-prompt",
  "sysora-telemetry",
  "tempfile",

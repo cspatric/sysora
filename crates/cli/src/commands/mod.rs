@@ -6,6 +6,7 @@ use crate::{CliError, Context, Locations, Outcome, control, init};
 mod config;
 mod doctor;
 mod health;
+mod incidents;
 mod models;
 mod replay;
 mod run;
@@ -30,6 +31,7 @@ pub fn execute(cli: Cli, out: &mut dyn Write, err: &mut dyn Write) -> Result<Out
         }
         Command::Snapshot(args) => snapshot::execute(&load()?.config, &args, out, err),
         Command::Status(args) => status::execute(&load()?.config, &args, out),
+        Command::Incidents(args) => incidents::execute(&load()?.config, &args, out, err),
         Command::Health => health::execute(&load()?.config, err),
         Command::Doctor => doctor::execute(&load()?, out),
         Command::Config { command: ConfigCommand::Check } => config::check(&load()?, out),

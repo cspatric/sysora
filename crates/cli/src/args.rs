@@ -63,6 +63,8 @@ pub enum Command {
     Snapshot(SnapshotArgs),
     #[command(about = "Print the status file written by a running agent")]
     Status(FormatArgs),
+    #[command(about = "List the incidents the agent has opened, or show one in detail")]
+    Incidents(IncidentsArgs),
     #[command(about = "Exit 0 when the agent is running and its status is fresh")]
     Health,
     #[command(about = "Check the configuration, the host and the installed models")]
@@ -216,6 +218,43 @@ pub struct TraceArgs {
 
 #[derive(Debug, Args)]
 pub struct FormatArgs {
+    #[arg(long, value_enum, default_value_t = Format::Text, help = "Output format")]
+    pub format: Format,
+}
+
+#[derive(Clone, Debug, Args)]
+pub struct IncidentsArgs {
+    #[arg(value_name = "ID", help = "Show this incident in detail instead of listing them")]
+    pub id: Option<String>,
+    #[arg(
+        long,
+        conflicts_with_all = ["id", "since"],
+        help = "Include the incidents that are resolved"
+    )]
+    pub all: bool,
+    #[arg(
+        long,
+        conflicts_with = "id",
+        value_parser = sysora_telemetry::duration::parse,
+        value_name = "DURATION",
+        help = "Include the incidents that were resolved within this time"
+    )]
+    pub since: Option<Duration>,
+    #[arg(
+        long,
+        value_name = "PATH",
+        help = "Records file of a file sink, repeatable (default: the file sinks of the configuration)"
+    )]
+    pub records: Vec<PathBuf>,
+    #[arg(
+        long,
+        conflicts_with = "id",
+        default_value_t = 50,
+        value_parser = clap::value_parser!(u64).range(1..),
+        value_name = "COUNT",
+        help = "Most incidents to list"
+    )]
+    pub limit: u64,
     #[arg(long, value_enum, default_value_t = Format::Text, help = "Output format")]
     pub format: Format,
 }
@@ -425,6 +464,60 @@ mod tests {
         assert_eq!(args.wait, Duration::from_millis(250));
         assert_eq!(args.format, Format::Json);
         assert_eq!(args.prefix.as_deref(), Some("mem."));
+    }
+
+    #[test]
+    fn incidents_lists_by_default_and_takes_filters_or_one_id() {
+        let Command::Incidents(args) = parse(&["incidents"]).command else {
+            panic!("not incidents");
+        };
+        assert_eq!(args.id, None);
+        assert!(!args.all);
+        assert_eq!(args.since, None);
+        assert_eq!(args.records, Vec::<PathBuf>::new());
+        assert_eq!(args.limit, 50);
+        assert_eq!(args.format, Format::Text);
+
+        let Command::Incidents(args) = parse(&[
+            "incidents",
+            "--since",
+            "2h",
+            "--records",
+            "a.jsonl",
+            "--records",
+            "b.jsonl",
+            "--limit",
+            "5",
+            "--format",
+            "json",
+        ])
+        .command
+        else {
+            panic!("not incidents");
+        };
+        assert_eq!(args.since, Some(Duration::from_secs(7_200)));
+        assert_eq!(args.records, [PathBuf::from("a.jsonl"), PathBuf::from("b.jsonl")]);
+        assert_eq!((args.limit, args.format), (5, Format::Json));
+
+        let Command::Incidents(args) =
+            parse(&["incidents", "memory-1", "--format", "json"]).command
+        else {
+            panic!("not incidents");
+        };
+        assert_eq!(args.id.as_deref(), Some("memory-1"));
+    }
+
+    #[test]
+    fn incidents_rejects_contradictory_or_empty_options() {
+        let fail = |arguments: &[&str]| {
+            Cli::try_parse_from(std::iter::once("sysora").chain(arguments.iter().copied())).is_err()
+        };
+        assert!(fail(&["incidents", "--all", "--since", "1h"]));
+        assert!(fail(&["incidents", "memory-1", "--all"]));
+        assert!(fail(&["incidents", "memory-1", "--since", "1h"]));
+        assert!(fail(&["incidents", "memory-1", "--limit", "3"]));
+        assert!(fail(&["incidents", "--limit", "0"]));
+        assert!(fail(&["incidents", "--since", "soon"]));
     }
 
     #[test]
