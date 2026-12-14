@@ -1,3 +1,5 @@
+#![doc = include_str!("../README.md")]
+
 mod banner;
 mod capabilities;
 mod error;
