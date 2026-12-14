@@ -20,6 +20,10 @@ pub enum ConfigProblem {
     EmptyStatusPath,
     #[error("models.memory_budget_mb must be greater than zero")]
     NoModelBudget,
+    #[error("recorder.path is empty")]
+    EmptyRecorderPath,
+    #[error("recorder.max_bytes must be greater than zero")]
+    EmptyRecorderLimit,
     #[error("logging.level {0:?} is not one of error, warn, info, debug, trace")]
     LogLevel(String),
     #[error(transparent)]

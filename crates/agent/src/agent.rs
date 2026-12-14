@@ -14,6 +14,7 @@ use tracing::{debug, info, warn};
 
 use crate::metric::{LastTick, Vitals};
 use crate::publisher::Publisher;
+use crate::recorder::Recorder;
 use crate::schedule::Schedule;
 use crate::status::{CollectorReport, StoreReport};
 use crate::{
@@ -64,6 +65,7 @@ impl AgentBuilder {
             config.agent.interval = header.interval();
             config.sinks.clear();
             config.status.enabled = false;
+            config.recorder.enabled = false;
         }
         config.validate().map_err(ConfigError::Invalid)?;
         let environment = environment
@@ -83,6 +85,20 @@ impl AgentBuilder {
             let started_at = Timestamp::now();
             (started_at, boot_id(started_at), resource_of(&environment))
         };
+        let recorder = config
+            .recorder
+            .enabled
+            .then(|| {
+                let header = TraceHeader::new(
+                    env!("CARGO_PKG_VERSION"),
+                    boot_id.clone(),
+                    started_at,
+                    config.agent.interval,
+                    resource.clone(),
+                );
+                Recorder::open(&config.recorder, header)
+            })
+            .transpose()?;
         Ok(Agent {
             resource,
             collectors: config.collectors.build(),
@@ -92,6 +108,7 @@ impl AgentBuilder {
             models: models.status,
             status_file,
             status_failing: false,
+            recorder,
             started_at,
             boot_id,
             sequence: 0,
@@ -128,6 +145,7 @@ pub struct Agent {
     models: ModelsStatus,
     status_file: Option<StatusFile>,
     status_failing: bool,
+    recorder: Option<Recorder>,
     started_at: Timestamp,
     boot_id: String,
     sequence: u64,
@@ -191,6 +209,9 @@ impl Agent {
         collection.changes.iter().for_each(log_capability_change);
         let mut samples = collection.samples;
         samples.extend(self.vitals().samples(at));
+        if let Some(recorder) = &mut self.recorder {
+            recorder.record(at, &samples, &collection.discontinuities);
+        }
         self.analyze(at, &samples, &collection.discontinuities, collector_errors, started)
     }
 
@@ -332,6 +353,7 @@ impl Agent {
             observers: self.pipeline.stats(),
             models: self.models.clone(),
             sinks: self.publisher.statuses(),
+            recorder: self.recorder.as_ref().map(Recorder::status),
             store: StoreReport::of(&self.store),
             incidents: self.incidents.open_incidents().cloned().collect(),
         }

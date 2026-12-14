@@ -10,7 +10,7 @@ use sysora_event_engine::SeriesStore;
 use sysora_observers::{Incident, ObserverStats};
 use sysora_telemetry::{CapabilityReport, CapabilityState, Reason, Timestamp};
 
-use crate::{ModelsStatus, SinkStatus, StatusError, TickReport};
+use crate::{ModelsStatus, RecorderStatus, SinkStatus, StatusError, TickReport};
 
 const STALE_AFTER_INTERVALS: u32 = 3;
 
@@ -116,6 +116,8 @@ pub struct StatusReport {
     pub observers: Vec<ObserverStats>,
     pub models: ModelsStatus,
     pub sinks: Vec<SinkStatus>,
+    #[serde(default)]
+    pub recorder: Option<RecorderStatus>,
     pub store: StoreReport,
     pub incidents: Vec<Incident>,
 }
@@ -226,6 +228,7 @@ mod tests {
             observers: Vec::new(),
             models: ModelsStatus::Loaded(LoadSummary::default()),
             sinks: vec![SinkStatus { name: "stdout".to_owned(), failing: false }],
+            recorder: None,
             store: StoreReport { series: 80, ..StoreReport::default() },
             incidents: Vec::new(),
         }
