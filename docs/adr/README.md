@@ -33,6 +33,7 @@ An ADR captures one significant decision: the context, the choice, and its conse
 | [0017](0017-container-names-from-the-runtime-socket.md) | Container names from the runtime socket, off by default (an exception to point 5 of ADR 0008) | Proposed |
 | [0018](0018-operator-authority-in-a-policy-file.md) | The operator's authority is written in a policy file that the agent cannot write | Proposed |
 | [0019](0019-interactive-setup-in-the-cli.md) | Guided setup is a command of the binary, not an install script | Proposed |
+| [0020](0020-process-control-through-the-status-file.md) | Process control through the status file | Proposed |
 
 ## Planned
 
