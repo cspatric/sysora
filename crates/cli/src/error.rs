@@ -73,7 +73,11 @@ pub fn report(error: &dyn Error) -> String {
 
 impl CliError {
     pub fn is_broken_pipe(&self) -> bool {
-        matches!(self, Self::Output(source) if source.kind() == io::ErrorKind::BrokenPipe)
+        match self {
+            Self::Output(source) => source.kind() == io::ErrorKind::BrokenPipe,
+            Self::Encode(source) => source.io_error_kind() == Some(io::ErrorKind::BrokenPipe),
+            _ => false,
+        }
     }
 }
 
@@ -89,6 +93,27 @@ mod tests {
         let closed = CliError::from(io::Error::from(io::ErrorKind::BrokenPipe));
         assert!(closed.is_broken_pipe());
         let other = CliError::from(io::Error::from(io::ErrorKind::PermissionDenied));
+        assert!(!other.is_broken_pipe());
+    }
+
+    #[test]
+    fn a_closed_pipe_is_recognised_when_json_was_being_written_to_it() {
+        struct Closed;
+
+        impl io::Write for Closed {
+            fn write(&mut self, _bytes: &[u8]) -> io::Result<usize> {
+                Err(io::Error::from(io::ErrorKind::BrokenPipe))
+            }
+
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let closed = CliError::from(serde_json::to_writer(Closed, &1).unwrap_err());
+        assert!(closed.is_broken_pipe());
+        let unsupported = std::collections::BTreeMap::from([((1, 2), 3)]);
+        let other = CliError::from(serde_json::to_string(&unsupported).unwrap_err());
         assert!(!other.is_broken_pipe());
     }
 
