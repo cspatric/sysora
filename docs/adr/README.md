@@ -32,6 +32,7 @@ An ADR captures one significant decision: the context, the choice, and its conse
 | [0016](0016-traces-as-the-input-of-the-analysis.md) | Traces as the input of the analysis | Accepted |
 | [0017](0017-container-names-from-the-runtime-socket.md) | Container names from the runtime socket, off by default (an exception to point 5 of ADR 0008) | Proposed |
 | [0018](0018-operator-authority-in-a-policy-file.md) | The operator's authority is written in a policy file that the agent cannot write | Proposed |
+| [0019](0019-interactive-setup-in-the-cli.md) | Guided setup is a command of the binary, not an install script | Proposed |
 
 ## Planned
 
@@ -45,4 +46,4 @@ The v0.1 observer agent exists (see the [roadmap](../roadmap.md#v01--observer-ag
 - The policy language, and where the policy engine is enforced. [ADR 0018](0018-operator-authority-in-a-policy-file.md) proposes where the operator writes the policy and how the file is protected.
 - Sandbox backends and their escape test suites.
 - MCP: transports, authorization and pinning.
-- Distribution: release signing and the npm wrapper. The container image, the static binaries and the systemd unit exist, and model delivery is decided in [ADR 0006](0006-ship-small-models-with-the-install.md).
+- Distribution: release signing and the npm wrapper. The container image, the static binaries and the systemd unit exist, and model delivery is decided in [ADR 0006](0006-ship-small-models-with-the-install.md). [ADR 0019](0019-interactive-setup-in-the-cli.md) proposes where the first-run setup lives.
