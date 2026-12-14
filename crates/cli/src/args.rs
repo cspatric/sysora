@@ -76,7 +76,7 @@ pub enum Command {
         #[command(subcommand)]
         command: ConfigCommand,
     },
-    #[command(about = "Inspect the installed model pack")]
+    #[command(about = "Inspect the installed model pack, or install one")]
     Models {
         #[command(subcommand)]
         command: ModelsCommand,
