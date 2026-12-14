@@ -210,7 +210,7 @@ Costs below are from the [budgets](budgets.md#cost-classes-of-a-source) page, me
 | TE-3 | No benchmarks and no overhead regression test in CI. The 4 GB host benchmark with and without the agent has not been run | code, roadmap | P0 | M1, experiment E1 |
 | TE-4 | No Lab, no fault injection, no ground truth, no baseline comparison. Nothing shows that the 47 rules beat a plain threshold | code | P0 for research | M8, experiments E0 and E2 |
 | TE-5 | The DaemonSet has not run on a real cluster, and the image has run only in Docker on one host | roadmap | P2 | v0.1 close-out |
-| TE-6 | The release workflow ran once, for `v0.1.0-alpha.1`. Signing and provenance have never run, and the first npm publication is manual | roadmap | P2 | M10 |
+| TE-6 | The release workflow ran once, for `v0.1.0-alpha.1`. Signing and provenance have never run, the three npm packages were published by hand, and the `npm` job of the workflow has not run | roadmap | P2 | M10 |
 
 ### Metric correctness
 
