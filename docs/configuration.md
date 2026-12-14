@@ -244,15 +244,15 @@ At the defaults the points of all series take at most 360 × 4096 × 16 bytes, a
 | `memory` | `<proc>/meminfo` | `mem.*`, `swap.*` |
 | `vmstat` | `<proc>/vmstat` | `vm.*` |
 | `pressure` | `<proc>/pressure/cpu`, `memory`, `io` | `pressure.*` |
-| `load` | `<proc>/loadavg` | `load.*` |
+| `load` | `<proc>/loadavg`, `<sys>/devices/system/cpu/online` | `load.*` |
 | `uptime` | `<proc>/uptime` | `host.uptime_seconds` |
 | `cpu` | `<proc>/stat` | `cpu.*` |
 | `filesystem` | the mounts file under `<proc>`, then `statvfs` under `<root>` | `fs.*` |
 | `disk` | `<proc>/diskstats`, `<sys>/block` | `disk.*` |
 | `network` | `<proc>/net/dev`, `<sys>/class/net/<name>/operstate` | `net.*` per interface |
-| `tcp` | `<proc>/net/snmp` | `net.tcp_*` |
+| `tcp` | `<proc>/net/snmp`, `<proc>/net/netstat` | `net.tcp_*` |
 | `limits` | `<proc>/sys/fs/file-nr`, `<proc>/sys/net/netfilter/nf_conntrack_*`, `<proc>/loadavg`, `<proc>/sys/kernel/pid_max`, `threads-max` | `kernel.*` |
-| `cgroup` | cgroup v2 files under `<sys>/fs/cgroup`, and the container runtime's socket when `names` is enabled | `cgroup.*` |
+| `cgroup` | `<proc>/self/cgroup` when `include_self` is true, cgroup v2 files under `<sys>/fs/cgroup`, and the container runtime's socket when `names` is enabled | `cgroup.*` |
 | `process` | `<proc>/self/statm`, `stat`, `status`, `fd` | `agent.memory_rss_bytes`, `agent.cpu_percent`, `agent.open_files`, `agent.threads` |
 
 Rates and percentages that depend on the previous round, such as `cpu.usage_percent` and every `*_per_second` metric, appear from the second round. The full list of metrics, with their units and labels, is in [Observability](observability.md#what-the-v01-agent-collects).
