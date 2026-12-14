@@ -32,7 +32,7 @@ unknown field `agnet`, expected one of `agent`, `paths`, `store`, `collectors`, 
 | [`observers`](#observers) | detector sections, default rules, custom rules and incident grouping |
 | [`models`](#models) | whether to load the installed model pack, where it is, and the memory budget |
 | [`sinks`](#sinks) | where records go |
-| [`status`](#status) | the status file that `sysora status` and `sysora health` read |
+| [`status`](#status) | the status file that `sysora status`, `sysora health`, `sysora agent start` and `sysora stop` use |
 | [`recorder`](#recorder) | the trace of each round's input, for replay |
 | [`logging`](#logging) | the level and the format of the agent's own logs |
 
@@ -414,12 +414,12 @@ For `kind = "file"`:
 
 ## `status`
 
-The agent rewrites the status file after every round, and once more when it stops with `running` set to false. The write is atomic: a temporary file, then a rename. `sysora status` prints it, and `sysora health` reads it.
+The agent rewrites the status file after every round, and once more when it stops with `running` set to false. The write is atomic: a temporary file, then a rename. `sysora status` prints it, and `sysora health` reads it. The report names the process of the agent in `pid`, and `sysora agent start` and `sysora stop` find the agent through it, see [`agent stop` and `stop`](cli.md#agent-stop-and-stop).
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `enabled` | boolean | `true` | Write the status file. With `false`, `sysora status` has nothing to read and `sysora health` always fails. |
-| `path` | path | `"/run/sysora/status.json"` | Where to write it. The directory is created if the agent may. In a container with a read-only root filesystem, mount a writable volume there. |
+| `enabled` | boolean | `true` | Write the status file. With `false`, `sysora status` has nothing to read, `sysora health` always fails, and `sysora agent start` and `sysora stop` refuse to run, because they cannot find the agent. |
+| `path` | path | `"/run/sysora/status.json"` | Where to write it. The directory is created if the agent may. In a container with a read-only root filesystem, mount a writable volume there. `sysora agent start` creates the directory and a probe file in it before it starts the agent, and refuses when that fails. |
 
 ## `recorder`
 
