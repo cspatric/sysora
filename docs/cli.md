@@ -215,7 +215,7 @@ The values here are examples.
 | --- | --- |
 | `[ ok ]` | The check passed. |
 | `[info]` | A fact, not a problem. For example, a collector whose data source does not exist here, such as `cgroup` on a host without cgroup v2, shows its reason as `info`. |
-| `[warn]` | Something to look at: a degraded collector, no model pack, a stale or unreadable status file, no sink configured. |
+| `[warn]` | Something to look at: a degraded collector, no model pack, a model that the loader rejected, a stale or unreadable status file, no sink configured. |
 | `[FAIL]` | The agent cannot do its job: no collector has a data source (usually `/proc` is not mounted where `paths.proc` points), or the model pack is present but its manifest is invalid. |
 
 The collectors run once, so rate metrics have no value yet and `disk` says so. The `environment` line is what detection found. [deployment.md](deployment.md#cloud-notes) explains it for AWS, GCP and Azure.
