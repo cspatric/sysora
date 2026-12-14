@@ -1,4 +1,19 @@
 from .alerts import Alert, AlertError, parse_alerts, read_alerts
+from .metrics import (
+    Estimate,
+    EvaluationError,
+    FaultOutcome,
+    Interval,
+    RunScore,
+    bootstrap,
+    estimate,
+    false_alarms_per_day,
+    median_delay_seconds,
+    paired_difference,
+    precision,
+    recall,
+    score_run,
+)
 from .timeline import Fault, Timeline, TimelineError, parse_timeline, read_timeline
 from .trace import (
     Interruption,
@@ -14,8 +29,13 @@ from .trace import (
 __all__ = [
     "Alert",
     "AlertError",
+    "Estimate",
+    "EvaluationError",
     "Fault",
+    "FaultOutcome",
     "Interruption",
+    "Interval",
+    "RunScore",
     "Series",
     "Tick",
     "Timeline",
@@ -24,9 +44,17 @@ __all__ = [
     "TraceError",
     "TraceHeader",
     "TraceReader",
+    "bootstrap",
+    "estimate",
+    "false_alarms_per_day",
     "load_trace",
+    "median_delay_seconds",
+    "paired_difference",
     "parse_alerts",
     "parse_timeline",
+    "precision",
     "read_alerts",
     "read_timeline",
+    "recall",
+    "score_run",
 ]
