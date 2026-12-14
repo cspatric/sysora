@@ -4,7 +4,7 @@ The `sysora` binary comes from the `sysora-cli` crate. It is a thin shell over t
 
 The version is `0.1.0-alpha.1`, a pre-release. Install it with `npm install -g sysora@next`, or download a static binary from the [release](https://github.com/cspatric/sysora/releases/tag/v0.1.0-alpha.1), or build one from source with `cargo build --release -p sysora-cli`, or run it with `cargo run -p sysora-cli -- <command>`. [Deployment](deployment.md) covers the other ways to install it.
 
-This page describes the repository. These are not in the `0.1.0-alpha.1` binaries: the commands `init`, `agent start`, `agent stop`, `stop`, `incidents`, `diagnose` and `models install`, the first-run menu, the user configuration file, exit code 130, the `pid` field of the status file, and the `[info]` line that `doctor` prints when no configuration file exists. They need a build from source, or a pre-release newer than `0.1.0-alpha.1`.
+This page describes the repository. These are not in the `0.1.0-alpha.1` binaries: the commands `init`, `agent start`, `agent stop`, `stop`, `incidents`, `diagnose`, `models install` and `completions`, the first-run menu, the user configuration file, exit code 130, the `pid` field of the status file, and the `[info]` line that `doctor` prints when no configuration file exists. They need a build from source, or a pre-release newer than `0.1.0-alpha.1`.
 
 ## Conventions
 
@@ -47,6 +47,7 @@ sysora [--config <PATH>] <COMMAND>
 | [`models install`](#models-install) | Verify a pack and copy it to the model directory. |
 | [`replay`](#replay-and-trace) | Run the analysis again over a recorded trace. |
 | [`trace`](#replay-and-trace) | Summarise a recorded trace. |
+| [`completions`](#completions) | Print the completion script of a shell. |
 | [`version`](#version) | Print the version and the build target. |
 
 ## `init`
@@ -903,6 +904,31 @@ $ sysora trace TRACE [--format text|json]
 `trace` prints the header of a trace and counts its rounds, series, values and interruptions. With `--format json` it prints the same as one JSON object.
 
 Both exit 1 with `error: <message>`. The message names the file only when it cannot be read, as in `cannot read <path>: <cause>`. A damaged record, a second header and a reference to a series that the trace never declared are reported with their line number, as in `line 3 is not a valid trace line: <cause>`. An empty trace, a first line that is not a header and a schema that this build does not read are reported without the file name or a line. A last line cut short, which is what a crash leaves, is not an error: the rounds before it are used and the output says so.
+
+## `completions`
+
+```console
+$ sysora completions SHELL
+```
+
+Prints the completion script of a shell on stdout. `SHELL` is `bash`, `elvish`, `fish`, `powershell` or `zsh`. The script is generated from the same command tree as `--help`, so it offers every command, subcommand and flag that the binary has, the values of the options that take a fixed set (`--format`, `--sink`, `--log-level`), the shells of `completions` itself, and file or directory names where an argument is a path. It does not read the configuration and writes nothing.
+
+Put the output where the shell looks for completions, then open a new shell:
+
+| Shell | Where the usual setups look |
+| --- | --- |
+| `bash` | `~/.local/share/bash-completion/completions/sysora`, or `source <(sysora completions bash)` in `~/.bashrc` |
+| `zsh` | a file named `_sysora` in a directory of `$fpath`, before `compinit` runs |
+| `fish` | `~/.config/fish/completions/sysora.fish` |
+
+```console
+$ mkdir -p ~/.local/share/bash-completion/completions
+$ sysora completions bash > ~/.local/share/bash-completion/completions/sysora
+```
+
+An unknown or missing `SHELL` is a usage error and exits 2, with the list of shells on stderr for an unknown one. A closed pipe, as in `sysora completions bash | head`, exits 0.
+
+**Verify.** The bash script was sourced in bash 5.2 and its function completed command names, subcommands (`agent s` gives `start` and `stop`) and the values of `--format` and `--sink`. The tests repeat that on every run when `bash` is installed. No other shell was run: zsh, fish, elvish and PowerShell were not available, so those four scripts are `clap_complete` output that nobody checked here, and the locations in the table are the usual ones, not checked either.
 
 ## `version`
 
