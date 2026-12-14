@@ -331,7 +331,7 @@ No trained model exists yet, so no pack ships with v0.1. The image and the insta
 
 1. Put the directory where `models.dir` points, `/usr/share/sysora/models` by default.
 2. Check it: `sysora models verify` compares every digest, and `sysora models list` shows which models load within `models.memory_budget_mb`.
-3. Restart the agent. The configuration and the pack are read once at start, and reloading is Conceptual.
+3. Restart the agent. The configuration and the pack are read once at start, and reloading is Conceptual. Do not send `SIGHUP` to ask for a reload: the agent does not handle it, and the signal ends the process.
 
 `sysora doctor` and the `models` line of `sysora status` show the result. A pack that fails a check is rejected and the agent keeps running.
 

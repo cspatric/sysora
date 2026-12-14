@@ -176,4 +176,4 @@ let mut agent = Agent::builder(Config::load("/etc/sysora/sysora.toml")?)
 agent.run(&shutdown);
 ```
 
-`Shutdown::listen` turns `SIGINT` and `SIGTERM` into a graceful stop. `Shutdown::new` gives a handle you can trigger yourself. Reloading the configuration without a restart is not implemented yet.
+`Shutdown::listen` turns `SIGINT` and `SIGTERM` into a graceful stop. `Shutdown::new` gives a handle you can trigger yourself. Reloading the configuration without a restart is not implemented yet, and the agent does not handle `SIGHUP`, so that signal ends it at once.
