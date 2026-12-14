@@ -244,7 +244,7 @@ images:
     newTag: 0.1.0
 ```
 
-Image tags from the release workflow are the version without the leading `v`, such as `0.1.0` for the tag `v0.1.0`, and `major.minor`. Apply it:
+Image tags from the release workflow are the version without the leading `v`, such as `0.1.0` for the tag `v0.1.0`, and `major.minor`. The workflow also sets `latest=auto`, so a release that is not a pre-release should move `latest` too. The rule belongs to `docker/metadata-action`, which makes the tags, so **Verify** it on the first release. Apply it:
 
 ```console
 $ kubectl apply -k deploy/kubernetes
