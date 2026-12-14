@@ -32,7 +32,7 @@ assert!(duration::parse("90").is_err());
 
 ## Conventions
 
-- Metric names are dotted, lower case, and end with the unit when it is not a plain count, for example `mem.available_bytes` or `cpu.usage_percent`.
+- Metric names are dotted, lower case, and end with the unit when it is not a plain count, for example `mem.available_bytes` or `cpu.usage_percent`. There are two exceptions: the pressure averages, such as `pressure.some_avg10` and `cgroup.pressure_full_avg10`, end with their averaging window and have the unit `percent`, and `model.score` has the unit `ratio`.
 - Values are `f64`. Counters keep their raw total; rates are separate gauges.
 - Labels are bounded by the collectors that create them, so the number of series stays predictable.
 - The crate has no dependency besides `serde` and performs no I/O.
