@@ -38,7 +38,7 @@ Once per `agent.interval`, 10 seconds by default, the agent runs its collectors 
 - A collector that fails does not stop the others. It is retried after skipping 1, then 2, then 4 rounds, and so on up to 32, and `sysora status` shows its state.
 - A collector whose data source is missing or cannot be read, and that has never worked, is shown as `unavailable` and is not counted as an error. One that worked before and then fails is `degraded`.
 - Rates and percentages that need two readings, such as `cpu.usage_percent`, the `*_stall_percent` metrics and every `*_per_second` metric, appear from the second round.
-- Samples stay in memory. Only findings and incidents leave the agent, as records.
+- Samples stay in memory. The recorder, which is off by default, is the exception: it writes the samples of every round to a trace file on the host, see [Recording and replay](recording.md). Only findings and incidents are written as records, to the sinks.
 
 ### Collector metrics
 
