@@ -32,8 +32,13 @@ function npm(args, environment) {
 
 test(
   'the staged packages install from tarballs and the installed command runs the binary',
-  { skip: skipReason(), timeout: INSTALL_TIMEOUT_MS },
+  { timeout: INSTALL_TIMEOUT_MS },
   (t) => {
+    const reason = skipReason();
+    if (reason) {
+      t.skip(reason);
+      return;
+    }
     const root = makeTempDir();
     t.after(() => removeDir(root));
     const artifacts = path.join(root, 'dist');
