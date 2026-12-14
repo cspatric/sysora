@@ -8,11 +8,13 @@ This package installs the `sysora` command. The command is a small Node launcher
 
 ```bash
 npm install -g sysora
-sysora version
+sysora init
 sysora doctor
 ```
 
 While the versions are prereleases, ask for the `next` tag: `npm install -g sysora@next`.
+
+`sysora init` asks a few questions about the host and writes a configuration file. Installing runs no script, so the setup starts when you run `sysora`: with no argument, on a terminal, before any configuration file exists, it opens a menu that offers the setup and a host check.
 
 Requirements: Linux on x86_64 or aarch64, and Node.js 20 or later for the launcher. Installing on another operating system fails with an `EBADPLATFORM` error.
 
@@ -26,7 +28,7 @@ sysora run
 sysora status
 ```
 
-`sysora run` keeps going until SIGINT or SIGTERM. The agent reads `/etc/sysora/sysora.toml` when it exists, or the file named by `--config` or `SYSORA_CONFIG`. It runs read-only and does not execute commands on the host.
+`sysora run` keeps going until SIGINT or SIGTERM. The agent reads the file named by `--config` or `SYSORA_CONFIG`. Without either, it reads the first file that exists of `$XDG_CONFIG_HOME/sysora/sysora.toml` or `~/.config/sysora/sysora.toml` (root never reads it) and `/etc/sysora/sysora.toml`. It runs read-only and does not execute commands on the host.
 
 The launcher forwards its arguments to the binary without a shell. It passes SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGUSR1, SIGUSR2 and SIGALRM to the binary, and it exits with the same status, or ends with the same signal. Arguments must be valid UTF-8: Node decodes them before the launcher sees them, so other bytes reach the binary as U+FFFD.
 
