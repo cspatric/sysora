@@ -110,20 +110,20 @@ Kind is `gauge` for a value that can rise and fall, and `counter` for a total th
 | limits | `kernel.conntrack_percent` | gauge | `percent` |  |
 | limits | `kernel.tasks` | gauge | `count` |  |
 | limits | `kernel.tasks_percent` | gauge | `percent` |  |
-| cgroup | `cgroup.memory_current_bytes` | gauge | `bytes` | `cgroup` |
-| cgroup | `cgroup.memory_working_set_bytes` | gauge | `bytes` | `cgroup` |
-| cgroup | `cgroup.memory_limit_bytes` | gauge | `bytes` | `cgroup` |
-| cgroup | `cgroup.memory_used_percent` | gauge | `percent` | `cgroup` |
-| cgroup | `cgroup.memory_oom_kills_total` | counter | `count` | `cgroup` |
-| cgroup | `cgroup.memory_limit_hits_total` | counter | `count` | `cgroup` |
-| cgroup | `cgroup.cpu_usage_cores` | gauge | `cores` | `cgroup` |
-| cgroup | `cgroup.cpu_limit_cores` | gauge | `cores` | `cgroup` |
-| cgroup | `cgroup.cpu_throttled_percent` | gauge | `percent` | `cgroup` |
-| cgroup | `cgroup.pids_current` | gauge | `count` | `cgroup` |
-| cgroup | `cgroup.pids_limit` | gauge | `count` | `cgroup` |
-| cgroup | `cgroup.pids_used_percent` | gauge | `percent` | `cgroup` |
-| cgroup | `cgroup.pressure_some_avg10` | gauge | `percent` | `cgroup`, `resource` |
-| cgroup | `cgroup.pressure_full_avg10` | gauge | `percent` | `cgroup`, `resource` |
+| cgroup | `cgroup.memory_current_bytes` | gauge | `bytes` | `cgroup`, `container` (optional) |
+| cgroup | `cgroup.memory_working_set_bytes` | gauge | `bytes` | `cgroup`, `container` (optional) |
+| cgroup | `cgroup.memory_limit_bytes` | gauge | `bytes` | `cgroup`, `container` (optional) |
+| cgroup | `cgroup.memory_used_percent` | gauge | `percent` | `cgroup`, `container` (optional) |
+| cgroup | `cgroup.memory_oom_kills_total` | counter | `count` | `cgroup`, `container` (optional) |
+| cgroup | `cgroup.memory_limit_hits_total` | counter | `count` | `cgroup`, `container` (optional) |
+| cgroup | `cgroup.cpu_usage_cores` | gauge | `cores` | `cgroup`, `container` (optional) |
+| cgroup | `cgroup.cpu_limit_cores` | gauge | `cores` | `cgroup`, `container` (optional) |
+| cgroup | `cgroup.cpu_throttled_percent` | gauge | `percent` | `cgroup`, `container` (optional) |
+| cgroup | `cgroup.pids_current` | gauge | `count` | `cgroup`, `container` (optional) |
+| cgroup | `cgroup.pids_limit` | gauge | `count` | `cgroup`, `container` (optional) |
+| cgroup | `cgroup.pids_used_percent` | gauge | `percent` | `cgroup`, `container` (optional) |
+| cgroup | `cgroup.pressure_some_avg10` | gauge | `percent` | `cgroup`, `resource`, `container` (optional) |
+| cgroup | `cgroup.pressure_full_avg10` | gauge | `percent` | `cgroup`, `resource`, `container` (optional) |
 | process | `agent.memory_rss_bytes` | gauge | `bytes` |  |
 | process | `agent.cpu_percent` | gauge | `percent` |  |
 | process | `agent.open_files` | gauge | `count` |  |
@@ -142,6 +142,8 @@ A collector never replaces a missing or impossible reading with a number. The ru
 - **`mem.available_bytes` and `mem.used_percent`** are omitted on a kernel that does not print `MemAvailable`. Total and swap are still reported.
 - **`cgroup.memory_working_set_bytes`** and its percentage are omitted when `memory.stat` has no `inactive_file`, because without it the value would be `memory.current`.
 - **The `cgroup` label `self`** names the cgroup the agent runs in. When the agent reads the host's tree and that cgroup is the root, which the kernel marks by the absence of `cgroup.events`, the label is `root` and the series cover the whole host.
+- **The `container` label** is added to every `cgroup.*` series of a scope when `collectors.cgroup.names` is enabled and the container runtime lists the container. Its value is the container's name, limited to `[A-Za-z0-9][A-Za-z0-9_.-]{0,127}`. The `cgroup` label stays the path and is the identity of the scope. A scope that is not a container, a container that the runtime does not list, and every round in which the lookup failed have no `container` label, and the agent never invents one. When a lookup fails and a later one succeeds, the series of that scope change identity once, from `cgroup` alone to `cgroup` and `container`, and the new series starts without history. A renamed container keeps its first name until it is recreated. See [`collectors.cgroup.names`](configuration.md#collectorscgroupnames).
+- **Cgroup paths that are missing or cut by `max_cgroups`** mark the `cgroup` source degraded, with the reason `not_present` or `limited` and a note that names at most three paths. The series of the other cgroups are still reported. A wildcard that matches nothing is not reported. See [What the cgroup collector reports](configuration.md#what-the-cgroup-collector-reports).
 - **Scope.** In a container, load, task counts, `vmstat`, PSI and `meminfo` describe the host unless the runtime virtualizes them, and connection tracking is per network namespace. `cpu.cores` and `load.per_core_1m` count the host's CPUs and not the cgroup quota.
 - **Input limits.** A file larger than 8 MiB is refused and marks its collector degraded with the reason `limited`. A number that cannot be a measurement, such as a load average that is not finite or negative, is a parse error. A `statvfs` available count with its top bit set reads as zero available, as `df` does.
 
