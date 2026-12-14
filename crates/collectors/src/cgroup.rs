@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::io;
 use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -62,6 +63,49 @@ fn is_contained(path: &str) -> bool {
     Path::new(path).components().all(|component| {
         matches!(component, Component::Normal(_) | Component::RootDir | Component::CurDir)
     })
+}
+
+const NAMED_PATHS: usize = 3;
+
+fn counted(count: usize, one: &str, many: &str) -> String {
+    format!("{count} {}", if count == 1 { one } else { many })
+}
+
+fn summarize(paths: &[String]) -> String {
+    let shown: Vec<&str> = paths.iter().take(NAMED_PATHS).map(String::as_str).collect();
+    match paths.len().saturating_sub(NAMED_PATHS) {
+        0 => shown.join(", "),
+        rest => format!("{} and {rest} more", shown.join(", ")),
+    }
+}
+
+#[derive(Debug, Default)]
+struct Findings {
+    reasons: Vec<Reason>,
+}
+
+impl Findings {
+    fn add(&mut self, code: ReasonCode, detail: impl Into<String>) {
+        self.reasons.push(Reason::new(code, detail));
+    }
+
+    fn append(&mut self, other: Self) {
+        self.reasons.extend(other.reasons);
+    }
+
+    fn into_reason(self) -> Option<Reason> {
+        let mut reasons = self.reasons.into_iter();
+        let first = reasons.next()?;
+        let detail =
+            reasons.fold(first.detail, |joined, next| format!("{joined}; {}", next.detail));
+        Some(Reason::new(first.code, detail))
+    }
+}
+
+#[derive(Debug)]
+struct Selection {
+    scopes: Vec<Scope>,
+    findings: Findings,
 }
 
 fn cpu_limit_cores(text: &str) -> Option<f64> {
@@ -169,7 +213,7 @@ impl CgroupCollector {
         Self { settings, rates: RateTracker::new() }
     }
 
-    fn scopes(&self, paths: &HostPaths) -> Result<Vec<Scope>, CollectError> {
+    fn select(&self, paths: &HostPaths) -> Result<Selection, CollectError> {
         let root = paths.cgroup_root();
         if !root.join("cgroup.controllers").exists() {
             return Err(CollectError::Unsupported(format!(
@@ -177,32 +221,95 @@ impl CgroupCollector {
                 root.display()
             )));
         }
-        let mut scopes = Vec::new();
+        let mut found = Vec::new();
         if self.settings.include_self {
             let own = read_optional(&paths.proc_path("self/cgroup"))?;
             if let Some(relative) = own.as_deref().and_then(self_cgroup_path) {
-                let label = own_label(&root, relative);
-                scopes.push(Scope { label: label.to_owned(), directory: root.join(relative) });
+                let directory = root.join(relative);
+                if directory.is_dir() {
+                    found.push(Scope { label: own_label(&root, relative).to_owned(), directory });
+                }
             }
         }
+        let mut missing = Vec::new();
+        let mut capped = Vec::new();
+        let mut unreadable = Vec::new();
         for configured in self.settings.paths.iter().filter(|path| is_contained(path)) {
             if glob::has_wildcard(configured) {
-                scopes.extend(
-                    glob::expand(&root, configured)
+                let expansion = glob::expand(&root, configured);
+                if expansion.capped {
+                    capped.push(configured.clone());
+                }
+                unreadable.extend(expansion.unreadable);
+                found.extend(
+                    expansion
+                        .matches
                         .into_iter()
                         .map(|label| Scope { directory: root.join(&label), label }),
                 );
             } else {
                 let directory = root.join(configured.trim_start_matches('/'));
-                scopes.push(Scope { label: configured.clone(), directory });
+                if directory.is_dir() {
+                    found.push(Scope { label: configured.clone(), directory });
+                } else {
+                    missing.push(configured.clone());
+                }
             }
         }
         let mut labels = HashSet::new();
-        Ok(scopes
-            .into_iter()
-            .filter(|scope| scope.directory.is_dir() && labels.insert(scope.label.clone()))
-            .take(self.settings.max_cgroups)
-            .collect())
+        found.retain(|scope| labels.insert(scope.label.clone()));
+        let kept = found.len().min(self.settings.max_cgroups);
+        let dropped: Vec<String> =
+            found.split_off(kept).into_iter().map(|scope| scope.label).collect();
+        let mut listed = HashSet::new();
+        missing.retain(|path| listed.insert(path.clone()));
+        let mut findings = Findings::default();
+        if let Some(first) = unreadable.first() {
+            let code = if first.kind == io::ErrorKind::PermissionDenied {
+                ReasonCode::PermissionDenied
+            } else {
+                ReasonCode::Faulted
+            };
+            let directories: Vec<String> = unreadable
+                .iter()
+                .map(|entry| {
+                    if entry.directory.is_empty() {
+                        "the cgroup root".to_owned()
+                    } else {
+                        entry.directory.clone()
+                    }
+                })
+                .collect();
+            findings.add(code, format!("cannot list {}: {}", summarize(&directories), first.kind));
+        }
+        if !missing.is_empty() {
+            let noun = counted(
+                missing.len(),
+                "configured cgroup directory",
+                "configured cgroup directories",
+            );
+            findings
+                .add(ReasonCode::NotPresent, format!("{noun} not found: {}", summarize(&missing)));
+        }
+        if !dropped.is_empty() {
+            let noun = counted(dropped.len(), "cgroup", "cgroups");
+            let detail = format!(
+                "max_cgroups is {}: {noun} not measured: {}",
+                self.settings.max_cgroups,
+                summarize(&dropped)
+            );
+            findings.add(ReasonCode::Limited, detail);
+        }
+        if !capped.is_empty() {
+            let noun = counted(capped.len(), "wildcard path", "wildcard paths");
+            let detail = format!(
+                "{noun} reached the scan limit of {} entries per directory, so cgroups may be missing: {}",
+                glob::MAX_DIRECTORY_ENTRIES,
+                summarize(&capped)
+            );
+            findings.add(ReasonCode::Limited, detail);
+        }
+        Ok(Selection { scopes: found, findings })
     }
 
     fn key(scope: &Scope, field: &str) -> String {
@@ -286,7 +393,7 @@ impl Collector for CgroupCollector {
     }
 
     fn collect(&mut self, context: &CollectContext<'_>) -> Result<Vec<Sample>, CollectError> {
-        let scopes = self.scopes(context.paths)?;
+        let Selection { scopes, findings: selection } = self.select(context.paths)?;
         let mut samples = Vec::new();
         let mut first_failure = None;
         let mut read_any = false;
@@ -301,28 +408,35 @@ impl Collector for CgroupCollector {
         let present: HashSet<&str> = scopes.iter().map(|scope| scope.label.as_str()).collect();
         self.rates
             .retain(|key| key.split_once('\0').is_some_and(|(label, _)| present.contains(label)));
+        let mut findings = Findings::default();
         match first_failure {
-            Some((_, error)) if !read_any => Err(error),
+            Some((_, error)) if !read_any => return Err(error),
             Some((label, error)) => {
                 let (_, code) = error.capability();
-                let detail = format!("cgroup {label}: {error}");
-                context.notes().degrade(Reason::new(code, detail));
-                Ok(samples)
+                findings.add(code, format!("cgroup {label}: {error}"));
             }
-            None => Ok(samples),
+            None => {}
         }
+        findings.append(selection);
+        if let Some(reason) = findings.into_reason() {
+            context.notes().degrade(reason);
+        }
+        Ok(samples)
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
     use sysora_telemetry::{CapabilityState, GapReason, ReasonCode};
 
     use super::{CgroupCollector, CgroupSettings, cpu_limit_cores, is_contained, self_cgroup_path};
-    use crate::Collector;
     use crate::testing::{
         FakeHost, assert_close, count, degradations, has, interruptions, signals, value_where,
     };
+    use crate::{CollectContext, Collector};
 
     const SELF_DIR: &str = "fs/cgroup/system.slice/app.service";
 
@@ -611,6 +725,10 @@ mod tests {
         }
     }
 
+    fn notes_of(context: &CollectContext<'_>) -> Vec<(ReasonCode, String)> {
+        degradations(context).into_iter().map(|reason| (reason.code, reason.detail)).collect()
+    }
+
     fn scopes_of(samples: &[sysora_telemetry::Sample]) -> Vec<String> {
         samples
             .iter()
@@ -657,8 +775,11 @@ mod tests {
     #[test]
     fn a_wildcard_that_matches_nothing_is_not_an_error() {
         let settings = only(&["system.slice/podman-*.scope", "missing.slice/*"], 16);
-        let samples = CgroupCollector::new(settings).collect(&container_host().context(0)).unwrap();
+        let host = container_host();
+        let context = host.context(0);
+        let samples = CgroupCollector::new(settings).collect(&context).unwrap();
         assert_eq!(samples, Vec::new());
+        assert_eq!(notes_of(&context), []);
     }
 
     #[test]
@@ -716,26 +837,257 @@ mod tests {
     }
 
     #[test]
-    fn escaping_and_missing_paths_are_ignored() {
+    fn escaping_paths_are_ignored_without_a_note() {
         let host = host();
-        let settings = CgroupSettings {
-            include_self: false,
-            paths: vec!["../../etc".to_owned(), "does/not/exist".to_owned()],
-            max_cgroups: 16,
-        };
-        let samples = CgroupCollector::new(settings).collect(&host.context(0)).unwrap();
+        let context = host.context(0);
+        let settings = only(&["../../etc", "a/../../b", "../*"], 16);
+        let samples = CgroupCollector::new(settings).collect(&context).unwrap();
         assert_eq!(samples, Vec::new());
+        assert_eq!(notes_of(&context), []);
     }
 
     #[test]
-    fn the_cgroup_cap_keeps_the_first_scopes() {
+    fn a_missing_literal_path_degrades_the_source() {
+        let host = host();
+        let context = host.context(0);
+        let samples =
+            CgroupCollector::new(only(&["does/not/exist"], 16)).collect(&context).unwrap();
+        assert_eq!(samples, Vec::new());
+        assert_eq!(
+            notes_of(&context),
+            [(
+                ReasonCode::NotPresent,
+                "1 configured cgroup directory not found: does/not/exist".to_owned()
+            )]
+        );
+    }
+
+    #[test]
+    fn a_literal_path_that_is_not_a_directory_counts_as_missing() {
+        let host = container_host();
+        let context = host.context(0);
+        let settings = only(&["system.slice/docker-eee.scope"], 16);
+        let samples = CgroupCollector::new(settings).collect(&context).unwrap();
+        assert_eq!(samples, Vec::new());
+        assert_eq!(
+            notes_of(&context),
+            [(
+                ReasonCode::NotPresent,
+                "1 configured cgroup directory not found: system.slice/docker-eee.scope".to_owned()
+            )]
+        );
+    }
+
+    #[test]
+    fn missing_paths_make_one_note_that_names_three_and_counts_the_rest() {
+        let table = [
+            (vec!["m1"], "1 configured cgroup directory not found: m1"),
+            (vec!["m1", "m2", "m3"], "3 configured cgroup directories not found: m1, m2, m3"),
+            (
+                vec!["m1", "m2", "m3", "m4"],
+                "4 configured cgroup directories not found: m1, m2, m3 and 1 more",
+            ),
+            (
+                vec!["m1", "m2", "m3", "m4", "m5"],
+                "5 configured cgroup directories not found: m1, m2, m3 and 2 more",
+            ),
+            (vec!["m1", "m1", "m2"], "2 configured cgroup directories not found: m1, m2"),
+        ];
+        for (paths, detail) in table {
+            let host = host();
+            let context = host.context(0);
+            let settings = only(&paths, 16);
+            CgroupCollector::new(settings).collect(&context).unwrap();
+            assert_eq!(
+                notes_of(&context),
+                [(ReasonCode::NotPresent, detail.to_owned())],
+                "{paths:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn healthy_paths_are_still_measured_when_another_is_missing() {
+        let host = container_host();
+        let context = host.context(0);
+        let settings = only(&["system.slice/docker-aaa.scope", "gone"], 16);
+        let samples = CgroupCollector::new(settings).collect(&context).unwrap();
+        assert_eq!(scopes_of(&samples), ["system.slice/docker-aaa.scope"]);
+        assert_eq!(
+            notes_of(&context),
+            [(ReasonCode::NotPresent, "1 configured cgroup directory not found: gone".to_owned())]
+        );
+    }
+
+    #[test]
+    fn a_missing_path_is_reported_again_on_every_round() {
+        let host = host();
+        let mut collector = CgroupCollector::new(only(&["gone"], 16));
+        for seconds in [0, 10, 20] {
+            let context = host.context(seconds);
+            collector.collect(&context).unwrap();
+            assert_eq!(notes_of(&context).len(), 1, "round at {seconds}");
+        }
+    }
+
+    #[test]
+    fn a_path_that_appears_later_stops_being_reported() {
+        let host = host();
+        let mut collector = CgroupCollector::new(only(&["late"], 16));
+        let first = host.context(0);
+        collector.collect(&first).unwrap();
+        assert_eq!(notes_of(&first).len(), 1);
+        scope_files(&host, "fs/cgroup/late", 1, 1, 0);
+        let second = host.context(10);
+        let samples = collector.collect(&second).unwrap();
+        assert_eq!(scopes_of(&samples), ["late"]);
+        assert_eq!(notes_of(&second), []);
+    }
+
+    #[test]
+    fn the_cgroup_cap_keeps_the_first_scopes_and_says_what_it_left_out() {
         let host = host();
         scope_files(&host, "fs/cgroup/other", 1, 1, 0);
         let settings =
             CgroupSettings { include_self: true, paths: vec!["other".to_owned()], max_cgroups: 1 };
-        let samples = CgroupCollector::new(settings).collect(&host.context(0)).unwrap();
+        let context = host.context(0);
+        let samples = CgroupCollector::new(settings).collect(&context).unwrap();
         assert_eq!(count(&samples, "cgroup.pids_current"), 1);
         assert_close(own(&samples, "cgroup.pids_current"), 25.0);
+        assert_eq!(
+            notes_of(&context),
+            [(ReasonCode::Limited, "max_cgroups is 1: 1 cgroup not measured: other".to_owned())]
+        );
+    }
+
+    #[test]
+    fn a_wildcard_cut_by_the_cap_names_what_was_not_measured() {
+        let host = container_host();
+        let context = host.context(0);
+        let settings = only(&["system.slice/docker-*.scope"], 1);
+        let samples = CgroupCollector::new(settings).collect(&context).unwrap();
+        assert_eq!(scopes_of(&samples), ["system.slice/docker-aaa.scope"]);
+        assert_eq!(
+            notes_of(&context),
+            [(
+                ReasonCode::Limited,
+                "max_cgroups is 1: 2 cgroups not measured: \
+                 system.slice/docker-bbb.scope, system.slice/docker-ccc.scope"
+                    .to_owned()
+            )]
+        );
+    }
+
+    #[test]
+    fn the_cap_note_names_three_scopes_and_counts_the_rest() {
+        let host = host();
+        for index in 1..=6 {
+            scope_files(&host, &format!("fs/cgroup/pods/p{index}"), 1, 1, 0);
+        }
+        let context = host.context(0);
+        let samples = CgroupCollector::new(only(&["pods/*"], 1)).collect(&context).unwrap();
+        assert_eq!(scopes_of(&samples), ["pods/p1"]);
+        assert_eq!(
+            notes_of(&context),
+            [(
+                ReasonCode::Limited,
+                "max_cgroups is 1: 5 cgroups not measured: pods/p2, pods/p3, pods/p4 and 2 more"
+                    .to_owned()
+            )]
+        );
+    }
+
+    #[test]
+    fn a_selection_that_exactly_fills_the_cap_is_not_reported() {
+        let host = container_host();
+        let context = host.context(0);
+        let settings = only(&["system.slice/docker-*.scope"], 3);
+        let samples = CgroupCollector::new(settings).collect(&context).unwrap();
+        assert_eq!(count(&samples, "cgroup.pids_current"), 3);
+        assert_eq!(notes_of(&context), []);
+    }
+
+    #[test]
+    fn findings_of_one_round_share_one_note_that_keeps_the_first_code() {
+        let host = container_host();
+        let context = host.context(0);
+        let settings = only(&["gone", "system.slice/docker-*.scope"], 1);
+        CgroupCollector::new(settings).collect(&context).unwrap();
+        assert_eq!(
+            notes_of(&context),
+            [(
+                ReasonCode::NotPresent,
+                "1 configured cgroup directory not found: gone; \
+                 max_cgroups is 1: 2 cgroups not measured: \
+                 system.slice/docker-bbb.scope, system.slice/docker-ccc.scope"
+                    .to_owned()
+            )]
+        );
+    }
+
+    #[test]
+    fn a_broken_scope_and_a_missing_path_share_one_note() {
+        let host = host();
+        host.sys("fs/cgroup/broken/memory.current", "lots\n");
+        let settings = CgroupSettings {
+            include_self: true,
+            paths: vec!["broken".to_owned(), "gone".to_owned()],
+            max_cgroups: 16,
+        };
+        let context = host.context(0);
+        CgroupCollector::new(settings).collect(&context).unwrap();
+        let notes = notes_of(&context);
+        assert_eq!(notes.len(), 1);
+        assert!(notes[0].1.starts_with("cgroup broken: "), "{notes:?}");
+        assert!(
+            notes[0].1.ends_with("; 1 configured cgroup directory not found: gone"),
+            "{notes:?}"
+        );
+    }
+
+    #[test]
+    fn an_unreadable_directory_under_a_wildcard_degrades_with_permission_denied() {
+        let host = container_host();
+        let slice = host.paths().cgroup_root().join("system.slice");
+        fs::set_permissions(&slice, fs::Permissions::from_mode(0o000)).unwrap();
+        let denied = fs::read_dir(&slice).is_err();
+        let context = host.context(0);
+        let settings = only(&["system.slice/docker-*.scope"], 16);
+        let samples = CgroupCollector::new(settings).collect(&context).unwrap();
+        fs::set_permissions(&slice, fs::Permissions::from_mode(0o755)).unwrap();
+        if !denied {
+            return;
+        }
+        assert_eq!(samples, Vec::new());
+        assert_eq!(
+            notes_of(&context),
+            [(
+                ReasonCode::PermissionDenied,
+                "cannot list system.slice: permission denied".to_owned()
+            )]
+        );
+    }
+
+    #[test]
+    fn a_directory_larger_than_the_scan_limit_is_reported_as_limited() {
+        let host = host();
+        let big = host.paths().cgroup_root().join("big");
+        fs::create_dir_all(&big).unwrap();
+        for index in 0..=crate::glob::MAX_DIRECTORY_ENTRIES {
+            fs::create_dir(big.join(format!("c{index}"))).unwrap();
+        }
+        let context = host.context(0);
+        CgroupCollector::new(only(&["big/c*"], 16)).collect(&context).unwrap();
+        let notes = notes_of(&context);
+        assert_eq!(notes.len(), 1);
+        assert_eq!(notes[0].0, ReasonCode::Limited);
+        assert!(
+            notes[0].1.ends_with(
+                "; 1 wildcard path reached the scan limit of 4096 entries per directory, \
+                 so cgroups may be missing: big/c*"
+            ),
+            "{notes:?}"
+        );
     }
 
     #[test]
@@ -768,7 +1120,7 @@ mod tests {
         let mut collector = CgroupCollector::default();
         collector.collect(&host.context(0)).unwrap();
         assert!(!collector.rates.is_empty());
-        std::fs::remove_dir_all(host.paths().cgroup_root().join("system.slice")).unwrap();
+        fs::remove_dir_all(host.paths().cgroup_root().join("system.slice")).unwrap();
         let samples = collector.collect(&host.context(10)).unwrap();
         assert_eq!(samples, Vec::new());
         assert!(collector.rates.is_empty());

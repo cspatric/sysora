@@ -1,7 +1,21 @@
 use std::fs;
+use std::io;
 use std::path::Path;
 
 pub(crate) const MAX_DIRECTORY_ENTRIES: usize = 4096;
+
+#[derive(Debug)]
+pub(crate) struct Unreadable {
+    pub(crate) directory: String,
+    pub(crate) kind: io::ErrorKind,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct Expansion {
+    pub(crate) matches: Vec<String>,
+    pub(crate) capped: bool,
+    pub(crate) unreadable: Vec<Unreadable>,
+}
 
 pub(crate) fn has_wildcard(pattern: &str) -> bool {
     pattern.contains('*')
@@ -38,26 +52,54 @@ fn join(base: &str, name: &str) -> String {
     if base.is_empty() { name.to_owned() } else { format!("{base}/{name}") }
 }
 
-fn list_matching(root: &Path, base: &str, pattern: &str, cap: usize) -> Vec<String> {
-    let Ok(entries) = fs::read_dir(root.join(base)) else { return Vec::new() };
-    let mut names: Vec<String> = entries
-        .take(cap)
-        .filter_map(Result::ok)
-        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
-        .filter_map(|entry| entry.file_name().into_string().ok())
-        .filter(|name| matches(pattern, name))
-        .collect();
+fn is_absent(kind: io::ErrorKind) -> bool {
+    matches!(kind, io::ErrorKind::NotFound | io::ErrorKind::NotADirectory)
+}
+
+fn list_matching(
+    root: &Path,
+    base: &str,
+    pattern: &str,
+    cap: usize,
+    expansion: &mut Expansion,
+) -> Vec<String> {
+    let entries = match fs::read_dir(root.join(base)) {
+        Ok(entries) => entries,
+        Err(error) => {
+            if !is_absent(error.kind()) {
+                expansion
+                    .unreadable
+                    .push(Unreadable { directory: base.to_owned(), kind: error.kind() });
+            }
+            return Vec::new();
+        }
+    };
+    let mut names = Vec::new();
+    for (scanned, entry) in entries.enumerate() {
+        if scanned == cap {
+            expansion.capped = true;
+            break;
+        }
+        let Ok(entry) = entry else { continue };
+        if entry.file_type().is_ok_and(|kind| kind.is_dir())
+            && let Ok(name) = entry.file_name().into_string()
+            && matches(pattern, &name)
+        {
+            names.push(name);
+        }
+    }
     names.sort_unstable();
     names.into_iter().map(|name| join(base, &name)).collect()
 }
 
-fn expand_capped(root: &Path, pattern: &str, cap: usize) -> Vec<String> {
+fn expand_capped(root: &Path, pattern: &str, cap: usize) -> Expansion {
+    let mut expansion = Expansion::default();
     let mut frontier = vec![String::new()];
     for component in pattern.split('/').filter(|part| !part.is_empty() && *part != ".") {
         let mut next = Vec::new();
         for base in &frontier {
             if has_wildcard(component) {
-                next.extend(list_matching(root, base, component, cap));
+                next.extend(list_matching(root, base, component, cap, &mut expansion));
             } else {
                 let path = join(base, component);
                 if root.join(&path).is_dir() {
@@ -65,21 +107,27 @@ fn expand_capped(root: &Path, pattern: &str, cap: usize) -> Vec<String> {
                 }
             }
         }
-        next.truncate(cap);
+        if next.len() > cap {
+            next.truncate(cap);
+            expansion.capped = true;
+        }
         frontier = next;
     }
-    frontier
+    expansion.matches = frontier;
+    expansion
 }
 
-pub(crate) fn expand(root: &Path, pattern: &str) -> Vec<String> {
+pub(crate) fn expand(root: &Path, pattern: &str) -> Expansion {
     expand_capped(root, pattern, MAX_DIRECTORY_ENTRIES)
 }
 
 #[cfg(test)]
 mod tests {
     use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::Path;
 
-    use super::{expand, expand_capped, has_wildcard, matches};
+    use super::{Expansion, expand, expand_capped, has_wildcard, matches};
 
     fn tree(directories: &[&str], files: &[&str]) -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
@@ -92,6 +140,10 @@ mod tests {
             fs::write(path, "").unwrap();
         }
         dir
+    }
+
+    fn matched(root: &Path, pattern: &str) -> Vec<String> {
+        expand(root, pattern).matches
     }
 
     #[test]
@@ -172,7 +224,7 @@ mod tests {
             &["system.slice/docker-file.scope"],
         );
         assert_eq!(
-            expand(dir.path(), "system.slice/docker-*.scope"),
+            matched(dir.path(), "system.slice/docker-*.scope"),
             [
                 "system.slice/docker-a.scope",
                 "system.slice/docker-b.scope",
@@ -194,7 +246,7 @@ mod tests {
             &[],
         );
         assert_eq!(
-            expand(dir.path(), "kubepods.slice/*/pod-*"),
+            matched(dir.path(), "kubepods.slice/*/pod-*"),
             [
                 "kubepods.slice/besteffort.slice/pod-9.slice",
                 "kubepods.slice/burstable.slice/pod-1.slice",
@@ -202,7 +254,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            expand(dir.path(), "*/*/pod-1*"),
+            matched(dir.path(), "*/*/pod-1*"),
             ["kubepods.slice/burstable.slice/pod-1.slice"]
         );
     }
@@ -210,15 +262,15 @@ mod tests {
     #[test]
     fn literal_components_after_a_star_must_exist() {
         let dir = tree(&["a/one/leaf", "a/two"], &[]);
-        assert_eq!(expand(dir.path(), "a/*/leaf"), ["a/one/leaf"]);
+        assert_eq!(matched(dir.path(), "a/*/leaf"), ["a/one/leaf"]);
     }
 
     #[test]
     fn a_pattern_that_matches_nothing_gives_an_empty_list() {
         let dir = tree(&["system.slice/other.scope"], &[]);
-        assert_eq!(expand(dir.path(), "system.slice/docker-*.scope"), Vec::<String>::new());
-        assert_eq!(expand(dir.path(), "missing/docker-*.scope"), Vec::<String>::new());
-        assert_eq!(expand(dir.path(), "system.slice/other.scope/*"), Vec::<String>::new());
+        assert_eq!(matched(dir.path(), "system.slice/docker-*.scope"), Vec::<String>::new());
+        assert_eq!(matched(dir.path(), "missing/docker-*.scope"), Vec::<String>::new());
+        assert_eq!(matched(dir.path(), "system.slice/other.scope/*"), Vec::<String>::new());
     }
 
     #[test]
@@ -229,7 +281,7 @@ mod tests {
             "system.slice//docker-*.scope",
             "./system.slice/./docker-*.scope",
         ] {
-            assert_eq!(expand(dir.path(), pattern), ["system.slice/docker-a.scope"], "{pattern}");
+            assert_eq!(matched(dir.path(), pattern), ["system.slice/docker-a.scope"], "{pattern}");
         }
     }
 
@@ -241,7 +293,7 @@ mod tests {
             dir.path().join("system.slice/docker-link.scope"),
         )
         .unwrap();
-        assert_eq!(expand(dir.path(), "system.slice/docker-*.scope"), Vec::<String>::new());
+        assert_eq!(matched(dir.path(), "system.slice/docker-*.scope"), Vec::<String>::new());
     }
 
     #[test]
@@ -249,9 +301,9 @@ mod tests {
         let names: Vec<String> = (0..10).map(|index| format!("slice/d{index}")).collect();
         let refs: Vec<&str> = names.iter().map(String::as_str).collect();
         let dir = tree(&refs, &[]);
-        assert_eq!(expand_capped(dir.path(), "slice/d*", 4).len(), 4);
-        assert_eq!(expand_capped(dir.path(), "slice/d*", 10).len(), 10);
-        assert_eq!(expand_capped(dir.path(), "slice/d*", 100).len(), 10);
+        assert_eq!(expand_capped(dir.path(), "slice/d*", 4).matches.len(), 4);
+        assert_eq!(expand_capped(dir.path(), "slice/d*", 10).matches.len(), 10);
+        assert_eq!(expand_capped(dir.path(), "slice/d*", 100).matches.len(), 10);
     }
 
     #[test]
@@ -260,7 +312,51 @@ mod tests {
             (0..6).flat_map(|a| (0..6).map(move |b| format!("p{a}/c{b}"))).collect();
         let refs: Vec<&str> = names.iter().map(String::as_str).collect();
         let dir = tree(&refs, &[]);
-        assert_eq!(expand_capped(dir.path(), "p*/c*", 5).len(), 5);
-        assert_eq!(expand_capped(dir.path(), "p*/c*", 100).len(), 36);
+        assert_eq!(expand_capped(dir.path(), "p*/c*", 5).matches.len(), 5);
+        assert_eq!(expand_capped(dir.path(), "p*/c*", 100).matches.len(), 36);
+    }
+
+    fn capped_of(expansion: &Expansion) -> bool {
+        expansion.capped
+    }
+
+    #[test]
+    fn a_scan_that_stops_at_the_cap_is_flagged_and_one_that_ends_exactly_there_is_not() {
+        let names: Vec<String> = (0..10).map(|index| format!("slice/d{index}")).collect();
+        let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+        let dir = tree(&refs, &[]);
+        assert!(capped_of(&expand_capped(dir.path(), "slice/d*", 9)));
+        assert!(!capped_of(&expand_capped(dir.path(), "slice/d*", 10)));
+        assert!(!capped_of(&expand_capped(dir.path(), "slice/d*", 11)));
+    }
+
+    #[test]
+    fn matches_cut_between_components_are_flagged() {
+        let names: Vec<String> =
+            (0..4).flat_map(|a| (0..4).map(move |b| format!("p{a}/c{b}"))).collect();
+        let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+        let dir = tree(&refs, &[]);
+        assert!(capped_of(&expand_capped(dir.path(), "p*/c*", 5)));
+        assert!(!capped_of(&expand_capped(dir.path(), "p*/c*", 16)));
+    }
+
+    #[test]
+    fn an_unreadable_directory_is_recorded_and_a_missing_one_is_not() {
+        let dir = tree(&["locked/docker-a.scope", "open/docker-b.scope"], &[]);
+        let locked = dir.path().join("locked");
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+        let readable = fs::read_dir(&locked).is_ok();
+        let expansion = expand(dir.path(), "locked/docker-*");
+        let missing = expand(dir.path(), "absent/docker-*");
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(missing.unreadable.is_empty());
+        assert_eq!(missing.matches, Vec::<String>::new());
+        if readable {
+            return;
+        }
+        assert_eq!(expansion.matches, Vec::<String>::new());
+        assert_eq!(expansion.unreadable.len(), 1);
+        assert_eq!(expansion.unreadable[0].directory, "locked");
+        assert_eq!(expansion.unreadable[0].kind, std::io::ErrorKind::PermissionDenied);
     }
 }
