@@ -3,13 +3,18 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { performance } = require('node:perf_hooks');
 const { spawnSync } = require('node:child_process');
 
+const { PLATFORMS } = require('../sysora/lib/platform');
+const { sha256Of } = require('./lib/digest');
 const { distTag, isValidVersion } = require('./lib/version');
 
 const USAGE =
   'usage: publish.js --manifest <file> [--dry-run] [--no-provenance] [--wait <seconds>]';
-const DEFAULT_WAIT_SECONDS = 1800;
+const MAIN_NAME = 'sysora';
+const BINARY_PATH = path.join('bin', 'sysora');
+const DEFAULT_WAIT_SECONDS = 900;
 const POLL_INTERVAL_MS = 10000;
 const MILLISECONDS_PER_SECOND = 1000;
 
@@ -52,13 +57,37 @@ function parseArguments(argv) {
   return options;
 }
 
+function projectNames() {
+  return new Set([MAIN_NAME, ...Object.values(PLATFORMS).map((entry) => entry.packageName)]);
+}
+
+function readJson(file) {
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (error) {
+    throw new PublishError(`cannot read ${file}: ${error.message}`);
+  }
+}
+
 function readManifest(file) {
-  const manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
-  if (!isValidVersion(manifest.version) || !Array.isArray(manifest.packages)) {
+  const manifest = readJson(file);
+  if (
+    !isValidVersion(manifest.version) ||
+    !Array.isArray(manifest.packages) ||
+    manifest.packages.length === 0
+  ) {
     throw new PublishError(`${file} is not a package manifest written by build.js`);
   }
+  const expected = projectNames();
+  const seen = new Set();
   for (const entry of manifest.packages) {
-    if (entry.version !== manifest.version || typeof entry.name !== 'string') {
+    if (typeof entry.name !== 'string' || !expected.has(entry.name) || seen.has(entry.name)) {
+      throw new PublishError(
+        `${file} lists ${JSON.stringify(entry.name)}, which is not a package of this project or is listed twice`,
+      );
+    }
+    seen.add(entry.name);
+    if (entry.version !== manifest.version) {
       throw new PublishError(
         `${file} lists ${JSON.stringify(entry)}, which does not match ${manifest.version}`,
       );
@@ -67,7 +96,75 @@ function readManifest(file) {
       throw new PublishError(`${file} lists ${entry.name} without a directory`);
     }
   }
+  for (const name of expected) {
+    if (!seen.has(name)) {
+      throw new PublishError(`${file} does not list ${name}`);
+    }
+  }
+  if (manifest.packages.at(-1).name !== MAIN_NAME) {
+    throw new PublishError(
+      `${file} must list ${MAIN_NAME} after the platform packages that it depends on`,
+    );
+  }
   return manifest;
+}
+
+function stagedDirectory(base, entry) {
+  let real;
+  try {
+    real = fs.realpathSync(path.resolve(base, entry.directory));
+  } catch {
+    throw new PublishError(`${entry.name} is not staged at ${entry.directory}`);
+  }
+  const relative = path.relative(base, real);
+  if (
+    relative === '' ||
+    relative === '..' ||
+    relative.startsWith(`..${path.sep}`) ||
+    path.isAbsolute(relative)
+  ) {
+    throw new PublishError(
+      `${entry.name} is staged at ${entry.directory}, which is not inside the directory of the manifest`,
+    );
+  }
+  return real;
+}
+
+function verifyBinary(entry, directory) {
+  if (typeof entry.binarySha256 !== 'string') {
+    throw new PublishError(`the manifest records no digest for the binary of ${entry.name}`);
+  }
+  const binary = path.join(directory, BINARY_PATH);
+  let stats;
+  try {
+    stats = fs.lstatSync(binary);
+  } catch {
+    throw new PublishError(`${entry.name} has no binary at ${binary}`);
+  }
+  if (!stats.isFile()) {
+    throw new PublishError(`the binary of ${entry.name} is not a regular file`);
+  }
+  if (sha256Of(binary) !== entry.binarySha256) {
+    throw new PublishError(
+      `the binary of ${entry.name} is not the one that was staged: its digest differs from the manifest`,
+    );
+  }
+}
+
+function verifyStaged(manifest, base) {
+  return manifest.packages.map((entry) => {
+    const directory = stagedDirectory(base, entry);
+    const staged = readJson(path.join(directory, 'package.json'));
+    if (staged.name !== entry.name || staged.version !== entry.version) {
+      throw new PublishError(
+        `${directory} holds ${staged.name}@${staged.version}, but the manifest lists ${entry.name}@${entry.version}`,
+      );
+    }
+    if (entry.name !== MAIN_NAME) {
+      verifyBinary(entry, directory);
+    }
+    return { entry, directory };
+  });
 }
 
 function publishArguments({ directory, tag, provenance, dryRun }) {
@@ -82,7 +179,9 @@ function publishArguments({ directory, tag, provenance, dryRun }) {
 }
 
 function alreadyPublished({ name, version }, run = spawnSync) {
-  const result = run('npm', ['view', `${name}@${version}`, 'version'], { encoding: 'utf8' });
+  const result = run('npm', ['view', '--prefer-online', `${name}@${version}`, 'version'], {
+    encoding: 'utf8',
+  });
   if (result.error) {
     throw new PublishError(`could not run npm: ${result.error.message}`);
   }
@@ -97,18 +196,29 @@ function alreadyPublished({ name, version }, run = spawnSync) {
   );
 }
 
-async function waitUntilAvailable(entry, { run, sleep, waitSeconds }) {
-  const limit = waitSeconds * MILLISECONDS_PER_SECOND;
-  for (let waited = 0; ; waited += POLL_INTERVAL_MS) {
-    if (alreadyPublished(entry, run)) {
-      return;
+async function waitUntilAvailable(entry, { run, sleep, now, waitSeconds }) {
+  const deadline = now() + waitSeconds * MILLISECONDS_PER_SECOND;
+  let lastError = null;
+  for (;;) {
+    try {
+      if (alreadyPublished(entry, run)) {
+        return;
+      }
+      lastError = null;
+    } catch (error) {
+      if (!(error instanceof PublishError)) {
+        throw error;
+      }
+      lastError = error;
     }
-    if (waited >= limit) {
+    const remaining = deadline - now();
+    if (remaining <= 0) {
+      const detail = lastError === null ? '' : `; the last query failed: ${lastError.message}`;
       throw new PublishError(
-        `${entry.name}@${entry.version} was published but the registry does not serve it after ${waitSeconds} seconds`,
+        `${entry.name}@${entry.version} was published but the registry does not serve it after ${waitSeconds} seconds${detail}`,
       );
     }
-    await sleep(POLL_INTERVAL_MS);
+    await sleep(Math.min(POLL_INTERVAL_MS, remaining));
   }
 }
 
@@ -122,12 +232,17 @@ function defaultLog(line) {
   process.stdout.write(`${line}\n`);
 }
 
+function failureReason(result) {
+  return result.error ? result.error.message : `npm exited with status ${result.status}`;
+}
+
 async function publish(
   options,
   {
     run = spawnSync,
     log = defaultLog,
     sleep = defaultSleep,
+    now = () => performance.now(),
     environment = process.env,
   } = {},
 ) {
@@ -137,15 +252,16 @@ async function publish(
     );
   }
   const manifest = readManifest(options.manifest);
+  const base = fs.realpathSync(path.dirname(path.resolve(options.manifest)));
+  const staged = verifyStaged(manifest, base);
   const tag = distTag(manifest.version);
-  const base = path.dirname(path.resolve(options.manifest));
-  for (const entry of manifest.packages) {
+  for (const { entry, directory } of staged) {
     if (!options.dryRun && alreadyPublished(entry, run)) {
       log(`${entry.name}@${entry.version} is already published, skipping`);
       continue;
     }
     const args = publishArguments({
-      directory: path.resolve(base, entry.directory),
+      directory,
       tag,
       provenance: options.provenance,
       dryRun: options.dryRun,
@@ -153,7 +269,9 @@ async function publish(
     log(`npm ${args.join(' ')}`);
     const result = run('npm', args, { stdio: 'inherit' });
     if (result.error || result.status !== 0) {
-      throw new PublishError(`publishing ${entry.name}@${entry.version} failed`);
+      throw new PublishError(
+        `publishing ${entry.name}@${entry.version} failed: ${failureReason(result)}`,
+      );
     }
     if (options.dryRun) {
       continue;
@@ -162,7 +280,7 @@ async function publish(
       log(`${entry.name}@${entry.version} is published`);
       continue;
     }
-    await waitUntilAvailable(entry, { run, sleep, waitSeconds: options.waitSeconds });
+    await waitUntilAvailable(entry, { run, sleep, now, waitSeconds: options.waitSeconds });
     log(`${entry.name}@${entry.version} is available`);
   }
 }
@@ -194,5 +312,6 @@ module.exports = {
   publish,
   publishArguments,
   readManifest,
+  verifyStaged,
   waitUntilAvailable,
 };
