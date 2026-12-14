@@ -230,6 +230,15 @@ impl Config {
                 return Err(ConfigProblem::EmptyRecorderLimit);
             }
         }
+        let names = &self.collectors.cgroup.names;
+        if names.enabled {
+            if names.socket.as_os_str().is_empty() {
+                return Err(ConfigProblem::EmptyNamesSocket);
+            }
+            if names.timeout.is_zero() {
+                return Err(ConfigProblem::NoNamesTimeout);
+            }
+        }
         if !LOG_LEVELS.contains(&self.logging.level.as_str()) {
             return Err(ConfigProblem::LogLevel(self.logging.level.clone()));
         }
@@ -374,6 +383,41 @@ format = "json"
         config.recorder.path = PathBuf::from("/var/lib/sysora/trace.jsonl");
         config.recorder.max_bytes = 0;
         assert!(matches!(config.validate(), Err(ConfigProblem::EmptyRecorderLimit)));
+    }
+
+    #[test]
+    fn container_names_are_off_by_default_and_validated_only_when_on() {
+        assert!(!Config::default().collectors.cgroup.names.enabled);
+        let mut config = Config::default();
+        config.collectors.cgroup.names.socket = PathBuf::new();
+        config.collectors.cgroup.names.timeout = Duration::ZERO;
+        assert!(config.validate().is_ok());
+        config.collectors.cgroup.names.enabled = true;
+        assert!(matches!(config.validate(), Err(ConfigProblem::EmptyNamesSocket)));
+        config.collectors.cgroup.names.socket = PathBuf::from("/run/docker.sock");
+        assert!(matches!(config.validate(), Err(ConfigProblem::NoNamesTimeout)));
+        config.collectors.cgroup.names.timeout = Duration::from_millis(500);
+        assert!(config.validate().is_ok());
+    }
+
+    #[test]
+    fn a_names_table_overrides_only_what_it_names() {
+        let config =
+            Config::from_toml("[collectors.cgroup.names]\nenabled = true\nretry = \"1m\"\n")
+                .unwrap();
+        let names = &config.collectors.cgroup.names;
+        assert!(names.enabled);
+        assert_eq!(names.retry, Duration::from_secs(60));
+        assert_eq!(names.timeout, Duration::from_millis(500));
+        assert_eq!(names.socket, PathBuf::from("/var/run/docker.sock"));
+        assert!(matches!(
+            Config::from_toml("[collectors.cgroup.names]\nsocked = \"x\"\n"),
+            Err(ConfigError::Syntax(_))
+        ));
+        assert!(matches!(
+            Config::from_toml("[collectors.cgroup.names]\nenabled = true\ntimeout = \"0s\"\n"),
+            Err(ConfigError::Invalid(ConfigProblem::NoNamesTimeout))
+        ));
     }
 
     #[test]
