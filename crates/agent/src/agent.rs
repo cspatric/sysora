@@ -4,12 +4,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 use sysora_cloud::{Environment, Sources};
-use sysora_collectors::{CapabilityChange, CollectorSet};
+use sysora_collectors::{CapabilityChange, CollectorSet, Discontinuity};
 use sysora_event_engine::SeriesStore;
 use sysora_observers::{
     Finding, Incident, IncidentChange, IncidentEvent, IncidentTracker, Observer, Pipeline, Update,
 };
-use sysora_telemetry::{CapabilityState, Timestamp};
+use sysora_telemetry::{CapabilityState, Sample, Timestamp};
 use tracing::{debug, info, warn};
 
 use crate::metric::{LastTick, Vitals};
@@ -17,8 +17,8 @@ use crate::publisher::Publisher;
 use crate::schedule::Schedule;
 use crate::status::{CollectorReport, StoreReport};
 use crate::{
-    AgentError, Config, ConfigError, Header, ModelsStatus, Record, Resource, Shutdown, Sink,
-    SinkConfig, StatusFile, StatusReport, TickReport, models,
+    AgentError, Config, ConfigError, Header, ModelsStatus, Observation, Record, Resource, Shutdown,
+    Sink, SinkConfig, StatusFile, StatusReport, TickReport, TraceHeader, models,
 };
 
 pub struct AgentBuilder {
@@ -26,11 +26,12 @@ pub struct AgentBuilder {
     environment: Option<Environment>,
     sinks: Vec<Box<dyn Sink>>,
     observers: Vec<Box<dyn Observer>>,
+    replay: Option<TraceHeader>,
 }
 
 impl AgentBuilder {
     pub fn new(config: Config) -> Self {
-        Self { config, environment: None, sinks: Vec::new(), observers: Vec::new() }
+        Self { config, environment: None, sinks: Vec::new(), observers: Vec::new(), replay: None }
     }
 
     #[must_use]
@@ -51,8 +52,19 @@ impl AgentBuilder {
         self
     }
 
+    #[must_use]
+    pub fn replaying(mut self, header: &TraceHeader) -> Self {
+        self.replay = Some(header.clone());
+        self
+    }
+
     pub fn build(self) -> Result<Agent, AgentError> {
-        let Self { config, environment, sinks: extra, observers: custom } = self;
+        let Self { mut config, environment, sinks: extra, observers: custom, replay } = self;
+        if let Some(header) = &replay {
+            config.agent.interval = header.interval();
+            config.sinks.clear();
+            config.status.enabled = false;
+        }
         config.validate().map_err(ConfigError::Invalid)?;
         let environment = environment
             .unwrap_or_else(|| Environment::detect(&Sources::from_process(config.paths.clone())));
@@ -65,9 +77,14 @@ impl AgentBuilder {
             config.sinks.iter().map(SinkConfig::build).collect::<Result<Vec<_>, _>>()?;
         sinks.extend(extra);
         let status_file = config.status.enabled.then(|| StatusFile::new(&config.status.path));
-        let started_at = Timestamp::now();
+        let (started_at, boot_id, resource) = if let Some(header) = &replay {
+            (header.started_at, header.boot_id.clone(), header.resource.clone())
+        } else {
+            let started_at = Timestamp::now();
+            (started_at, boot_id(started_at), resource_of(&environment))
+        };
         Ok(Agent {
-            resource: resource_of(&environment),
+            resource,
             collectors: config.collectors.build(),
             store: SeriesStore::new(config.store.limits()),
             incidents: IncidentTracker::new(config.observers.incidents.clone()),
@@ -76,7 +93,7 @@ impl AgentBuilder {
             status_file,
             status_failing: false,
             started_at,
-            boot_id: boot_id(started_at),
+            boot_id,
             sequence: 0,
             ticks: 0,
             last_tick: None,
@@ -93,6 +110,7 @@ impl fmt::Debug for AgentBuilder {
             .debug_struct("AgentBuilder")
             .field("extra_sinks", &self.sinks.len())
             .field("extra_observers", &self.observers.len())
+            .field("replaying", &self.replay.is_some())
             .field("environment", &self.environment)
             .finish_non_exhaustive()
     }
@@ -170,16 +188,32 @@ impl Agent {
             collector_errors += 1;
             warn!(collector = failure.collector, message = %failure.message, "a collector failed");
         }
-        for discontinuity in &collection.discontinuities {
-            self.store.interrupt(&discontinuity.key, at, discontinuity.reason);
-        }
         collection.changes.iter().for_each(log_capability_change);
-        let discontinuities = collection.discontinuities.len();
         let mut samples = collection.samples;
         samples.extend(self.vitals().samples(at));
-        self.store.ingest(&samples);
+        self.analyze(at, &samples, &collection.discontinuities, collector_errors, started)
+    }
+
+    pub fn replay(&mut self, observation: &Observation) -> TickReport {
+        let started = Instant::now();
+        self.analyze(observation.at, &observation.samples, &observation.discontinuities, 0, started)
+    }
+
+    fn analyze(
+        &mut self,
+        at: Timestamp,
+        samples: &[Sample],
+        interruptions: &[Discontinuity],
+        collector_errors: usize,
+        started: Instant,
+    ) -> TickReport {
+        for discontinuity in interruptions {
+            self.store.interrupt(&discontinuity.key, at, discontinuity.reason);
+        }
+        let discontinuities = interruptions.len();
+        self.store.ingest(samples);
         let interval = self.config.agent.interval;
-        let update = Update::new(at, &samples, &self.store).max_age(interval + interval / 2);
+        let update = Update::new(at, samples, &self.store).max_age(interval + interval / 2);
         let output = self.pipeline.observe(&update);
         self.store.ingest(&output.samples);
         for fault in &output.faults {
