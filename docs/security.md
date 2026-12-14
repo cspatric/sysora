@@ -176,6 +176,8 @@ memory_budget_mb = 100
 enabled = false
 ```
 
+[ADR 0018](adr/0018-operator-authority-in-a-policy-file.md) proposes that the `[remediation]` switch does not live in this file at all, but in a separate policy file that only root can write.
+
 `reasoner` is the one model you connect yourself, on the Hub, and it is disabled by default (see [distribution.md](distribution.md#connecting-the-reasoner)). The Predictor ships with the install and needs no key. A Hub address would be a key that is unset by default, because TOML has no null.
 
 What the agent accepts today is a subset, and every other key above is refused with an `unknown field` error. `agent.mode`, `agent.telemetry_budget_mb`, `[privacy]`, `[remediation]` and `[reasoner]` do not exist. The sketch's `sample_interval` is `agent.interval`, and its `host_budget_mb` is `models.memory_budget_mb`. This is the part that is real:

@@ -31,6 +31,7 @@ An ADR captures one significant decision: the context, the choice, and its conse
 | [0015](0015-model-providers-data-classes-and-egress.md) | Model providers, data classes and egress control | Proposed |
 | [0016](0016-traces-as-the-input-of-the-analysis.md) | Traces as the input of the analysis | Accepted |
 | [0017](0017-container-names-from-the-runtime-socket.md) | Container names from the runtime socket, off by default (an exception to point 5 of ADR 0008) | Proposed |
+| [0018](0018-operator-authority-in-a-policy-file.md) | The operator's authority is written in a policy file that the agent cannot write | Proposed |
 
 ## Planned
 
@@ -41,7 +42,7 @@ The v0.1 observer agent exists (see the [roadmap](../roadmap.md#v01--observer-ag
 - Wire protocol between agents and the Hub: gRPC and Protobuf with mutual TLS.
 - Provider adapters, thin ones or a multi-provider crate, and the in-process GGUF engine.
 - The session store and the custody of the audit signing key.
-- The policy language, and where the policy engine is enforced.
+- The policy language, and where the policy engine is enforced. [ADR 0018](0018-operator-authority-in-a-policy-file.md) proposes where the operator writes the policy and how the file is protected.
 - Sandbox backends and their escape test suites.
 - MCP: transports, authorization and pinning.
 - Distribution: release signing and the npm wrapper. The container image, the static binaries and the systemd unit exist, and model delivery is decided in [ADR 0006](0006-ship-small-models-with-the-install.md).
