@@ -10,7 +10,7 @@ This page records whether the name Sysora, and the names that follow from it, ca
 
 | Where | Result |
 |---|---|
-| crates.io | The name `sysora` and ten `sysora-*` names, among them the nine crates of the workspace, are free |
+| crates.io | The name `sysora` and ten `sysora-*` names, among them nine of the ten crates of the workspace, were free on 2026-12-11. `sysora-prompt`, the tenth crate, was added later and is not checked |
 | npm | `sysora`, `sysora-cli`, `@sysora/sdk` and `@sysora/cli` were free on 2026-12-11. Whether the `@sysora` scope existed could not be determined. Since 2026-12-14 the project publishes `sysora` and two packages in the `@sysora` scope |
 | PyPI | `sysora` and `sysora-ml` are free |
 | Hugging Face | No account or organization named `sysora`, and no models under that author |
@@ -28,13 +28,13 @@ How it was checked: the public API of each registry, where a 404 means that no s
 
 | Registry | Names checked | Result |
 |---|---|---|
-| crates.io | `sysora`, `sysora-core`, `sysora-agent`, `sysora-cli`, `sysora-telemetry`, `sysora-event-engine`, `sysora-collectors`, `sysora-cloud`, `sysora-host`, `sysora-models`, `sysora-observers` | All free. A search for `sysora` returns nothing |
+| crates.io | `sysora`, `sysora-core`, `sysora-agent`, `sysora-cli`, `sysora-telemetry`, `sysora-event-engine`, `sysora-collectors`, `sysora-cloud`, `sysora-host`, `sysora-models`, `sysora-observers` | All free. A search for `sysora` returns nothing. `sysora-prompt` is not in this list: the crate was added after the lookups, and its name is not checked |
 | npm | `sysora`, `sysora-cli`, `@sysora/sdk`, `@sysora/cli` | Free on 2026-12-11. A search for `sysora` returned nothing. The organization page is blocked for automated requests, so a `@sysora` scope could have existed without any package in it. The project published `sysora`, `@sysora/cli-linux-x64` and `@sysora/cli-linux-arm64` on 2026-12-14 |
 | PyPI | `sysora`, `sysora-ml` | Free |
 | Hugging Face | `sysora` as a user or organization | Free |
 | Docker Hub | Organization `sysora`, user `sysora`, repository `sysora/hub` | Free |
 
-Planned publications that depend on these names are the Rust crates, the `sysora` npm package and its SDK, the models and datasets on Hugging Face, and the Hub image. The workspace has nine crates today and each becomes a crates.io name if it is published. Crate names that are not yet needed, such as `sysora-hub` and `sysora-harness`, were not checked.
+Planned publications that depend on these names are the Rust crates, the `sysora` npm package and its SDK, the models and datasets on Hugging Face, and the Hub image. The workspace has ten crates today and each becomes a crates.io name if it is published. Nine of them were checked, and `sysora-prompt` was not. Crate names that are not yet needed, such as `sysora-hub` and `sysora-harness`, were not checked.
 
 Publishing a placeholder to reserve a name is a public action that someone has to choose to take. It is not done here.
 
