@@ -41,7 +41,7 @@ node packages/npm/scripts/publish.js --manifest dist/npm/npm-manifest.json --dry
 
 Before it publishes anything, a dry run included, `publish.js` checks the staged tree against the manifest. The manifest must list the launcher and the platform packages of this project once each, with one version and the launcher last. Every directory must resolve inside the directory of the manifest, even through links. Every `package.json` must carry the listed name and version, and every platform binary must be a regular file with the SHA-256 that the build recorded. After each publication the script waits for the registry to serve the package, for 900 seconds by default (`--wait`), and retries registry errors within that time.
 
-The first version is published by hand with the same script, because npm configures a trusted publisher only for a package that already exists. Later versions are published by the release workflow, after a manual approval. [Distribution](../../docs/distribution.md#publishing-to-npm) lists what the maintainer sets up first.
+The first version is published by hand with the same script, because npm configures a trusted publisher only for a package that already exists. `0.1.0-alpha.1` was published that way on 2026-12-14. Later versions are meant to be published by the release workflow, after a manual approval, which has not run yet. [Distribution](../../docs/distribution.md#publishing-to-npm) lists what the maintainer sets up first.
 
 ## Behavior of the launcher
 
