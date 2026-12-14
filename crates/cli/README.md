@@ -20,6 +20,8 @@ assert!(matches!(cli.command, Command::Config { command: ConfigCommand::Check })
 | `doctor` | Check the configuration, the environment, every collector, the model pack and the status file. |
 | `config check`, `config show` | Validate the configuration, or print the effective configuration as TOML. |
 | `models list`, `models verify` | Inspect the installed model pack and verify the digest of every model file. |
+| `replay` | Run the analysis again over a trace that the recorder wrote, and print the findings and incident events it produces. |
+| `trace` | Summarise a trace: its header and the number of rounds, series, values and interruptions. |
 | `version` | Print the version and the platform. |
 
 `--config <PATH>`, or the `SYSORA_CONFIG` environment variable, selects the configuration file. Without either, `/etc/sysora/sysora.toml` is used when it exists, otherwise the built in defaults. A path that is given but cannot be read or parsed is an error, never silently replaced by defaults.

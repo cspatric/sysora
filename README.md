@@ -103,6 +103,8 @@ These commands exist. [docs/cli.md](docs/cli.md) has the options, the output and
 | `sysora doctor` | Check the configuration, the host and the model pack |
 | `sysora config check`, `sysora config show` | Validate the configuration, or print the effective one |
 | `sysora models list`, `sysora models verify` | List the models of the pack, or verify their digests |
+| `sysora replay` | Run the analysis again over a recorded trace |
+| `sysora trace` | Summarise a recorded trace |
 | `sysora version` | Print the version and the build target |
 
 ### Planned CLI (conceptual — does not exist yet)
