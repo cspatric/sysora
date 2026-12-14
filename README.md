@@ -132,9 +132,10 @@ These commands exist. [docs/cli.md](docs/cli.md) has the options, the output and
 | `sysora models install` | Verify a pack in a directory and copy it to the model directory |
 | `sysora replay` | Run the analysis again over a recorded trace |
 | `sysora trace` | Summarise a recorded trace |
+| `sysora completions` | Print the completion script of bash, elvish, fish, PowerShell or zsh |
 | `sysora version` | Print the version and the build target |
 
-`sysora agent start`, `sysora stop`, `sysora status` and `sysora health` find the agent through the status file, so they need `[status] enabled = true`, which is the default. `sysora init`, the menu, `sysora agent start`, `sysora stop`, `sysora incidents`, `sysora diagnose` and `sysora models install` are not in the `0.1.0-alpha.1` binaries.
+`sysora agent start`, `sysora stop`, `sysora status` and `sysora health` find the agent through the status file, so they need `[status] enabled = true`, which is the default. `sysora init`, the menu, `sysora agent start`, `sysora stop`, `sysora incidents`, `sysora diagnose`, `sysora models install` and `sysora completions` are not in the `0.1.0-alpha.1` binaries.
 
 ### Planned CLI (conceptual — does not exist yet)
 
