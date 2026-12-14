@@ -259,7 +259,7 @@ A problem in the manifest rejects the whole pack: a missing or unreadable file, 
 | the network produces N outputs | A score needs exactly one. |
 | it needs N bytes but only M remain in the memory budget | The model does not fit. N is the size of the file when it is refused before it is read, which happens when it exceeds what remains by more than 64 KiB, and the size of the loaded network otherwise. |
 
-In every case the agent keeps running on its statistical observers. The outcome is in `sysora models list` and `sysora models verify`, in the status file, in `agent.models_loaded` and `agent.models_rejected`, and in the `agent.models_rejected` default rule, which raises a finding when a model is refused.
+In every case the agent keeps running on its statistical observers. A model that the loader refuses shows in `sysora models list`, `sysora models verify`, the status file and `agent.models_rejected`, and the `agent.models_rejected` default rule raises a finding for it. A pack whose manifest is invalid loads nothing and counts nothing, so that rule stays quiet. It shows as `invalid pack` in the status file and in `sysora status`, as a failure in `sysora doctor`, as an exit 1 from `sysora models list` and `sysora models verify`, and as a warning in the log.
 
 No trained weights exist yet. The format, the loader, the verification and the observer are implemented and tested with synthetic weights, and the install ships an empty pack directory.
 
