@@ -29,5 +29,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `sysora-ml`, Python tooling that builds and verifies model packs, with a contract test against the Rust loader (`ml/`).
 - A `Makefile` with targets for build, test, lint, docs, cargo-deny, the container image and a footprint measurement, which `scripts/footprint.sh` runs against a release binary.
 - Documentation: references for configuration and the command line, guides for deployment and observers, a metric catalog, [ADRs 0007 to 0009](docs/adr/README.md), `SECURITY.md` and development notes in `CONTRIBUTING.md`.
+- A capability registry with six states and reason codes, for each collector and each signal, reported in the collection report, the status file and `sysora status`. A collector left out of the configuration is declared disabled ([ADR 0011](docs/adr/0011-explicit-data-quality-and-capability-registry.md)).
+- Series states and observed windows that say ready, insufficient or unavailable, and an interruption of a series on a counter reset or a clock step.
+- Evaluation outcomes per observer, evaluated, insufficient and unavailable, in the status file, and a freshness bound on `Update`.
+- A schema version, a boot identifier and a sequence number in every record.
+- A damaged-file robustness test for the collectors, with seeded mutations.
+
+### Changed
+
+- Rates use a monotonic interval and not the wall clock.
+- The detectors and the model observer hold an episode when a series is stale or has too little history since its last interruption, and no longer treat that as a quiet round that clears a finding.
+- `Record` variants carry a `header` field, `TickReport` a `discontinuities` count, `ObserverStats` three outcome counters and `Update` a `max_age`. Status files written by earlier versions still load.
+- `net.tcp_retransmit_percent` is measured against first-time data segments and only above 100 segments per interval.
+- Mounts are probed on separate threads under a deadline, and the mount cap counts measured mounts.
+
+### Fixed
+
+- `pressure.full_*{resource="cpu"}` is no longer emitted at the system level, where the kernel documents it as undefined.
+- The `cgroup="self"` series no longer describe the whole host when the agent reads the root cgroup.
+- A counter reset or a clock step no longer discards the readings of other series, and a wrap of the disk time columns no longer drops the device for a round.
+- An idle or iowait column that goes backwards no longer drops a CPU round.
+- `agent.cpu_percent` and `agent.open_files` no longer carry a wrong value when the tick rate is missing or the directory handle is counted.
+- A cgroup working set that cannot be computed is omitted and not shown as `memory.current`. An unlimited file table has no fill level. A kernel without `MemAvailable` still reports total and swap.
+- A load average that is not finite or is negative is a parse error and no longer an infinite sample.
+- Files larger than 8 MiB are refused.
 
 [Unreleased]: https://github.com/cspatric/sysora/commits/main
