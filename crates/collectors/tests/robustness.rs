@@ -2,6 +2,7 @@
 
 mod support;
 
+use std::collections::HashSet;
 use std::env;
 use std::fs;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -55,11 +56,16 @@ impl Rng {
     }
 }
 
+fn number_from(variable: &str) -> Option<u64> {
+    env::var(variable).ok().and_then(|value| value.parse().ok())
+}
+
 fn seeds() -> u64 {
-    env::var("SYSORA_ROBUSTNESS_SEEDS")
-        .ok()
-        .and_then(|value| value.parse().ok())
-        .unwrap_or(DEFAULT_SEEDS)
+    number_from("SYSORA_ROBUSTNESS_SEEDS").unwrap_or(DEFAULT_SEEDS)
+}
+
+fn first_seed() -> u64 {
+    number_from("SYSORA_ROBUSTNESS_FIRST_SEED").unwrap_or(0)
 }
 
 fn files_under(root: &Path) -> Vec<PathBuf> {
@@ -125,7 +131,7 @@ fn mutate(rng: &mut Rng, original: &[u8]) -> Vec<u8> {
 }
 
 fn damage(root: &Path, seed: u64, round: u64) {
-    let mut rng = Rng::new(seed * 31 + round);
+    let mut rng = Rng::new(seed.wrapping_mul(31).wrapping_add(round));
     let files = files_under(root);
     for _ in 0..=rng.below(6) {
         let path = &files[rng.below(files.len())];
@@ -146,7 +152,8 @@ fn is_sound(sample: &Sample) -> bool {
 
 #[test]
 fn damaged_kernel_files_never_panic_and_never_yield_an_impossible_value() {
-    for seed in 0..seeds() {
+    let first = first_seed();
+    for seed in first..first.saturating_add(seeds()) {
         let dir = tempfile::tempdir().unwrap();
         let paths = HostPaths::under(dir.path());
         let mut collectors = CollectorsSettings::default().build();
@@ -172,6 +179,42 @@ fn damaged_kernel_files_never_panic_and_never_yield_an_impossible_value() {
             }
         }
     }
+}
+
+fn contents_under(root: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    files_under(root)
+        .into_iter()
+        .map(|path| {
+            let bytes = fs::read(&path).unwrap();
+            (path.strip_prefix(root).unwrap().to_path_buf(), bytes)
+        })
+        .collect()
+}
+
+#[test]
+fn a_seed_makes_the_same_damage_every_time_even_when_it_is_large() {
+    for seed in [0, 1234, 3_000_000_000, u64::MAX / 31 + 1, u64::MAX] {
+        let first = tempfile::tempdir().unwrap();
+        let second = tempfile::tempdir().unwrap();
+        for dir in [&first, &second] {
+            support::populate(dir.path(), 1);
+            damage(dir.path(), seed, 1);
+        }
+        assert_eq!(contents_under(first.path()), contents_under(second.path()), "seed {seed}");
+    }
+}
+
+#[test]
+fn the_damage_depends_on_the_seed() {
+    let outcomes: HashSet<Vec<(PathBuf, Vec<u8>)>> = (0..20_u64)
+        .map(|seed| {
+            let dir = tempfile::tempdir().unwrap();
+            support::populate(dir.path(), 1);
+            damage(dir.path(), seed, 1);
+            contents_under(dir.path())
+        })
+        .collect();
+    assert!(outcomes.len() >= 10, "20 seeds made only {} different outcomes", outcomes.len());
 }
 
 #[test]
