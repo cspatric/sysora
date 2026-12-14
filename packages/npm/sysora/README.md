@@ -12,6 +12,8 @@ sysora version
 sysora doctor
 ```
 
+While the versions are prereleases, ask for the `next` tag: `npm install -g sysora@next`.
+
 Requirements: Linux on x86_64 or aarch64, and Node.js 20 or later for the launcher. Installing on another operating system fails with an `EBADPLATFORM` error.
 
 Installing runs no script and downloads nothing beyond the npm packages. Do not install with `--omit=optional`: the native binary is an optional dependency, and the launcher stops with a message that says so when it is missing.
