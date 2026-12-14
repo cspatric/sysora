@@ -17,7 +17,6 @@ use crate::process::Proc;
 use crate::{CliError, ConfigSource, Context, Outcome};
 
 const READY_TIMEOUT: Duration = Duration::from_secs(10);
-const UNCHECKED_GRACE: Duration = Duration::from_secs(1);
 const POLL: Duration = Duration::from_millis(100);
 const LOG_LIMIT: u64 = 16 * 1024 * 1024;
 const TAIL_BYTES: u64 = 4096;
@@ -36,6 +35,9 @@ pub(crate) fn start(
     locations: &Locations,
     out: &mut dyn Write,
 ) -> Result<Outcome, CliError> {
+    if !context.config.status.enabled {
+        return Err(ControlError::StartNeedsStatus.into());
+    }
     let file = StatusFile::new(&context.config.status.path);
     match lookup(&file, &Proc::system(), Timestamp::now())? {
         Lookup::Running { pid, .. } => return Err(ControlError::AlreadyRunning { pid }.into()),
@@ -47,8 +49,7 @@ pub(crate) fn start(
     let log = locations.agent_log();
     let (handle, offset) = open_log(&log)?;
     let mut child = spawn(context, handle)?;
-    let checked = context.config.status.enabled.then_some(&file);
-    let readiness = wait_until_ready(&mut child, checked).map_err(ControlError::Spawn)?;
+    let readiness = wait_until_ready(&mut child, &file).map_err(ControlError::Spawn)?;
     let pid = child.id();
     match readiness {
         Readiness::Exited(status) => {
@@ -61,12 +62,11 @@ pub(crate) fn start(
             Ok(Outcome::Success)
         }
         Readiness::Unconfirmed => {
-            let reason = if context.config.status.enabled {
-                format!("it has not reported its status after {}s", READY_TIMEOUT.as_secs())
-            } else {
-                "the status file is turned off, so its readiness was not checked".to_owned()
-            };
-            writeln!(out, "Started the agent (pid {pid}), but {reason}.")?;
+            let waited = READY_TIMEOUT.as_secs();
+            writeln!(
+                out,
+                "Started the agent (pid {pid}), but it has not reported its status after {waited}s."
+            )?;
             describe(out, context, &log)?;
             Ok(Outcome::Success)
         }
@@ -123,16 +123,14 @@ fn spawn(context: &Context, log: File) -> Result<Child, ControlError> {
         .map_err(ControlError::Spawn)
 }
 
-fn wait_until_ready(child: &mut Child, status: Option<&StatusFile>) -> io::Result<Readiness> {
-    let timeout = if status.is_some() { READY_TIMEOUT } else { UNCHECKED_GRACE };
-    let deadline = Instant::now() + timeout;
+fn wait_until_ready(child: &mut Child, status: &StatusFile) -> io::Result<Readiness> {
+    let deadline = Instant::now() + READY_TIMEOUT;
     loop {
         if let Some(exit) = child.try_wait()? {
             return Ok(Readiness::Exited(exit));
         }
-        let reported = status
-            .and_then(|file| file.read().ok())
-            .is_some_and(|report| report.running && report.pid == Some(child.id()));
+        let reported =
+            status.read().is_ok_and(|report| report.running && report.pid == Some(child.id()));
         if reported {
             return Ok(Readiness::Ready);
         }
@@ -164,7 +162,32 @@ mod tests {
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
 
-    use super::{open_log, rotate_when_large, tail};
+    use super::{open_log, rotate_when_large, start, tail};
+    use crate::control::ControlError;
+    use crate::locations::Locations;
+    use crate::{CliError, ConfigSource, Context};
+    use sysora_agent::{Config, StatusConfig};
+
+    #[test]
+    fn a_turned_off_status_file_stops_the_start_before_anything_is_created() {
+        let dir = tempfile::tempdir().unwrap();
+        let locations = Locations::from_lookup(
+            |name| (name == "HOME").then(|| dir.path().to_path_buf()),
+            false,
+        );
+        let context = Context {
+            config: Config {
+                status: StatusConfig { enabled: false, ..StatusConfig::default() },
+                ..Config::default()
+            },
+            source: ConfigSource::Defaults,
+        };
+        let mut out = Vec::new();
+        let error = start(&context, &locations, &mut out).unwrap_err();
+        assert!(matches!(error, CliError::Control(ControlError::StartNeedsStatus)), "{error}");
+        assert_eq!(out, Vec::<u8>::new());
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
 
     #[test]
     fn the_log_is_created_private_in_a_directory_that_may_not_exist_yet() {

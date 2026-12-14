@@ -19,26 +19,24 @@ pub(crate) fn stop(
     args: &StopArgs,
     out: &mut dyn Write,
 ) -> Result<Outcome, CliError> {
+    if !context.config.status.enabled {
+        return Err(ControlError::StopNeedsStatus.into());
+    }
     let file = StatusFile::new(&context.config.status.path);
-    stop_with(&file, context.config.status.enabled, &Proc::system(), args.timeout, out)
+    stop_with(&file, &Proc::system(), args.timeout, out)
 }
 
 fn stop_with(
     file: &StatusFile,
-    status_enabled: bool,
     proc: &Proc,
     timeout: Duration,
     out: &mut dyn Write,
 ) -> Result<Outcome, CliError> {
     match lookup(file, proc, Timestamp::now())? {
-        Lookup::Absent if status_enabled => writeln!(
+        Lookup::Absent => writeln!(
             out,
             "There is no status file at {}, so there is no agent to stop here.",
             file.path().display()
-        )?,
-        Lookup::Absent => writeln!(
-            out,
-            "The status file is turned off in the configuration, so a running agent cannot be found. Stop it with its service manager or with kill."
         )?,
         Lookup::Stopped { ago } => {
             writeln!(out, "The agent is not running, it stopped {} ago.", render::duration(ago))?;
@@ -85,13 +83,15 @@ mod tests {
     use sysora_host::HostPaths;
     use sysora_telemetry::Timestamp;
 
-    use super::stop_with;
+    use super::{stop, stop_with};
+    use crate::args::StopArgs;
+    use crate::control::ControlError;
     use crate::process::Proc;
-    use crate::{CliError, Outcome};
+    use crate::{CliError, ConfigSource, Context, Outcome};
 
-    fn run(file: &StatusFile, enabled: bool, proc: &Proc) -> (Result<Outcome, CliError>, String) {
+    fn run(file: &StatusFile, proc: &Proc) -> (Result<Outcome, CliError>, String) {
         let mut out = Vec::new();
-        let result = stop_with(file, enabled, proc, Duration::from_millis(200), &mut out);
+        let result = stop_with(file, proc, Duration::from_millis(200), &mut out);
         (result, String::from_utf8(out).unwrap())
     }
 
@@ -115,16 +115,29 @@ mod tests {
     }
 
     #[test]
-    fn without_a_status_file_there_is_nothing_to_stop_and_the_reason_depends_on_the_setting() {
+    fn without_a_status_file_there_is_nothing_to_stop() {
         let dir = tempfile::tempdir().unwrap();
         let file = StatusFile::new(dir.path().join("none.json"));
         let proc = Proc::new(dir.path().join("proc"), 100);
-        let (result, text) = run(&file, true, &proc);
+        let (result, text) = run(&file, &proc);
         assert_eq!(result.unwrap(), Outcome::Success);
         assert!(text.contains("no agent to stop here"), "{text}");
-        let (result, text) = run(&file, false, &proc);
-        assert_eq!(result.unwrap(), Outcome::Success);
-        assert!(text.contains("turned off in the configuration"), "{text}");
+    }
+
+    #[test]
+    fn a_turned_off_status_file_means_that_no_agent_can_be_found_and_that_is_an_error() {
+        let context = Context {
+            config: Config {
+                status: StatusConfig { enabled: false, ..StatusConfig::default() },
+                ..Config::default()
+            },
+            source: ConfigSource::Defaults,
+        };
+        let mut out = Vec::new();
+        let args = StopArgs { timeout: Duration::from_millis(200) };
+        let error = stop(&context, &args, &mut out).unwrap_err();
+        assert!(matches!(error, CliError::Control(ControlError::StopNeedsStatus)), "{error}");
+        assert_eq!(out, Vec::<u8>::new());
     }
 
     #[test]
@@ -135,7 +148,7 @@ mod tests {
         report.running = false;
         file.write(&report).unwrap();
         let proc = Proc::new(dir.path().join("proc"), 100);
-        let (result, text) = run(&file, true, &proc);
+        let (result, text) = run(&file, &proc);
         assert_eq!(result.unwrap(), Outcome::Success);
         assert!(text.starts_with("The agent is not running, it stopped "), "{text}");
     }
@@ -145,7 +158,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let file = agent_status(dir.path(), Timestamp::from_unix_millis(1_000));
         let proc = Proc::new(dir.path().join("proc"), 100);
-        let (result, text) = run(&file, true, &proc);
+        let (result, text) = run(&file, &proc);
         assert_eq!(result.unwrap(), Outcome::Success);
         assert!(text.contains("is gone and the status file is stale"), "{text}");
     }
@@ -155,7 +168,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let file = agent_status(dir.path(), Timestamp::now());
         let proc = Proc::new(dir.path().join("proc"), 100);
-        let (result, _) = run(&file, true, &proc);
+        let (result, _) = run(&file, &proc);
         let error = result.unwrap_err().to_string();
         assert!(error.contains("cannot tell whether the agent"), "{error}");
         assert!(error.contains("pid namespace"), "{error}");

@@ -154,3 +154,25 @@ fn stopping_with_no_agent_and_no_status_file_is_not_an_error() {
     assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
     assert!(text(&output.stdout).contains("no agent to stop here"), "{}", text(&output.stdout));
 }
+
+#[test]
+fn nothing_is_started_or_stopped_when_the_status_file_is_turned_off() {
+    let fixture = Fixture::new();
+    let config = fixture.root().join("off.toml");
+    fs::write(&config, "[status]\nenabled = false\n\n[models]\nenabled = false\n").unwrap();
+    let home = fixture.root().join("home");
+
+    let started = sysora_at(&home, &config, &["agent", "start"]);
+    assert_eq!(started.status.code(), Some(1), "{}", text(&started.stdout));
+    let refused = text(&started.stderr);
+    assert!(refused.contains("the status file is turned off"), "{refused}");
+    assert!(refused.contains("[status]"), "{refused}");
+    assert_eq!(text(&started.stdout), "");
+    assert!(!home.join(".local/state/sysora/agent.log").exists());
+
+    let stopped = sysora_at(&home, &config, &["stop"]);
+    assert_eq!(stopped.status.code(), Some(1));
+    let error = text(&stopped.stderr);
+    assert!(error.contains("a running agent cannot be found"), "{error}");
+    assert!(error.contains("service manager"), "{error}");
+}

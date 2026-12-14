@@ -30,6 +30,14 @@ pub enum ControlError {
         #[source]
         source: io::Error,
     },
+    #[error(
+        "the status file is turned off in the configuration, and sysora finds the agent again through it, so the agent would run where `sysora stop` and `sysora status` cannot see it: set `enabled = true` in [status], or run `sysora run` under a service manager"
+    )]
+    StartNeedsStatus,
+    #[error(
+        "the status file is turned off in the configuration, so a running agent cannot be found: stop it with its service manager or with kill"
+    )]
+    StopNeedsStatus,
     #[error("cannot start the agent")]
     Spawn(#[source] io::Error),
     #[error("cannot open the log {}", .path.display())]
@@ -74,6 +82,8 @@ mod tests {
         assert_eq!(silent.to_string(), "the agent exited right after it started (signal: 9)");
         assert!(ControlError::AlreadyRunning { pid: 7 }.to_string().contains("sysora stop"));
         assert!(ControlError::NotPermitted { pid: 7 }.to_string().contains("as root"));
+        assert!(ControlError::StartNeedsStatus.to_string().contains("[status]"));
+        assert!(ControlError::StopNeedsStatus.to_string().contains("service manager"));
         assert!(
             ControlError::StillRunning { pid: 7, waited: "10s".to_owned() }
                 .to_string()
