@@ -358,7 +358,7 @@ flowchart TD
 
 Rust/Tokio, Aya (eBPF), tonic/prost (gRPC), serde, rustls, tracing, ONNX Runtime or tract/Candle (inference), llama.cpp (central LLM), Arrow/Parquet, SQLite; Python/PyTorch/Transformers/PEFT for training; Wasmtime for isolated plugins (future).
 
-In v0.1 the agent is a synchronous loop, so Tokio is not a dependency yet. It uses clap, serde, TOML, tracing, thiserror, sha2, safetensors, signal-hook and rustix. Inference is a small multilayer perceptron written in Rust, and not ONNX Runtime, tract or Candle: see [ADR 0007](adr/0007-models-and-detectors-as-observers.md) and [The model pack](observers.md#the-model-pack). Aya, tonic and prost, rustls, Arrow, Parquet, SQLite, llama.cpp and Wasmtime are not used.
+In v0.1 the agent is a synchronous loop, so Tokio is not a dependency yet. It uses clap, clap_complete, serde, TOML, tracing, thiserror, sha2, safetensors, signal-hook and rustix. Inference is a small multilayer perceptron written in Rust, and not ONNX Runtime, tract or Candle: see [ADR 0007](adr/0007-models-and-detectors-as-observers.md) and [The model pack](observers.md#the-model-pack). Aya, tonic and prost, rustls, Arrow, Parquet, SQLite, llama.cpp and Wasmtime are not used.
 
 Dependencies and footprint must be evaluated before being fixed. A tensor runtime must not be reimplemented from scratch without a research hypothesis.
 
