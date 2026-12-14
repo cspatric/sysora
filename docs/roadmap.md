@@ -95,7 +95,7 @@ Status of the delivery criteria above, and of what was added while building them
 - [x] Strict TOML configuration ([ADR 0009](adr/0009-toml-configuration.md)).
 - [x] Offline detection of provider, orchestrator, container runtime and virtualization, and `HostPaths` for observing a node from a pod ([ADR 0008](adr/0008-cloud-native-agent-contract.md)).
 - [x] Packaging files: a Dockerfile, a hardened systemd unit and a Kubernetes DaemonSet, and CI with formatting, clippy, tests, docs, the minimum Rust version and cargo-deny.
-- [x] A published release. The pre-release `v0.1.0-alpha.1` of 2026-12-14 has static binaries for x86_64 and aarch64 and the image on `ghcr.io`. It was cut before M0 was accepted and before the first E1 run, so it is an alpha. The npm packages are not published yet.
+- [x] A published release. The pre-release `v0.1.0-alpha.1` of 2026-12-14 has static binaries for x86_64 and aarch64 and the image on `ghcr.io`. It was cut before M0 was accepted and before the first E1 run, so it is an alpha. The three npm packages were published by hand the same day.
 - [ ] The container image and the DaemonSet run on a real cluster. The amd64 image has run in Docker on one host, and the DaemonSet has not run anywhere.
 - [x] Pulled forward from v0.2: the model pack format, the loader with integrity checks and memory budget, and the model observer, tested with synthetic weights ([ADR 0007](adr/0007-models-and-detectors-as-observers.md)). No trained model exists.
 - [ ] Configuration reload on SIGHUP. Moves to M1, and keeps the last good configuration when a reload fails.
@@ -313,7 +313,7 @@ Still to write, each before the work it governs:
 | The policy language, and where the policy engine is enforced | I2 and I9 |
 | Sandbox backends and their escape test suites | I5, and before any tool above the lowest risk class |
 | MCP: transports, authorization and pinning | I4 |
-| Distribution: release signing, the npm wrapper | The first release |
+| Distribution: release signing, the npm wrapper | The next release. The first one went out without this record |
 
 See [adr/](adr/README.md).
 

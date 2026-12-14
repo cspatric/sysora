@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- A release runbook, `docs/releasing.md`: the version pull request, the tag, the workflow, publishing to npm, the checks afterwards and what cannot be undone.
+
 ### Changed
 
 - The Kubernetes kustomization pins the image to the pre-release `0.1.0-alpha.1` instead of a placeholder tag.
@@ -19,7 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - `pressure.some_stall_percent` and `pressure.full_stall_percent`, the share of each interval in which tasks were stalled, computed from the cumulative `total` of the pressure files. The default `cpu.pressure` rule reads it instead of the kernel's ten second average, which the first measurement showed to be slow to rise (`sysora-collectors`, `sysora-observers`).
-- npm packaging in `packages/npm`: the `sysora` launcher, one package with the static binary per platform, a build script that stages them from the release tarballs after checking checksum and ELF header, a publish script that publishes them in order and waits for the registry, tests that run in CI, and an `npm` job in the release workflow that publishes with provenance after an approval. Nothing is published.
+- npm packaging in `packages/npm`: the `sysora` launcher, one package with the static binary per platform, a build script that stages them from the release tarballs after checking checksum and ELF header, a publish script that publishes them in order and waits for the registry, tests that run in CI, and an `npm` job in the release workflow that publishes with provenance after an approval. The three packages of this version were published by hand on 2026-12-14, and the `npm` job has not run.
 - Measurement types for samples: timestamps, metrics with a kind and a unit, labels, series keys and samples (`sysora-telemetry`).
 - A bounded in-memory series store with ring buffers, a series limit, eviction of series that stopped reporting, and windows with mean, standard deviation, median, MAD, minimum, maximum and a least-squares trend (`sysora-event-engine`).
 - `HostPaths`, which lets the agent read `/proc`, `/sys` and a root directory from other locations, so a container can observe its node through host mounts (`sysora-host`).
@@ -73,8 +77,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Changes of the state of a single signal are logged at debug, because one denied mount used to produce a warning for each of its signals. The change of the collector that owns them is still logged at its level.
 - A configured cgroup path that does not exist, or is not a directory, marks the cgroup source degraded with `not_present`, and cgroups left out by `max_cgroups` are reported with `limited`. Both used to disappear silently. The findings of a round form one note that names at most three paths and counts the rest.
 - `CgroupCollector` no longer implements `Clone`, because it owns the state of the name lookup, and `serde_json` is a dependency of `sysora-collectors` and not only a development dependency.
-- The npm build script reads each release tarball once, verifies the checksum on those bytes, extracts only the `sysora` member without its owner or mode, and refuses a binary that is a link or not a regular file. It reads the ELF program headers and refuses a binary that asks for a program interpreter, and the platform packages are marked `preferUnplugged`. The publish script publishes only the launcher and the platform packages of this project, once each, after it has checked the manifest, the staged directories and the SHA-256 of every binary against what the build recorded, and it waits for the registry for 900 seconds by default. Nothing is published.
-- The release workflow stops in its first job when `Cargo.lock` does not agree with the manifests, builds and pushes the image only after both binaries have been built, and records owner and group 0 in the tarballs, where it recorded the user of the runner. The release job waits for the binaries and no longer for the image, so an image that fails does not stop the GitHub release or the npm job. It has not run.
+- The npm build script reads each release tarball once, verifies the checksum on those bytes, extracts only the `sysora` member without its owner or mode, and refuses a binary that is a link or not a regular file. It reads the ELF program headers and refuses a binary that asks for a program interpreter, and the platform packages are marked `preferUnplugged`. The publish script publishes only the launcher and the platform packages of this project, once each, after it has checked the manifest, the staged directories and the SHA-256 of every binary against what the build recorded, and it waits for the registry for 900 seconds by default. The first publication used it.
+- The release workflow stops in its first job when `Cargo.lock` does not agree with the manifests, builds and pushes the image only after both binaries have been built, and records owner and group 0 in the tarballs, where it recorded the user of the runner. The release job waits for the binaries and no longer for the image, so an image that fails does not stop the GitHub release or the npm job. It ran for the tag of this version, and its `npm` job was skipped.
 
 ### Fixed
 

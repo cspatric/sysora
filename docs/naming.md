@@ -3,13 +3,15 @@
 This page records whether the name Sysora, and the names that follow from it, can be used for packages, an organization and a domain, and what else already carries the name. It answers an open question of the [roadmap](roadmap.md#open-questions).
 
 > These are lookups made on 2026-12-11 against public registries and websites. Availability changes by the hour. A registry lookup says nothing about trademarks, and this page is not legal advice.
+>
+> Since the lookups, on 2026-12-14, the project published the pre-release `0.1.0-alpha.1`: the npm packages `sysora`, `@sysora/cli-linux-x64` and `@sysora/cli-linux-arm64`, the image `ghcr.io/cspatric/sysora` and a GitHub release. Those npm names are now taken by the project. The other results below are unchanged, and the trademark search has not been made.
 
 ## Summary
 
 | Where | Result |
 |---|---|
 | crates.io | The name `sysora` and ten `sysora-*` names, among them the nine crates of the workspace, are free |
-| npm | `sysora`, `sysora-cli`, `@sysora/sdk` and `@sysora/cli` are free. Whether the `@sysora` scope exists could not be determined |
+| npm | `sysora`, `sysora-cli`, `@sysora/sdk` and `@sysora/cli` were free on 2026-12-11. Whether the `@sysora` scope existed could not be determined. Since 2026-12-14 the project publishes `sysora` and two packages in the `@sysora` scope |
 | PyPI | `sysora` and `sysora-ml` are free |
 | Hugging Face | No account or organization named `sysora`, and no models under that author |
 | Docker Hub | No organization, user or `sysora/hub` repository |
@@ -27,7 +29,7 @@ How it was checked: the public API of each registry, where a 404 means that no s
 | Registry | Names checked | Result |
 |---|---|---|
 | crates.io | `sysora`, `sysora-core`, `sysora-agent`, `sysora-cli`, `sysora-telemetry`, `sysora-event-engine`, `sysora-collectors`, `sysora-cloud`, `sysora-host`, `sysora-models`, `sysora-observers` | All free. A search for `sysora` returns nothing |
-| npm | `sysora`, `sysora-cli`, `@sysora/sdk`, `@sysora/cli` | Free. A search for `sysora` returns nothing. The organization page is blocked for automated requests, so a `@sysora` scope may exist without any package in it |
+| npm | `sysora`, `sysora-cli`, `@sysora/sdk`, `@sysora/cli` | Free on 2026-12-11. A search for `sysora` returned nothing. The organization page is blocked for automated requests, so a `@sysora` scope could have existed without any package in it. The project published `sysora`, `@sysora/cli-linux-x64` and `@sysora/cli-linux-arm64` on 2026-12-14 |
 | PyPI | `sysora`, `sysora-ml` | Free |
 | Hugging Face | `sysora` as a user or organization | Free |
 | Docker Hub | Organization `sysora`, user `sysora`, repository `sysora/hub` | Free |
@@ -74,8 +76,8 @@ Have a qualified person run it before the first public release, together with th
 
 | Option | For | Against |
 |---|---|---|
-| Keep Sysora and reserve the registry names soon | No rename cost, the free names are free now | The GitHub account name and every common domain are taken, three unrelated products share the name, and the trademark position is unknown |
+| Keep Sysora and reserve the remaining registry names | No rename cost, and the npm names are already in use by the project | The GitHub account name and every common domain are taken, three unrelated products share the name, and the trademark position is unknown |
 | Keep the repository name and distribute under a qualified name such as `sysora-agent` on registries | Avoids confusion in package search | Still shares the word |
-| Choose a different name before the first release | The cheapest time to rename is before a release | Loses the work already done on the name, and a new name needs the same checks |
+| Choose a different name | Renaming costs less the fewer people use the pre-release | The npm packages and the image of the pre-release have to be deprecated and replaced, the work already done on the name is lost, and a new name needs the same checks |
 
-**Recommendation.** Make the trademark search before the first release, and decide between keeping and changing the name with its result. In the meantime nothing is lost by keeping the name, because there is no published artifact yet. If the name stays, reserve the crates.io, npm and Hugging Face names as soon as the first release is cut and not earlier than the project is ready to maintain them.
+**Recommendation.** The first pre-release went out on 2026-12-14 before the trademark search, so a rename now costs more than it did a few days ago. Make the search now, and decide between keeping and changing the name with its result. If the name stays, reserve the crates.io and Hugging Face names when the project is ready to maintain them, and not earlier.
