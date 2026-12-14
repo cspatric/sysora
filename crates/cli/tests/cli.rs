@@ -186,3 +186,28 @@ fn run_observes_the_host_until_it_is_terminated() {
     assert_eq!(first["rule"], "test.memory");
     assert_eq!(first["resource"]["service.name"], "sysora-agent");
 }
+
+#[test]
+fn status_shows_the_recorder_when_it_is_on() {
+    let fixture = Fixture::new();
+    fixture.set_memory_used(40);
+    let trace = fixture.root().join("trace.jsonl");
+    let path =
+        fixture.config(&format!("[recorder]\nenabled = true\npath = \"{}\"\n", trace.display()));
+    let mut agent = Agent::new(Config::load(&path).unwrap()).unwrap();
+    agent.tick(Timestamp::now());
+    agent.tick(Timestamp::now());
+    let status = sysora_with(&path, &["status"]);
+    let stdout = text(&status.stdout);
+    assert_eq!(status.status.code(), Some(0));
+    assert!(stdout.contains("recorder     2 rounds,"), "{stdout}");
+    assert!(stdout.contains("trace.jsonl"), "{stdout}");
+    let json = sysora_with(&path, &["status", "--format", "json"]);
+    let parsed: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!(parsed["recorder"]["rounds"], 2);
+    let plain = Fixture::new();
+    plain.set_memory_used(40);
+    let plain_path = plain.config("");
+    Agent::new(Config::load(&plain_path).unwrap()).unwrap().tick(Timestamp::now());
+    assert!(!text(&sysora_with(&plain_path, &["status"]).stdout).contains("recorder"));
+}

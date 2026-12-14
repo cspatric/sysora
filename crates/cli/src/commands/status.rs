@@ -1,7 +1,7 @@
 use std::io::{self, Write};
 
 use sysora_agent::{CollectorState, Config, Liveness, ModelsStatus, StatusFile, StatusReport};
-use sysora_telemetry::{CapabilityState, Timestamp, count_as_f64};
+use sysora_telemetry::{CapabilityState, Timestamp, count_as_f64, lossy_f64};
 
 use crate::args::{Format, FormatArgs};
 use crate::render::{self, Table};
@@ -87,6 +87,20 @@ fn write_text(out: &mut dyn Write, report: &StatusReport, now: Timestamp) -> io:
         "sinks        {}",
         if sinks.is_empty() { "none".to_owned() } else { sinks.join(", ") }
     )?;
+    if let Some(recorder) = &report.recorder {
+        let state = match (recorder.failing, recorder.errors) {
+            (true, errors) => format!(", failing, {errors} errors"),
+            (false, 0) => String::new(),
+            (false, errors) => format!(", {errors} errors"),
+        };
+        writeln!(
+            out,
+            "recorder     {} rounds, {} written to {}{state}",
+            recorder.rounds,
+            render::bytes(lossy_f64(recorder.bytes)),
+            recorder.path.display()
+        )?;
+    }
     writeln!(
         out,
         "store        {} series, {} samples rejected",
