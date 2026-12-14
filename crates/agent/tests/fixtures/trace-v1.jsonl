@@ -1,0 +1,7 @@
+{"trace":"header","schema":1,"version":"0.1.0-dev","boot_id":"boot-golden","started_at":1700000000000,"interval_ms":10000,"resource":{"host.name":"node-1"}}
+{"trace":"series","id":0,"metric":"mem.used_percent","unit":"percent","kind":"gauge","labels":{}}
+{"trace":"series","id":1,"metric":"fs.used_percent","unit":"percent","kind":"gauge","labels":{"mount":"/"}}
+{"trace":"series","id":2,"metric":"net.rx_bytes_total","unit":"bytes","kind":"counter","labels":{"device":"eth0"}}
+{"trace":"tick","at":1700000000000,"values":[[0,40.0],[1,71.5],[2,1000.0]]}
+{"trace":"tick","at":1700000010000,"values":[[0,41.25],[1,71.5],[2,2500.0]]}
+{"trace":"tick","at":1700000020000,"values":[[0,42.5],[1,71.5],[2,300.0]],"interruptions":[{"metric":"net.rx_bytes_total","labels":{"device":"eth0"},"reason":"counter_reset"}]}
