@@ -46,7 +46,7 @@ for round in 0..3_u64 {
     let samples = [Sample::new(&MEMORY_USED, 93.0, at)];
     store.ingest(&samples);
     let mut output = Output::new();
-    observer.observe(&Update { at, samples: &samples, store: &store }, &mut output);
+    observer.observe(&Update::new(at, &samples, &store), &mut output);
     raised = raised.or_else(|| output.findings().first().cloned());
 }
 

@@ -36,7 +36,7 @@ impl Harness {
 
     pub(crate) fn observe(&self, observer: &mut dyn Observer) -> Output {
         let mut output = Output::new();
-        observer.observe(&Update { at: self.at, samples: &[], store: &self.store }, &mut output);
+        observer.observe(&Update::new(self.at, &[], &self.store), &mut output);
         output
     }
 

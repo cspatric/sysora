@@ -22,6 +22,12 @@ pub struct ObserverStats {
     pub runs: u64,
     pub findings: u64,
     pub faults: u64,
+    #[serde(default)]
+    pub evaluated: u64,
+    #[serde(default)]
+    pub insufficient: u64,
+    #[serde(default)]
+    pub unavailable: u64,
     pub last_duration_micros: u64,
     pub disabled: bool,
     pub last_fault: Option<String>,
@@ -69,6 +75,9 @@ impl Pipeline {
             runs: 0,
             findings: 0,
             faults: 0,
+            evaluated: 0,
+            insufficient: 0,
+            unavailable: 0,
             last_duration_micros: 0,
             disabled: false,
             last_fault: None,
@@ -114,6 +123,10 @@ impl Pipeline {
 impl Slot {
     fn absorb(&mut self, output: Output, result: &mut PipelineOutput) {
         self.consecutive_panics = 0;
+        let outcomes = output.outcomes();
+        self.stats.evaluated += outcomes.evaluated;
+        self.stats.insufficient += outcomes.insufficient;
+        self.stats.unavailable += outcomes.unavailable;
         let (findings, samples, faults) = output.into_parts();
         self.stats.findings += u64::try_from(findings.len()).unwrap_or(u64::MAX);
         for finding in findings {
@@ -246,7 +259,7 @@ mod tests {
     }
 
     fn run(pipeline: &mut Pipeline, harness: &Harness) -> super::PipelineOutput {
-        pipeline.observe(&Update { at: harness.at, samples: &[], store: &harness.store })
+        pipeline.observe(&Update::new(harness.at, &[], &harness.store))
     }
 
     #[test]

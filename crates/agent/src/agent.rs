@@ -171,7 +171,9 @@ impl Agent {
         let mut samples = collection.samples;
         samples.extend(self.vitals().samples(at));
         self.store.ingest(&samples);
-        let output = self.pipeline.observe(&Update { at, samples: &samples, store: &self.store });
+        let interval = self.config.agent.interval;
+        let update = Update::new(at, &samples, &self.store).max_age(interval + interval / 2);
+        let output = self.pipeline.observe(&update);
         self.store.ingest(&output.samples);
         for fault in &output.faults {
             warn!(observer = %fault.observer, message = %fault.message, "an observer failed");

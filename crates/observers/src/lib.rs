@@ -30,7 +30,7 @@ pub use incident::{
     Incident, IncidentChange, IncidentConfig, IncidentEvent, IncidentTracker, Member,
 };
 pub use model::{ModelObserver, ModelObserverError, SCORE_METRIC};
-pub use observer::{Observer, Output, Update};
+pub use observer::{Observer, Outcome, Outcomes, Output, Update};
 pub use pipeline::{Fault, ObserverStats, Pipeline, PipelineOutput};
 pub use rule::{Rule, RuleProblem};
 pub use shift::{ShiftObserver, ShiftRule};
