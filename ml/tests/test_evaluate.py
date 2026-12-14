@@ -8,9 +8,13 @@ from pathlib import Path
 from sysora_ml.cli import main
 from sysora_ml.evaluation import (
     EvaluationError,
+    Report,
     RunFiles,
     build_report,
+    compare_reports,
+    comparison_json,
     evaluate_run,
+    render_comparison,
     render_text,
     to_json,
 )
@@ -215,3 +219,70 @@ class CommandTests(RunFilesCase):
         )
         self.assertEqual(code, 2)
         self.assertTrue(err.startswith("error:"))
+
+
+class ComparisonTests(RunFilesCase):
+    def reports(self, count: int) -> tuple[Report, Report]:
+        given, _ = evaluate_run(RunFiles(self.trace, self.timeline, self.alerts), None)
+        baseline, _ = evaluate_run(RunFiles(self.trace, self.timeline), "b1")
+        return build_report("alerts", [given] * count), build_report("b1", [baseline] * count)
+
+    def test_identical_runs_have_a_zero_difference_with_an_interval(self) -> None:
+        first, second = self.reports(6)
+        comparison = compare_reports(first, second)
+        recall = {name: value for name, value, _, _ in comparison.differences}["recall"]
+        self.assertEqual(recall.value, 0.0)
+        assert recall.interval is not None
+        self.assertEqual((recall.interval.low, recall.interval.high), (0.0, 0.0))
+
+    def test_a_difference_with_too_few_runs_says_why(self) -> None:
+        first, second = self.reports(2)
+        comparison = compare_reports(first, second)
+        recall = {name: value for name, value, _, _ in comparison.differences}["recall"]
+        self.assertIsNone(recall.interval)
+        self.assertIn("at least 5 runs", recall.reason or "")
+
+    def test_a_statistic_missing_on_either_side_has_no_difference(self) -> None:
+        empty = Path(self.directory.name) / "empty.toml"
+        empty.write_text("schema = 1\n", encoding="utf-8")
+        given, _ = evaluate_run(RunFiles(self.trace, empty, self.alerts), None)
+        baseline, _ = evaluate_run(RunFiles(self.trace, empty), "b1")
+        comparison = compare_reports(
+            build_report("alerts", [given] * 6), build_report("b1", [baseline] * 6)
+        )
+        recall = {name: value for name, value, _, _ in comparison.differences}["recall"]
+        self.assertIsNone(recall.value)
+        self.assertEqual(recall.reason, "the timelines have no faults")
+
+    def test_the_runs_must_be_the_same_on_both_sides(self) -> None:
+        first, _ = self.reports(3)
+        _, second = self.reports(4)
+        with self.assertRaises(EvaluationError):
+            compare_reports(first, second)
+
+    def test_the_command_prints_both_detectors_and_their_difference(self) -> None:
+        arguments = ["compare", "--run", str(self.trace), str(self.timeline), str(self.alerts)]
+        code, out, _ = run_cli(arguments)
+        self.assertEqual(code, 0)
+        self.assertIn("detector              alerts", out)
+        self.assertIn("detector              robust z-score", out)
+        self.assertIn("difference, alerts minus robust z-score, paired by run", out)
+        code, out, _ = run_cli([*arguments, "--format", "json"])
+        document = json.loads(out)
+        self.assertEqual(sorted(document), ["differences", "first", "second"])
+        self.assertIn("recall", document["differences"])
+
+    def test_the_command_reports_bad_input(self) -> None:
+        code, _, err = run_cli(
+            ["compare", "--run", "/nonexistent", str(self.timeline), str(self.alerts)]
+        )
+        self.assertEqual(code, 2)
+        self.assertTrue(err.startswith("error:"))
+
+    def test_the_renderers_agree_with_the_values(self) -> None:
+        first, second = self.reports(6)
+        comparison = compare_reports(first, second)
+        self.assertIn("recall", render_comparison(comparison))
+        self.assertEqual(
+            json.loads(comparison_json(comparison))["differences"]["recall"]["value"], 0.0
+        )

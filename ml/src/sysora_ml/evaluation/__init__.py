@@ -15,7 +15,18 @@ from .metrics import (
     recall,
     score_run,
 )
-from .report import Report, RunFiles, build_report, evaluate_run, render_text, to_json
+from .report import (
+    Comparison,
+    Report,
+    RunFiles,
+    build_report,
+    compare_reports,
+    comparison_json,
+    evaluate_run,
+    render_comparison,
+    render_text,
+    to_json,
+)
 from .timeline import Condition, Fault, Timeline, TimelineError, parse_timeline, read_timeline
 from .trace import (
     Interruption,
@@ -32,6 +43,7 @@ __all__ = [
     "Alert",
     "AlertError",
     "BaselineRun",
+    "Comparison",
     "Condition",
     "Estimate",
     "EvaluationError",
@@ -53,6 +65,8 @@ __all__ = [
     "TraceReader",
     "bootstrap",
     "build_report",
+    "compare_reports",
+    "comparison_json",
     "detect",
     "domain_of",
     "estimate",
@@ -67,6 +81,7 @@ __all__ = [
     "read_alerts",
     "read_timeline",
     "recall",
+    "render_comparison",
     "render_text",
     "score_run",
     "to_json",

@@ -11,7 +11,10 @@ from .evaluation import (
     TimelineError,
     TraceError,
     build_report,
+    compare_reports,
+    comparison_json,
     evaluate_run,
+    render_comparison,
     render_text,
     to_json,
 )
@@ -45,6 +48,21 @@ def _parser() -> argparse.ArgumentParser:
     evaluate.add_argument("--baseline", choices=sorted(BASELINES))
     evaluate.add_argument("--format", choices=("text", "json"), default="text")
     evaluate.add_argument("--seed", type=int, default=0)
+    compare = commands.add_parser(
+        "compare", help="compare the alerts of a run with a baseline on the same runs"
+    )
+    compare.add_argument(
+        "--run",
+        nargs=3,
+        action="append",
+        type=Path,
+        required=True,
+        metavar=("TRACE", "TIMELINE", "ALERTS"),
+        help="repeat for every run",
+    )
+    compare.add_argument("--baseline", choices=sorted(BASELINES), default="b1")
+    compare.add_argument("--format", choices=("text", "json"), default="text")
+    compare.add_argument("--seed", type=int, default=0)
     return parser
 
 
@@ -79,6 +97,32 @@ def _evaluate(options: argparse.Namespace) -> int:
     return 0
 
 
+def _compare(options: argparse.Namespace) -> int:
+    given = []
+    baseline = []
+    truncated = []
+    try:
+        for trace, timeline, alerts in options.run:
+            score, torn = evaluate_run(RunFiles(trace, timeline, alerts), None)
+            given.append(score)
+            baseline.append(evaluate_run(RunFiles(trace, timeline), options.baseline)[0])
+            if torn:
+                truncated.append(str(trace))
+        first = build_report("alerts", given, truncated, seed=options.seed)
+        second = build_report(BASELINES[options.baseline], baseline, truncated, seed=options.seed)
+        comparison = compare_reports(first, second, seed=options.seed)
+    except (EvaluationError, TraceError, AlertError, TimelineError, OSError) as error:
+        sys.stderr.write(f"error: {error}\n")
+        return USAGE_ERROR
+    text = (
+        comparison_json(comparison) + "\n"
+        if options.format == "json"
+        else render_comparison(comparison)
+    )
+    sys.stdout.write(text)
+    return 0
+
+
 def main(arguments: Sequence[str] | None = None) -> int:
     options = _parser().parse_args(arguments)
     if options.command == "fixture":
@@ -87,6 +131,8 @@ def main(arguments: Sequence[str] | None = None) -> int:
         return 0
     if options.command == "evaluate":
         return _evaluate(options)
+    if options.command == "compare":
+        return _compare(options)
     problems = verify(options.pack)
     for problem in problems:
         sys.stdout.write(f"rejected {problem.model or '-'}: {problem.message}\n")

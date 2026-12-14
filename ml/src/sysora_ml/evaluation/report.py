@@ -1,5 +1,5 @@
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -8,6 +8,7 @@ from .alerts import Alert, read_alerts
 from .baselines import RobustZ, detect
 from .metrics import (
     DEFAULT_RESAMPLES,
+    MINIMUM_RUNS,
     Estimate,
     EvaluationError,
     RunScore,
@@ -15,6 +16,7 @@ from .metrics import (
     estimate,
     false_alarms_per_day,
     median_delay_seconds,
+    paired_difference,
     precision,
     recall,
     score_run,
@@ -95,7 +97,7 @@ def _estimate_json(value: Estimate) -> dict[str, Any]:
     return {"value": value.value, "interval": interval, "reason": value.reason}
 
 
-def to_json(report: Report) -> str:
+def _document(report: Report) -> dict[str, Any]:
     totals = {
         "runs": len(report.runs),
         "faults": sum(run.faults for run in report.runs),
@@ -107,7 +109,7 @@ def to_json(report: Report) -> str:
         "known": sum(run.known for run in report.runs),
         "fault_free_days": sum(run.fault_free_days for run in report.runs),
     }
-    document: Mapping[str, Any] = {
+    return {
         "detector": report.detector,
         "totals": totals,
         "recall": _estimate_json(report.recall),
@@ -116,7 +118,10 @@ def to_json(report: Report) -> str:
         "median_delay_seconds": _estimate_json(report.median_delay_seconds),
         "truncated": list(report.truncated),
     }
-    return json.dumps(document, indent=2, sort_keys=True)
+
+
+def to_json(report: Report) -> str:
+    return json.dumps(_document(report), indent=2, sort_keys=True)
 
 
 def _cell(value: Estimate, digits: int, unit: str = "") -> str:
@@ -150,3 +155,81 @@ def render_text(report: Report) -> str:
     ]
     lines.extend(f"truncated trace       {name}" for name in report.truncated)
     return "\n".join(lines) + "\n"
+
+
+COMPARED: tuple[tuple[str, Statistic, int, str, str], ...] = (
+    ("recall", recall, 3, "", "the timelines have no faults"),
+    ("precision", precision, 3, "", "a detector raised no alerts"),
+    ("false alarms per day", false_alarms_per_day, 2, "", "the faults cover the whole trace"),
+    ("median delay", median_delay_seconds, 1, " s", "a detector detected no fault"),
+)
+
+
+@dataclass(frozen=True)
+class Comparison:
+    first: Report
+    second: Report
+    differences: tuple[tuple[str, Estimate, int, str], ...]
+
+
+def _difference(
+    first: Sequence[RunScore],
+    second: Sequence[RunScore],
+    statistic: Statistic,
+    missing: str,
+    resamples: int,
+    seed: int,
+) -> Estimate:
+    left = statistic(first)
+    right = statistic(second)
+    if left is None or right is None:
+        return Estimate(None, None, missing)
+    interval = paired_difference(first, second, statistic, resamples=resamples, seed=seed)
+    if interval is None:
+        reason = f"an interval needs at least {MINIMUM_RUNS} runs and there are {len(first)}"
+        return Estimate(left - right, None, reason)
+    return Estimate(left - right, interval, None)
+
+
+def compare_reports(
+    first: Report,
+    second: Report,
+    *,
+    resamples: int = DEFAULT_RESAMPLES,
+    seed: int = 0,
+) -> Comparison:
+    if len(first.runs) != len(second.runs):
+        raise EvaluationError("a comparison needs the same runs for both detectors")
+    differences = tuple(
+        (
+            name,
+            _difference(first.runs, second.runs, statistic, missing, resamples, seed),
+            digits,
+            unit,
+        )
+        for name, statistic, digits, unit, missing in COMPARED
+    )
+    return Comparison(first=first, second=second, differences=differences)
+
+
+def render_comparison(comparison: Comparison) -> str:
+    lines = [render_text(comparison.first), render_text(comparison.second)]
+    lines.append(
+        f"difference, {comparison.first.detector} minus {comparison.second.detector}, "
+        "paired by run\n"
+    )
+    for name, value, digits, unit in comparison.differences:
+        lines.append(f"{name:<22}{_cell(value, digits, unit)}\n")
+    return "\n".join(lines)
+
+
+def comparison_json(comparison: Comparison) -> str:
+    document = {
+        "first": _document(comparison.first),
+        "second": _document(comparison.second),
+        "differences": {
+            name.replace(" ", "_"): _estimate_json(value)
+            for name, value, _, _ in comparison.differences
+        },
+    }
+    return json.dumps(document, indent=2, sort_keys=True)
