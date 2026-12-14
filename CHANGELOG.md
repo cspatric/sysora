@@ -41,6 +41,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `Agent::replay`, `AgentBuilder::replaying` and `sysora_agent::replay`, for feeding recorded rounds through an agent without reading the host.
 
 - `sysora-ml evaluate` scores the alerts of a detector against a fault timeline, with recall, precision, false alarms per day and detection delay, bootstrap intervals from five runs and the reason when a value is unavailable. It includes the robust z-score baseline B1, a reader for traces and alerts, and a golden trace that pins the format for both languages.
+- Wildcards in `collectors.cgroup.paths`. A `*` inside a path component matches any run of characters within it, and the pattern is expanded against the live cgroup tree on every round, so `system.slice/docker-*.scope` follows the containers that exist and survives a container being recreated (`sysora-collectors`).
+- Container names, off by default. `[collectors.cgroup.names]` makes the cgroup collector ask the Docker Engine API, over a Unix socket, for the list of containers and add a `container` label to the series of each container scope. The lookup is bounded by a timeout, the names are cached, a container without one is looked up again at most once per interval, and a failure leaves the series unnamed and degrades the source. It was verified against Docker only, and access to the Docker socket is equivalent to root on the host.
 
 ### Changed
 
@@ -51,6 +53,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Mounts are probed on separate threads under a deadline, and the mount cap counts measured mounts.
 - A round is split into collection and analysis, and `StatusReport` gained an optional `recorder` entry.
 - Changes of the state of a single signal are logged at debug, because one denied mount used to produce a warning for each of its signals. The change of the collector that owns them is still logged at its level.
+- A configured cgroup path that does not exist, or is not a directory, marks the cgroup source degraded with `not_present`, and cgroups left out by `max_cgroups` are reported with `limited`. Both used to disappear silently. The findings of a round form one note that names at most three paths and counts the rest.
+- `CgroupCollector` no longer implements `Clone`, because it owns the state of the name lookup, and `serde_json` is a dependency of `sysora-collectors` and not only a development dependency.
 
 ### Fixed
 
@@ -63,5 +67,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A load average that is not finite or is negative is a parse error and no longer an infinite sample.
 - Files larger than 8 MiB are refused.
 - A file that gates one series and that the kernel refuses is reported as a `denied` signal with its path, and no longer treated as a missing file. In the cgroup collector a refused file degrades the source with the `permission denied` reason and the scope keeps its other readings.
+- `sysora doctor` printed an empty detail for a collector that a note had degraded. It now prints the reason, as `sysora status` does.
 
 [Unreleased]: https://github.com/cspatric/sysora/commits/main
