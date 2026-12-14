@@ -182,7 +182,7 @@ A loaded model publishes one series, `model.score`, with the label `model=<id>`.
 - Secrets, request bodies and sensitive content are **not collected by default**.
 - Every event identifies PID, cgroup, host, service, deployment and timestamp. The pipeline must cope with **PID reuse** and **divergent clocks**.
 
-In v0.1 the agent sees only what the kernel exports through procfs, sysfs and cgroup v2, and only for the namespaces it runs in. [What a container cannot see](deployment.md#what-a-container-cannot-see) lists what changes in a container. A sample carries a metric name, labels and a timestamp. It carries no PID or deployment, so PID reuse does not arise yet. The store rejects a sample whose timestamp goes backwards, and a clock that moves backwards does not make the agent unhealthy.
+In v0.1 the agent sees only what the kernel exports through procfs, sysfs and cgroup v2, and only for the namespaces it runs in. [What a container cannot see](deployment.md#what-a-container-cannot-see) lists what changes in a container. A sample carries a metric name, labels and a timestamp. It carries no PID or deployment, so PID reuse does not arise yet. The store rejects a sample that is up to one second older than the newest point of its series, and counts it in `agent.samples_rejected_total`. A larger step back is taken as a change of the clock: the sample is accepted, the series records an interruption with the reason `clock_step`, and the windows that observers read start at that sample. A clock that moves backwards does not make the agent unhealthy.
 
 ## Event Intelligence Engine
 
