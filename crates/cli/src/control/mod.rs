@@ -38,6 +38,11 @@ pub enum ControlError {
         "the status file is turned off in the configuration, so a running agent cannot be found: stop it with its service manager or with kill"
     )]
     StopNeedsStatus,
+    #[error(
+        "cannot write the status file {}: {reason}. `sysora agent start` finds the agent again through that file, so it has to be somewhere you can write: `sysora init` sets that up for your user, or change `path` in [status]",
+        .path.display()
+    )]
+    StatusNotWritable { path: PathBuf, reason: String },
     #[error("cannot start the agent")]
     Spawn(#[source] io::Error),
     #[error("cannot open the log {}", .path.display())]
@@ -84,6 +89,15 @@ mod tests {
         assert!(ControlError::NotPermitted { pid: 7 }.to_string().contains("as root"));
         assert!(ControlError::StartNeedsStatus.to_string().contains("[status]"));
         assert!(ControlError::StopNeedsStatus.to_string().contains("service manager"));
+        let unwritable = ControlError::StatusNotWritable {
+            path: "/run/sysora/status.json".into(),
+            reason: "Permission denied (os error 13)".to_owned(),
+        }
+        .to_string();
+        assert!(unwritable.starts_with("cannot write the status file /run/sysora/status.json: "));
+        assert!(unwritable.contains("Permission denied (os error 13)"));
+        assert!(unwritable.contains("sysora init"));
+        assert!(unwritable.contains("[status]"));
         assert!(
             ControlError::StillRunning { pid: 7, waited: "10s".to_owned() }
                 .to_string()

@@ -176,3 +176,25 @@ fn nothing_is_started_or_stopped_when_the_status_file_is_turned_off() {
     assert!(error.contains("a running agent cannot be found"), "{error}");
     assert!(error.contains("service manager"), "{error}");
 }
+
+#[test]
+fn a_status_file_that_cannot_be_written_stops_the_start_and_nothing_runs() {
+    let fixture = Fixture::new();
+    let link = fixture.root().join("link");
+    std::os::unix::fs::symlink(fixture.root().join("nowhere"), &link).unwrap();
+    let config = fixture.root().join("blocked.toml");
+    let settings = format!(
+        "[status]\npath = \"{}/status.json\"\n\n[models]\nenabled = false\n",
+        link.display()
+    );
+    fs::write(&config, settings).unwrap();
+    let home = fixture.root().join("home");
+
+    let started = sysora_at(&home, &config, &["agent", "start"]);
+    assert_eq!(started.status.code(), Some(1), "{}", text(&started.stdout));
+    let refused = text(&started.stderr);
+    assert!(refused.contains("cannot write the status file"), "{refused}");
+    assert!(refused.contains("sysora init"), "{refused}");
+    assert_eq!(text(&started.stdout), "");
+    assert!(!home.join(".local/state/sysora/agent.log").exists());
+}

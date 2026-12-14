@@ -46,6 +46,7 @@ pub(crate) fn start(
         }
         Lookup::Absent | Lookup::Stopped { .. } | Lookup::Dead { .. } => {}
     }
+    ensure_status_writable(&file)?;
     let log = locations.agent_log();
     let (handle, offset) = open_log(&log)?;
     let mut child = spawn(context, handle)?;
@@ -71,6 +72,22 @@ pub(crate) fn start(
             Ok(Outcome::Success)
         }
     }
+}
+
+fn ensure_status_writable(file: &StatusFile) -> Result<(), ControlError> {
+    let path = file.path();
+    let refuse = |error: io::Error| ControlError::StatusNotWritable {
+        path: path.to_path_buf(),
+        reason: error.to_string(),
+    };
+    let directory = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    fs::create_dir_all(directory).map_err(refuse)?;
+    let probe = directory.join(format!(".sysora-probe-{}", std::process::id()));
+    OpenOptions::new().write(true).create_new(true).open(&probe).map_err(refuse)?;
+    fs::remove_file(&probe).map_err(refuse)
 }
 
 fn describe(out: &mut dyn Write, context: &Context, log: &Path) -> io::Result<()> {
@@ -162,11 +179,11 @@ mod tests {
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
 
-    use super::{open_log, rotate_when_large, start, tail};
+    use super::{ensure_status_writable, open_log, rotate_when_large, start, tail};
     use crate::control::ControlError;
     use crate::locations::Locations;
     use crate::{CliError, ConfigSource, Context};
-    use sysora_agent::{Config, StatusConfig};
+    use sysora_agent::{Config, StatusConfig, StatusFile};
 
     #[test]
     fn a_turned_off_status_file_stops_the_start_before_anything_is_created() {
@@ -187,6 +204,29 @@ mod tests {
         assert!(matches!(error, CliError::Control(ControlError::StartNeedsStatus)), "{error}");
         assert_eq!(out, Vec::<u8>::new());
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_status_file_that_cannot_be_written_is_refused_with_its_path() {
+        let dir = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink(dir.path().join("nowhere"), dir.path().join("link")).unwrap();
+        let status = dir.path().join("link/status.json");
+        let error = ensure_status_writable(&StatusFile::new(&status)).unwrap_err();
+        assert!(
+            matches!(&error, ControlError::StatusNotWritable { path, .. } if path == &status),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn a_writable_status_directory_is_created_and_left_without_a_trace() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = dir.path().join("state/sysora");
+        ensure_status_writable(&StatusFile::new(state.join("status.json"))).unwrap();
+        assert!(state.is_dir());
+        assert_eq!(fs::read_dir(&state).unwrap().count(), 0);
+        ensure_status_writable(&StatusFile::new(state.join("status.json"))).unwrap();
+        assert_eq!(fs::read_dir(&state).unwrap().count(), 0);
     }
 
     #[test]
