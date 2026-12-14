@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 'use strict';
 
-const { exitCodeForSignal, main } = require('../lib/launch');
+const { exitCodeForSignal, main, shouldReraise } = require('../lib/launch');
 
 main(process.argv.slice(2)).then(
   ({ code, signal }) => {
     if (signal) {
       process.exitCode = exitCodeForSignal(signal);
-      process.kill(process.pid, signal);
+      if (shouldReraise(signal)) {
+        process.kill(process.pid, signal);
+      }
       return;
     }
     process.exitCode = code ?? 1;

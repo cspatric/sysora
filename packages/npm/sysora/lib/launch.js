@@ -7,7 +7,16 @@ const path = require('node:path');
 
 const { ResolveError, resolveBinary } = require('./resolve');
 
-const FORWARDED_SIGNALS = Object.freeze(['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGQUIT']);
+const FORWARDED_SIGNALS = Object.freeze([
+  'SIGHUP',
+  'SIGINT',
+  'SIGQUIT',
+  'SIGTERM',
+  'SIGUSR1',
+  'SIGUSR2',
+  'SIGALRM',
+]);
+const NOT_RERAISED_SIGNALS = Object.freeze(['SIGUSR1']);
 const EXIT_FAILURE = 1;
 const EXIT_NOT_EXECUTABLE = 126;
 const EXIT_NOT_FOUND = 127;
@@ -22,10 +31,17 @@ function exitCodeForSignal(signal) {
   return SIGNAL_EXIT_BASE + (constants.signals[signal] ?? 0);
 }
 
-function supervise(child, source) {
+function shouldReraise(signal) {
+  return !NOT_RERAISED_SIGNALS.includes(signal);
+}
+
+function supervise({ source, stderr, start }) {
+  let child = null;
   const handlers = FORWARDED_SIGNALS.map((signal) => {
     const handler = () => {
-      child.kill(signal);
+      if (child !== null) {
+        child.kill(signal);
+      }
     };
     source.on(signal, handler);
     return [signal, handler];
@@ -35,8 +51,19 @@ function supervise(child, source) {
       source.removeListener(signal, handler);
     }
   };
-  return new Promise((resolve) => {
-    child.once('error', (error) => {
+  return new Promise((resolve, reject) => {
+    try {
+      child = start();
+    } catch (error) {
+      detach();
+      reject(error);
+      return;
+    }
+    child.on('error', (error) => {
+      if (error.syscall === 'kill') {
+        stderr.write(`sysora: could not forward a signal to the binary: ${error.message}\n`);
+        return;
+      }
       detach();
       resolve({ error });
     });
@@ -53,7 +80,7 @@ function describeSpawnFailure(error, binary) {
   }
   if (error.code === 'EACCES') {
     return {
-      message: `the binary ${binary} is not executable; reinstall sysora`,
+      message: `the binary ${binary} could not be executed (permission denied); check that it is executable, that its file system is not mounted noexec and that no SELinux or AppArmor policy blocks it, then reinstall sysora if the mode is wrong`,
       code: EXIT_NOT_EXECUTABLE,
     };
   }
@@ -79,8 +106,11 @@ async function main(
     }
     throw error;
   }
-  const child = spawnProcess(binary, args, { stdio: 'inherit', shell: false, windowsHide: true });
-  const outcome = await supervise(child, source);
+  const outcome = await supervise({
+    source,
+    stderr,
+    start: () => spawnProcess(binary, args, { stdio: 'inherit', shell: false, windowsHide: true }),
+  });
   if (outcome.error) {
     const failure = describeSpawnFailure(outcome.error, binary);
     stderr.write(`sysora: ${failure.message}\n`);
@@ -89,4 +119,4 @@ async function main(
   return outcome;
 }
 
-module.exports = { exitCodeForSignal, main };
+module.exports = { FORWARDED_SIGNALS, exitCodeForSignal, main, shouldReraise };
