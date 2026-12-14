@@ -15,6 +15,7 @@ from .metrics import (
     recall,
     score_run,
 )
+from .report import Report, RunFiles, build_report, evaluate_run, render_text, to_json
 from .timeline import Fault, Timeline, TimelineError, parse_timeline, read_timeline
 from .trace import (
     Interruption,
@@ -37,7 +38,9 @@ __all__ = [
     "FaultOutcome",
     "Interruption",
     "Interval",
+    "Report",
     "RobustZ",
+    "RunFiles",
     "RunScore",
     "Series",
     "Tick",
@@ -48,9 +51,11 @@ __all__ = [
     "TraceHeader",
     "TraceReader",
     "bootstrap",
+    "build_report",
     "detect",
     "domain_of",
     "estimate",
+    "evaluate_run",
     "false_alarms_per_day",
     "load_trace",
     "median_delay_seconds",
@@ -61,5 +66,7 @@ __all__ = [
     "read_alerts",
     "read_timeline",
     "recall",
+    "render_text",
     "score_run",
+    "to_json",
 ]
