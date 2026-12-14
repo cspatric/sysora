@@ -63,7 +63,7 @@ The arguments after the output directory are the lead, the fault and the tail in
 | `memory-cgroup` | A service under a 256 MiB limit that fills 240 MiB of tmpfs, so only the service is pressed | `container` |
 | `none` | Nothing, for a fault-free run | none |
 
-The onset and the end come from the clock at the moment of injection, and the tolerance is 15 seconds before and 120 seconds after, because the load average lags a burst. `SYSORA_LAB_CONDITIONS` names a file of `[[condition]]` tables to append to the timeline. The fault is stopped and its file is removed when the script exits, also on failure.
+The onset and the end come from the clock at the moment of injection, and the tolerance is 15 seconds before and 120 seconds after, because the load average lags a burst. `SYSORA_LAB_CONDITIONS` names a file of `[[condition]]` tables to append to the timeline, and a value that is not a readable file is refused with exit code 2 before anything starts. The fault is stopped and its file is removed when the script exits, also on failure.
 
 This is not the fault catalog of the research plan. It has two faults and no storage, network or process faults, which need more care on a host that is not disposable.
 
@@ -75,7 +75,7 @@ This is not the fault catalog of the research plan. It has two faults and no sto
 $ scripts/lab-campaign.sh target/release/sysora runs
 ```
 
-The arguments are the binary and the output directory, and then the runs per fault and the fault-free runs, which default to 5 and 3. Each count is an integer from 0 to 9999, and they cannot both be zero. Five is the fewest runs for which the report gives an interval. `scripts/lab-campaign.sh target/release/sysora runs 8 4` makes 20 runs. The script refuses to start, with exit code 2, when the output directory exists and is not empty, so a campaign never overwrites another, when the binary is not an executable file, when `lab-run.sh` is not an executable file next to the script, and when `SYSORA_LAB_CONDITIONS` names a file that cannot be read, which `lab-run.sh` would only notice at the end of its first run.
+The arguments are the binary and the output directory, and then the runs per fault and the fault-free runs, which default to 5 and 3. Each count is an integer from 0 to 9999, and they cannot both be zero. Five is the fewest runs for which the report gives an interval. `scripts/lab-campaign.sh target/release/sysora runs 8 4` makes 20 runs. The script refuses to start, with exit code 2, when the output directory exists and is not empty, so a campaign never overwrites another, when the binary is not an executable file, when `lab-run.sh` is not an executable file next to the script, and when `SYSORA_LAB_CONDITIONS` names a file that cannot be read, as `lab-run.sh` does too.
 
 The runs go in a fixed order: for each number from 1, `cpu-burn` and then `memory-cgroup`, and last the fault-free runs. Each one has its own directory, `<fault>-<number>`, with the files that `lab-run.sh` writes, and the campaign adds nothing else:
 

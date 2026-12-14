@@ -26,6 +26,12 @@ case "$fault" in
   *) usage ;;
 esac
 
+conditions="${SYSORA_LAB_CONDITIONS:-}"
+if [ -n "$conditions" ] && ! { [ -f "$conditions" ] && [ -r "$conditions" ]; }; then
+  echo "lab-run.sh: SYSORA_LAB_CONDITIONS is not a readable file: $conditions" >&2
+  exit 2
+fi
+
 mkdir -p "$outdir"
 outdir="$(cd "$outdir" && pwd)"
 unit="sysora-lab-$$"
@@ -141,9 +147,9 @@ esac
     echo "end = $end"
     echo "domains = $domains"
   fi
-  if [ -n "${SYSORA_LAB_CONDITIONS:-}" ]; then
+  if [ -n "$conditions" ]; then
     echo
-    cat "$SYSORA_LAB_CONDITIONS"
+    cat "$conditions"
   fi
 } > "$outdir/timeline.toml"
 
