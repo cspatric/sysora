@@ -19,6 +19,7 @@ use crate::pressure::parse_pressure;
 use crate::{CollectContext, CollectError, Collector, RateTracker, Step};
 
 const SELF_LABEL: &str = "self";
+const ROOT_LABEL: &str = "root";
 const PRESSURE_RESOURCES: [&str; 3] = ["cpu", "memory", "io"];
 const MICROSECONDS_PER_SECOND: f64 = 1_000_000.0;
 
@@ -46,6 +47,14 @@ fn self_cgroup_path(text: &str) -> Option<&str> {
     text.lines()
         .find_map(|line| line.strip_prefix("0::"))
         .map(|path| path.trim().trim_start_matches('/'))
+}
+
+fn own_label(root: &Path, relative: &str) -> &'static str {
+    if relative.is_empty() && !root.join("cgroup.events").exists() {
+        ROOT_LABEL
+    } else {
+        SELF_LABEL
+    }
 }
 
 fn is_contained(path: &str) -> bool {
@@ -165,7 +174,8 @@ impl CgroupCollector {
         if self.settings.include_self {
             let own = read_optional(&paths.proc_path("self/cgroup"))?;
             if let Some(relative) = own.as_deref().and_then(self_cgroup_path) {
-                scopes.push(Scope { label: SELF_LABEL.to_owned(), directory: root.join(relative) });
+                let label = own_label(&root, relative);
+                scopes.push(Scope { label: label.to_owned(), directory: root.join(relative) });
             }
         }
         for configured in self.settings.paths.iter().filter(|path| is_contained(path)) {
@@ -485,10 +495,25 @@ mod tests {
     fn namespaced_containers_see_their_own_cgroup_at_the_root() {
         let host = FakeHost::new();
         host.sys("fs/cgroup/cgroup.controllers", "memory pids\n")
+            .sys("fs/cgroup/cgroup.events", "populated 1\nfrozen 0\n")
             .proc("self/cgroup", "0::/\n")
             .sys("fs/cgroup/pids.current", "4\n");
         let samples = CgroupCollector::default().collect(&host.context(0)).unwrap();
         assert_close(own(&samples, "cgroup.pids_current"), 4.0);
+    }
+
+    #[test]
+    fn the_host_root_cgroup_is_not_presented_as_the_agent_own() {
+        let host = FakeHost::new();
+        host.sys("fs/cgroup/cgroup.controllers", "memory pids\n")
+            .proc("self/cgroup", "0::/\n")
+            .sys("fs/cgroup/pids.current", "400\n");
+        let samples = CgroupCollector::default().collect(&host.context(0)).unwrap();
+        assert_close(value_where(&samples, "cgroup.pids_current", "cgroup", "root"), 400.0);
+        assert!(
+            samples.iter().all(|sample| sample.labels.get("cgroup") != Some("self")),
+            "{samples:?}"
+        );
     }
 
     #[test]

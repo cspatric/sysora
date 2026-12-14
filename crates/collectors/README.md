@@ -129,7 +129,7 @@ Run the agent with `hostPID: true` and `hostNetwork: true` so `/proc` and `/proc
 mounts_file = "1/mounts"
 ```
 
-Mount points are resolved below the host root, so the filesystem collector measures the node's disks and not the container's overlay. A private cgroup namespace makes the `self` cgroup the root of the container's own tree.
+Mount points are resolved below the host root, so the filesystem collector measures the node's disks and not the container's overlay. A private cgroup namespace makes the `self` cgroup the root of the container's own tree. When the agent reads the host's cgroup tree instead, `/proc/self/cgroup` can report the root cgroup, which the kernel marks by the absence of `cgroup.events`. That scope is labelled `root` and covers the whole host, and it is never presented as the agent's own.
 
 ## Limits
 
