@@ -430,7 +430,7 @@ The recorder writes the samples and the series interruptions of every round to a
 | `max_bytes` | integer, above 0 | `67108864` (64 MiB) | When a round would take the file past this size, the file is rotated first, and the new file starts with its own header so that it replays alone. |
 | `keep` | integer | `3` | Rotated files kept, named `<path>.1` (newest) to `<path>.<keep>`. With `0`, the file is deleted at rotation. |
 
-A trace holds label values such as mount points, device names and the host name, so protect it like a log. At the default interval a trace grows by about 19 MB a day, and the defaults keep about 13 days.
+A trace holds label values such as mount points, device names and the host name, so protect it like a log. At the default interval a trace grows by about 19 MB a day, and the defaults keep between 10 and 14 days, depending on how full the current file is.
 
 A recorder that cannot write is counted in the status, logged once and tried again on the next round. It does not stop the agent. A path that cannot be opened at start is an error, as for a file sink.
 

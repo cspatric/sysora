@@ -32,7 +32,7 @@ A recorder that cannot write is counted, logged once and retried on the next rou
 | --- | --- | --- |
 | Time to encode and write one round | 23 microseconds | 150 series, release build, a development machine. At the default interval of 10 seconds that is 0.0002% of one core |
 | Size of one round | 2.2 kilobytes in a real run, 2.8 in the synthetic one | 130 series on a real host, 150 on the synthetic one |
-| Size per day at the default interval | about 19 megabytes | 8640 rounds at 2.2 kilobytes. The default limits keep about 256 megabytes, which is about 13 days |
+| Size per day at the default interval | about 19 megabytes | 8640 rounds at 2.2 kilobytes. The default limits keep up to 256 megabytes, which is between 10 and 14 days, depending on how full the current file is |
 
 Two runs of the agent for 60 rounds at a one second interval, one with the recorder and one without, used 0.22 and 0.20 CPU seconds and a peak of 5.8 and 5.9 MiB of resident memory. The clock ticks in hundredths of a second and the runs are short, so read that as "no difference that this measurement can see". The target of 0.1% of one core and 4 MiB is therefore met on time, with a wide margin, and has not been checked on memory with a measurement that could show a few hundred kilobytes.
 
