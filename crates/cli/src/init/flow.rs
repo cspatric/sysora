@@ -255,7 +255,8 @@ impl<'a, T: Terminal> Interview<'a, T> {
         let choices = [
             Choice::new("Recommended place").hint(default.display().to_string()),
             Choice::new("Another place").hint("you type the path"),
-            Choice::new("No status file").hint("sysora status and sysora health stop working"),
+            Choice::new("No status file")
+                .hint("status, health, agent start and stop no longer work"),
         ];
         let title = "Where should the agent keep its status file?";
         match self.prompter.select(Select::new(title, &choices))? {

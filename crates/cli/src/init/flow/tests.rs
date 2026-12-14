@@ -315,7 +315,7 @@ fn the_status_file_can_be_left_out_and_the_cost_is_said() {
     let (outcome, terminal) = drive(&session, keys);
     assert_eq!(outcome.unwrap(), Outcome::Success);
     assert!(!written(&session).status.enabled);
-    assert!(seen(&terminal, "sysora status and sysora health stop working"));
+    assert!(seen(&terminal, "status, health, agent start and stop no longer work"));
 }
 
 #[test]
