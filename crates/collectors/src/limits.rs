@@ -1,5 +1,5 @@
 use sysora_host::HostPaths;
-use sysora_telemetry::Sample;
+use sysora_telemetry::{CapabilityState, Labels, Reason, ReasonCode, Sample};
 
 use crate::buffer::SampleBuffer;
 use crate::load::parse_loadavg;
@@ -19,7 +19,7 @@ impl LimitsCollector {
     }
 }
 
-fn file_handles(paths: &HostPaths) -> Result<Option<f64>, CollectError> {
+fn file_handles(paths: &HostPaths) -> Result<Option<(u64, u64)>, CollectError> {
     let path = paths.proc_path("sys/fs/file-nr");
     let Some(text) = read_optional(&path)? else { return Ok(None) };
     let numbers = text
@@ -29,7 +29,11 @@ fn file_handles(paths: &HostPaths) -> Result<Option<f64>, CollectError> {
     let [allocated, _, maximum] = numbers.as_slice() else {
         return Err(CollectError::parse(&path, "expected three fields"));
     };
-    Ok(percent_of(*allocated, *maximum))
+    Ok(Some((*allocated, *maximum)))
+}
+
+fn is_unlimited(maximum: u64) -> bool {
+    maximum >= i64::MAX.unsigned_abs()
 }
 
 fn conntrack(paths: &HostPaths) -> Result<Option<f64>, CollectError> {
@@ -59,9 +63,19 @@ impl Collector for LimitsCollector {
         let paths = context.paths;
         let mut buffer = SampleBuffer::new(context.at);
         let mut readable = 0_usize;
-        if let Some(percent) = file_handles(paths)? {
+        if let Some((allocated, maximum)) = file_handles(paths)? {
             readable += 1;
-            buffer.gauge(&KERNEL_FILE_HANDLES_PERCENT, percent);
+            if is_unlimited(maximum) {
+                let reason = Reason::new(
+                    ReasonCode::NotPresent,
+                    "fs.file-max is unlimited, so the file table has no fill level",
+                );
+                let metric = &KERNEL_FILE_HANDLES_PERCENT;
+                let state = CapabilityState::Unsupported;
+                context.notes().signal(metric, &Labels::new(), state, reason);
+            } else if let Some(percent) = percent_of(allocated, maximum) {
+                buffer.gauge(&KERNEL_FILE_HANDLES_PERCENT, percent);
+            }
         }
         if let Some(percent) = conntrack(paths)? {
             readable += 1;
@@ -83,9 +97,11 @@ impl Collector for LimitsCollector {
 
 #[cfg(test)]
 mod tests {
+    use sysora_telemetry::CapabilityState;
+
     use super::LimitsCollector;
     use crate::Collector;
-    use crate::testing::{FakeHost, assert_close, has, value};
+    use crate::testing::{FakeHost, assert_close, has, signals, value};
 
     fn host() -> FakeHost {
         let host = FakeHost::new();
@@ -96,6 +112,20 @@ mod tests {
             .proc("sys/kernel/pid_max", "4194304\n")
             .proc("sys/kernel/threads-max", "1000\n");
         host
+    }
+
+    #[test]
+    fn an_unlimited_file_table_has_no_fill_level_and_says_so() {
+        let host = host();
+        host.proc("sys/fs/file-nr", "1000\t0\t9223372036854775807\n");
+        let context = host.context(0);
+        let samples = LimitsCollector::new().collect(&context).unwrap();
+        assert!(!has(&samples, "kernel.file_handles_percent"));
+        assert_close(value(&samples, "kernel.tasks"), 500.0);
+        assert_eq!(
+            signals(&context),
+            [("kernel.file_handles_percent".to_owned(), CapabilityState::Unsupported)]
+        );
     }
 
     #[test]
