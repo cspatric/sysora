@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 use signal_hook::flag;
@@ -40,10 +40,56 @@ impl Session {
     }
 }
 
-pub(crate) fn open_terminal(animate: bool) -> Result<SystemTerminal, PromptError> {
-    let interrupt = Arc::new(AtomicBool::new(false));
-    for signal in [SIGINT, SIGTERM, SIGHUP] {
-        let _ = flag::register(signal, Arc::clone(&interrupt));
+const SIGNALS: [i32; 3] = [SIGINT, SIGTERM, SIGHUP];
+
+#[derive(Debug)]
+pub(crate) struct Interrupts {
+    raised: Arc<AtomicBool>,
+    released: Arc<AtomicBool>,
+}
+
+impl Interrupts {
+    pub(crate) fn watch() -> Self {
+        let raised = Arc::new(AtomicBool::new(false));
+        let released = Arc::new(AtomicBool::new(false));
+        for signal in SIGNALS {
+            let _ = flag::register_conditional_default(signal, Arc::clone(&released));
+            let _ = flag::register(signal, Arc::clone(&raised));
+        }
+        Self { raised, released }
     }
-    Ok(SystemTerminal::open(animate)?.with_interrupt(interrupt))
+
+    fn raised(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.raised)
+    }
+}
+
+impl Drop for Interrupts {
+    fn drop(&mut self) {
+        self.released.store(true, Ordering::SeqCst);
+    }
+}
+
+pub(crate) fn open_terminal(animate: bool) -> Result<(SystemTerminal, Interrupts), PromptError> {
+    let interrupts = Interrupts::watch();
+    let terminal = SystemTerminal::open(animate)?.with_interrupt(interrupts.raised());
+    Ok((terminal, interrupts))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::Ordering;
+
+    use super::Interrupts;
+
+    #[test]
+    fn the_signals_have_their_default_effect_again_once_the_session_is_over() {
+        let interrupts = Interrupts::watch();
+        let released = Arc::clone(&interrupts.released);
+        assert!(!released.load(Ordering::SeqCst));
+        assert!(!interrupts.raised().load(Ordering::SeqCst));
+        drop(interrupts);
+        assert!(released.load(Ordering::SeqCst));
+    }
 }

@@ -26,10 +26,11 @@ pub(crate) fn execute(
     if args.non_interactive {
         return answer_from_options(args, &session, out);
     }
-    let terminal = open_terminal(!args.no_animation).map_err(|error| match error {
-        PromptError::NotInteractive => CliError::NeedsTerminal,
-        other => CliError::from(other),
-    })?;
+    let (terminal, _interrupts) =
+        open_terminal(!args.no_animation).map_err(|error| match error {
+            PromptError::NotInteractive => CliError::NeedsTerminal,
+            other => CliError::from(other),
+        })?;
     flow::run(&mut Prompter::new(terminal), &session)
 }
 

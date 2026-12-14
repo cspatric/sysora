@@ -39,7 +39,8 @@ fn should_greet(argument_count: usize, interactive: bool, first_run: bool) -> bo
 fn greet(out: &mut dyn Write, err: &mut dyn Write) -> Result<Outcome, CliError> {
     let session = Session::for_process(&InitArgs::default(), None);
     let next = {
-        let mut prompter = Prompter::new(open_terminal(true)?);
+        let (terminal, _interrupts) = open_terminal(true)?;
+        let mut prompter = Prompter::new(terminal);
         talk(&mut prompter, &session)?
     };
     follow(next, out, err)
