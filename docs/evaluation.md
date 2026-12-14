@@ -47,6 +47,26 @@ metrics = ["fs.used_percent"]
 
 Times are unix milliseconds or dates with a zone. A date without a zone is refused, because it can be read two ways. The tolerance is the window before the onset and after the end in which an alert still counts, because an effect can precede or lag its cause. The windows are part of the benchmark and are committed with it. `domains` limits which alerts count as relevant, and an empty list admits any domain.
 
+## Making a run
+
+`scripts/lab-run.sh` makes one run with a known cause on the machine it runs on. It starts the agent with the recorder on at a one second interval, waits for a quiet lead period, injects one fault, waits again, and then writes the timeline and the replay alerts next to the trace:
+
+```console
+$ scripts/lab-run.sh target/release/sysora cpu-burn runs/cpu-burn-1 120 90 90
+```
+
+The arguments after the output directory are the lead, the fault and the tail in seconds. The faults are small on purpose, because the script runs on a real host:
+
+| Fault | What it does | Domain of a relevant alert |
+| --- | --- | --- |
+| `cpu-burn` | Three busy loops per core at the lowest priority | `cpu` |
+| `memory-cgroup` | A service under a 256 MiB limit that fills 240 MiB of tmpfs, so only the service is pressed | `container` |
+| `none` | Nothing, for a fault-free run | none |
+
+The onset and the end come from the clock at the moment of injection, and the tolerance is 15 seconds before and 120 seconds after, because the load average lags a burst. `SYSORA_LAB_CONDITIONS` names a file of `[[condition]]` tables to append to the timeline. The fault is stopped and its file is removed when the script exits, also on failure.
+
+This is not the fault catalog of the research plan. It has two faults and no storage, network or process faults, which need more care on a host that is not disposable.
+
 ## What is counted
 
 An alert is one finding in the phase `raised`. Updates, clears and incidents are not alerts, so an episode counts once.
