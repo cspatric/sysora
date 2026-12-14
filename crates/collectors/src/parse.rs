@@ -43,6 +43,15 @@ pub(crate) fn parse_number<T: FromStr>(
         .map_err(|_| CollectError::parse(path, format!("{what} is not a number: {token:?}")))
 }
 
+pub(crate) fn parse_finite(path: &Path, what: &str, token: &str) -> Result<f64, CollectError> {
+    let value: f64 = parse_number(path, what, token)?;
+    if value.is_finite() {
+        Ok(value)
+    } else {
+        Err(CollectError::parse(path, format!("{what} is not finite: {token:?}")))
+    }
+}
+
 pub(crate) fn single_number<T: FromStr>(path: &Path, text: &str) -> Result<T, CollectError> {
     let token = text.split_whitespace().next().unwrap_or_default();
     parse_number(path, "the first field", token)
@@ -117,8 +126,8 @@ mod tests {
     use sysora_telemetry::{CapabilityState, ReasonCode};
 
     use super::{
-        colon_pairs, decode_octal_escapes, limit_or_max, parse_number, read_capped, read_limit,
-        read_number, read_optional, read_text, single_number, space_pairs,
+        colon_pairs, decode_octal_escapes, limit_or_max, parse_finite, parse_number, read_capped,
+        read_limit, read_number, read_optional, read_text, single_number, space_pairs,
     };
 
     const PATH: &str = "/proc/test";
@@ -144,6 +153,17 @@ mod tests {
             "unexpected content in /proc/test: MemTotal is not a number: \"abc\""
         );
         assert_eq!(parse_number::<u64>(Path::new(PATH), "MemTotal", "42").unwrap(), 42);
+    }
+
+    #[test]
+    fn floats_that_are_not_finite_are_rejected() {
+        let path = Path::new(PATH);
+        assert!((parse_finite(path, "load", "1.5").unwrap() - 1.5).abs() < 1e-12);
+        for token in ["inf", "-inf", "infinity", "NaN", "nan", "1e999"] {
+            let error = parse_finite(path, "load", token).unwrap_err();
+            assert!(error.to_string().contains("is not finite"), "{token}: {error}");
+        }
+        assert!(parse_finite(path, "load", "abc").is_err());
     }
 
     #[test]

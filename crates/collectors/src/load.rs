@@ -4,7 +4,7 @@ use sysora_telemetry::{Sample, count_as_f64};
 
 use crate::buffer::SampleBuffer;
 use crate::metric::{LOAD_1M, LOAD_5M, LOAD_15M, LOAD_PER_CORE_1M};
-use crate::parse::{parse_number, read_optional, read_text};
+use crate::parse::{parse_finite, read_optional, read_text};
 use crate::{CollectContext, CollectError, Collector};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -20,7 +20,11 @@ pub(crate) fn parse_loadavg(path: &Path, text: &str) -> Result<LoadAverages, Col
     let mut average = |name: &str| -> Result<f64, CollectError> {
         let token =
             fields.next().ok_or_else(|| CollectError::parse(path, format!("{name} is missing")))?;
-        parse_number(path, name, token)
+        let value = parse_finite(path, name, token)?;
+        if value < 0.0 {
+            return Err(CollectError::parse(path, format!("{name} is negative: {token:?}")));
+        }
+        Ok(value)
     };
     let one = average("the 1 minute average")?;
     let five = average("the 5 minute average")?;
@@ -88,6 +92,13 @@ mod tests {
     use crate::testing::{FakeHost, assert_close, has, value};
 
     const LOADAVG: &str = "2.00 1.50 1.00 3/467 12345\n";
+
+    #[test]
+    fn averages_that_are_not_finite_or_are_negative_are_rejected() {
+        for text in ["inf 1.00 1.00 1/1 1\n", "1.00 NaN 1.00 1/1 1\n", "1.00 1.00 -0.5 1/1 1\n"] {
+            assert!(parse_loadavg(Path::new("/proc/loadavg"), text).is_err(), "{text}");
+        }
+    }
 
     #[test]
     fn parses_the_averages_and_the_task_count() {
