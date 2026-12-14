@@ -34,6 +34,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Evaluation outcomes per observer, evaluated, insufficient and unavailable, in the status file, and a freshness bound on `Update`.
 - A schema version, a boot identifier and a sequence number in every record.
 - A damaged-file robustness test for the collectors, with seeded mutations.
+- A recorder that writes the samples and series interruptions of every round to a trace, off by default, and the `sysora replay` and `sysora trace` commands that run the analysis again over one. A replay reproduces the records of the recorded run, byte for byte ([recording and replay](docs/recording.md), [ADR 0016](docs/adr/0016-traces-as-the-input-of-the-analysis.md)).
+- `Agent::replay`, `AgentBuilder::replaying` and `sysora_agent::replay`, for feeding recorded rounds through an agent without reading the host.
 
 ### Changed
 
@@ -42,6 +44,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `Record` variants carry a `header` field, `TickReport` a `discontinuities` count, `ObserverStats` three outcome counters and `Update` a `max_age`. Status files written by earlier versions still load.
 - `net.tcp_retransmit_percent` is measured against first-time data segments and only above 100 segments per interval.
 - Mounts are probed on separate threads under a deadline, and the mount cap counts measured mounts.
+- A round is split into collection and analysis, and `StatusReport` gained an optional `recorder` entry.
+- Changes of the state of a single signal are logged at debug, because one denied mount used to produce a warning for each of its signals. The change of the collector that owns them is still logged at its level.
 
 ### Fixed
 

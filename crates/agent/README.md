@@ -45,6 +45,10 @@ assert_eq!(agent.ticks(), 1);
 
 Nothing in a round can stop the agent. A collector that fails is isolated and backs off, an observer that panics is disabled after three faults in a row, a sink that fails is counted and skipped, and a status file that cannot be written is logged once. The agent reports each of these on itself.
 
+## Recording and replay
+
+With `recorder.enabled`, the agent writes the samples and series interruptions of each round to a trace before it analyses them. `sysora_agent::replay` runs a fresh agent over a trace, under any configuration, without reading the host, and hands the records to a sink. The same trace, configuration and model pack give the same records, byte for byte. See [Recording and replay](../../docs/recording.md).
+
 ## Records
 
 Records are one JSON object per line. `record` says what it is, and `resource` identifies where it came from, so a log pipeline can route by cloud provider, node or pod without parsing anything else.
