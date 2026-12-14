@@ -56,11 +56,16 @@ fn memory_rules() -> Vec<ThresholdRule> {
 
 fn cpu_rules() -> Vec<ThresholdRule> {
     vec![
-        above("cpu.pressure", "Tasks are waiting for CPU", "pressure.some_avg10", Domain::Cpu)
-            .labeled("resource", "cpu")
-            .warn(50.0)
-            .crit(80.0)
-            .sustain(6, 3),
+        above(
+            "cpu.pressure",
+            "Tasks are waiting for CPU",
+            "pressure.some_stall_percent",
+            Domain::Cpu,
+        )
+        .labeled("resource", "cpu")
+        .warn(50.0)
+        .crit(80.0)
+        .sustain(6, 3),
         above("cpu.load", "Load per core is high", "load.per_core_1m", Domain::Cpu)
             .warn(2.0)
             .crit(4.0)
