@@ -97,7 +97,7 @@ A collector that fails is reported on stderr as `collector <name> failed: <reaso
 $ sysora status [--format text|json]
 ```
 
-Reads the status file written by a running agent, at `status.path`, and prints it. With `--format json` it prints the whole report as JSON. It exits 1 when the file is missing or unreadable, with a message such as `error: cannot read /run/sysora/status.json: No such file or directory (os error 2)`.
+Reads the status file written by a running agent, at `status.path`, and prints it. With `--format json` it prints the whole report as JSON. It exits 1 when the file is missing or unreadable, with a message such as `error: cannot read /run/sysora/status.json: No such file or directory (os error 2)`, and when it is not a valid status file, with `error: <path> is not a valid status file: <cause>`.
 
 ### Reading the status
 
@@ -169,6 +169,7 @@ unhealthy: the status file was last updated 2m ago
 | Reason | Message |
 | --- | --- |
 | the file cannot be read | `unhealthy: cannot read <path>: <cause>` |
+| the file is not a valid status file | `unhealthy: <path> is not a valid status file: <cause>` |
 | the file is stale | `unhealthy: the status file was last updated <age> ago` |
 | the agent has stopped | `unhealthy: the agent has stopped` |
 | the status file is disabled | `unhealthy: the status file is disabled in the configuration, so health cannot be known` |
