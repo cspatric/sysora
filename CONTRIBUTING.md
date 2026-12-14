@@ -106,6 +106,10 @@ The default rules are Rust functions in `crates/observers/src/defaults.rs`, grou
 
 A new kind of detector, rather than a new rule, is an `Observer`. [docs/observers.md](docs/observers.md#adding-a-detector) shows how.
 
+### Releasing
+
+A release is a version pull request, a tag and a workflow run. The steps, the checks after each one and what cannot be undone are in [docs/releasing.md](docs/releasing.md). Pushing a tag that starts with `v` starts the `release` workflow, and a version published to npm can never be reused, so tag only from a `main` whose CI is green.
+
 ## Commit messages
 
 This project uses [Conventional Commits](https://www.conventionalcommits.org/).
