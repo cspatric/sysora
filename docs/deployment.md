@@ -146,12 +146,14 @@ This tags `ghcr.io/cspatric/sysora:dev`. `make docker TAG=<tag>` sets another ta
 
 ```console
 $ docker run -d --name sysora --restart unless-stopped \
-    --read-only --tmpfs /run/sysora:size=16m \
+    --read-only --tmpfs /run/sysora:size=16m,uid=65532,gid=65532 \
     --cap-drop ALL --security-opt no-new-privileges \
     ghcr.io/cspatric/sysora:dev
 ```
 
 The root filesystem is read-only. The agent's only write is the status file, in a small in-memory volume at `/run/sysora`. Records are on `docker logs sysora`, and so are the logs.
+
+`uid=65532,gid=65532` gives the volume to the user of the image. Without those two options, on Docker 29.9.0 the agent could not write the status file there: it logged a warning, and the health check never passed. With them, the container was healthy 45 seconds after it started, and `sysora health` exited with 0. That was checked with the published image of `v0.1.0-alpha.1`.
 
 This container describes itself: its own cgroup, its network namespace and the mounts it has. It is useful to try the agent. To describe a host, give it the host's view.
 
@@ -161,7 +163,7 @@ Copy `deploy/kubernetes/sysora.toml` to `sysora.toml`. It sets the three paths a
 
 ```console
 $ docker run -d --name sysora --restart unless-stopped \
-    --read-only --tmpfs /run/sysora:size=16m \
+    --read-only --tmpfs /run/sysora:size=16m,uid=65532,gid=65532 \
     --cap-drop ALL --security-opt no-new-privileges \
     --pid host --network host \
     -v /:/host:ro,rslave -v /sys:/host/sys:ro \
