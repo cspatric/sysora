@@ -112,6 +112,7 @@ The details of what exists are in [Observability](observability.md#what-the-v01-
 - **Acceptance.** Every evaluator has a test for each data state. No metric is emitted that the kernel documents as undefined, and the catalog test enforces it. A record can be checked for gaps and replays. Golden files from at least six distribution and kernel combinations pass. At least an hour of fuzzing per parser in the nightly build with no panic or hang. A hung mount, simulated, does not stop the round. *Target:* at most 0.5 MiB more resident memory and 0.05% of a core more than v0.1.
 - **Budget.** Within the [envelope](budgets.md#the-envelope), with the registry costing microseconds per round.
 - **Closes.** DM-1 to DM-5, SC-1, MC-1 to MC-4, MC-6 to MC-14, TE-1, TE-2.
+- **Status.** Partly done. Built, each with tests: the capability registry and its reporting through the collection report, the status file and `sysora status`; counters that reset interrupt their series, and every rate uses a monotonic interval; the detectors and the model observer hold an episode when data is stale or short, and count outcomes; records carry a schema version, a boot identifier and a sequence number; mounts are probed under a deadline; the defects MC-1 to MC-6 and MC-8 to MC-12 are fixed, and MC-14 for read size, ranges and sibling isolation; damaged-file tests replace the parser fuzzing for now. Not done: golden files from real kernels, the nightly hour of coverage-guided fuzzing, the cross-check script, evidence references and a data quality field on findings, the overhead measurement against v0.1, and MC-7, which waits for experiment E5. The acceptance below is therefore not met yet.
 
 ### M1. Governor, schedules and bounded flow
 
@@ -292,7 +293,7 @@ Written so far:
 |---|---|---|
 | [0001](adr/0001-record-architecture-decisions.md) to [0009](adr/0009-toml-configuration.md) | Record decisions, language split, self-contained stack, model memory budget, monorepo and licence, small models in the install, models as observers, cloud-native agent contract, TOML configuration | Accepted |
 | [0010](adr/0010-principles-for-autonomous-operation.md) | Principles for autonomous operation | Accepted |
-| [0011](adr/0011-explicit-data-quality-and-capability-registry.md) | Explicit data quality and the capability registry | Proposed |
+| [0011](adr/0011-explicit-data-quality-and-capability-registry.md) | Explicit data quality and the capability registry | Accepted |
 | [0012](adr/0012-agents-separate-from-sensing.md) | Agents are separate from sensing | Proposed |
 | [0013](adr/0013-host-and-intelligence-planes.md) | Host, intelligence and execution planes | Proposed |
 | [0014](adr/0014-reasoning-separate-from-execution.md) | Reasoning is separate from execution | Proposed |
