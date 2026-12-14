@@ -68,7 +68,11 @@ fn collector_checks(config: &Config, at: Timestamp) -> Vec<Check> {
         .iter()
         .map(|status| {
             let name = format!("collector {}", status.name);
-            let error = status.last_error.clone().unwrap_or_default();
+            let detail = status
+                .last_error
+                .clone()
+                .or_else(|| status.reason.as_ref().map(ToString::to_string))
+                .unwrap_or_default();
             match status.health {
                 CollectorHealth::Healthy if status.last_samples > 0 => {
                     Check::new(Level::Pass, name, format!("{} samples", status.last_samples))
@@ -76,8 +80,8 @@ fn collector_checks(config: &Config, at: Timestamp) -> Vec<Check> {
                 CollectorHealth::Healthy => {
                     Check::new(Level::Pass, name, "ready, rates start on the second round")
                 }
-                CollectorHealth::Unavailable => Check::new(Level::Info, name, error),
-                CollectorHealth::Degraded => Check::new(Level::Warn, name, error),
+                CollectorHealth::Unavailable => Check::new(Level::Info, name, detail),
+                CollectorHealth::Degraded => Check::new(Level::Warn, name, detail),
             }
         })
         .collect();
@@ -236,6 +240,13 @@ mod tests {
         .unwrap();
     }
 
+    fn with_cgroup(dir: &Path) {
+        fs::create_dir_all(dir.join("sys/fs/cgroup")).unwrap();
+        fs::write(dir.join("sys/fs/cgroup/cgroup.controllers"), "memory\n").unwrap();
+        fs::create_dir_all(dir.join("proc/self")).unwrap();
+        fs::write(dir.join("proc/self/cgroup"), "0::/\n").unwrap();
+    }
+
     fn find<'a>(checks: &'a [Check], name: &str) -> &'a Check {
         checks.iter().find(|check| check.name == name).unwrap_or_else(|| panic!("no check {name}"))
     }
@@ -251,6 +262,22 @@ mod tests {
         assert_eq!(find(&checks, "models").level, Level::Info);
         assert_eq!(find(&checks, "status").level, Level::Info);
         assert!(checks.iter().all(|check| check.level != Level::Fail));
+    }
+
+    #[test]
+    fn a_degraded_collector_is_a_warning_that_says_why() {
+        let dir = tempfile::tempdir().unwrap();
+        with_memory(dir.path());
+        with_cgroup(dir.path());
+        let mut context = context_for(dir.path());
+        context.config.collectors.cgroup.paths = vec!["system.slice/docker-gone.scope".to_owned()];
+        let checks = diagnose(&context, Timestamp::from_unix_millis(1_000));
+        let cgroup = find(&checks, "collector cgroup");
+        assert_eq!(cgroup.level, Level::Warn);
+        assert_eq!(
+            cgroup.detail,
+            "not_present: 1 configured cgroup directory not found: system.slice/docker-gone.scope"
+        );
     }
 
     #[test]
