@@ -70,6 +70,64 @@ The unit is hardened:
 
 The unit does not use a systemd watchdog, so a hung agent is not restarted by systemd. Run `sysora health` from your monitoring if you need that.
 
+## Without root access
+
+To try the agent on a host where you cannot, or do not want to, install a service, run it as an ordinary user from your home directory. Nothing outside that directory changes, and the agent opens no port.
+
+```console
+$ mkdir -p ~/sysora/bin ~/sysora/data
+$ install -m 0755 sysora ~/sysora/bin/sysora
+```
+
+Write `~/sysora/sysora.toml` with absolute paths, because the file does not expand `~`:
+
+```toml
+[agent]
+interval = "10s"
+
+[models]
+enabled = true
+dir = "/home/me/sysora/models"
+
+[[sinks]]
+kind = "file"
+path = "/home/me/sysora/data/records.jsonl"
+max_bytes = 8388608
+keep = 3
+
+[status]
+path = "/home/me/sysora/data/status.json"
+
+[recorder]
+enabled = true
+path = "/home/me/sysora/data/trace.jsonl"
+max_bytes = 16777216
+keep = 2
+```
+
+Start it at a low priority, detached from your session, with a ceiling on its address space, and ask it how it is doing:
+
+```console
+$ (ulimit -v 1048576; setsid -f nohup nice -n 10 ionice -c3 \
+    ~/sysora/bin/sysora --config ~/sysora/sysora.toml run \
+    > ~/sysora/data/agent.out 2> ~/sysora/data/agent.log < /dev/null)
+$ ~/sysora/bin/sysora --config ~/sysora/sysora.toml doctor
+$ ~/sysora/bin/sysora --config ~/sysora/sysora.toml status
+```
+
+To stop it, run `pkill -u "$USER" -x sysora`, and `rm -rf ~/sysora` removes everything it wrote.
+
+To watch containers, list their cgroups under `[collectors.cgroup]`. With Docker and the systemd cgroup driver, a container is the path `system.slice/docker-<id>.scope` below the cgroup root, and the `cgroup` label of its series is that path, as written. The agent does not translate it to a container name, so keep a note of which identifier is which container. The cgroup files are readable by any user, so this needs no privilege.
+
+What this gives up, compared with the unit above:
+
+- None of the hardening. The agent runs with everything its user can do, and it only reads.
+- No restart after a failure and no start at boot.
+- No cgroup ceiling. The `ulimit` caps address space and not resident memory, and `nice` and `ionice` only lower its priority.
+- Only what your user can read. A mount that the kernel refuses to measure is reported as `denied` and not guessed.
+
+It was run this way on one Ubuntu 24.04 virtual machine on AWS with two vCPUs and 3.7 GB of memory, next to six containers. It used 5.9 MiB of resident memory and about 50 milliseconds of CPU in its first three minutes, and `sysora doctor` passed every check. That is one machine and a few minutes, and it says nothing about a busy host.
+
 ## Containers with Docker
 
 The `Dockerfile` builds a static musl binary and puts it in a distroless image that runs as user 65532. The image holds `/usr/local/bin/sysora`, an empty `/usr/share/sysora/models`, and a `/run/sysora` owned by that user. It contains no model weights and no shell. Its entrypoint is `sysora` with the command `run`, so a bare `docker run` uses the built-in defaults. Its `HEALTHCHECK` runs `sysora health`.
