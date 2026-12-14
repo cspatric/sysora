@@ -1,0 +1,110 @@
+# Evaluating a detector
+
+`sysora-ml evaluate` scores the alerts of a detector on a recorded run. It is the measuring half of [experiment E0](research-plan.md#e0-recorder-replay-and-baselines): the [recorder](recording.md) provides the data, and this page says how a result is computed. The code lives in `ml/src/sysora_ml/evaluation/` and has no dependencies outside the standard library.
+
+## What a run is
+
+A run is three files:
+
+| File | Made by | Holds |
+| --- | --- | --- |
+| Trace | `sysora` with the recorder on | The samples of every round |
+| Timeline | A person, or later the Lab runner | The faults that were injected, with their onset, end and tolerance |
+| Alerts | `sysora replay --format json`, or a baseline | The findings that a detector raised on the trace |
+
+The timeline is ground truth, and nothing here infers it. No orchestrator that injects faults and writes it exists yet, so for now a timeline is written by hand, from what an operator did on the host.
+
+```toml
+schema = 1
+
+[tolerance]
+before_seconds = 30
+after_seconds = 120
+
+[[fault]]
+id = "fill-1"
+mechanism = "disk_fill"
+onset = 2026-12-14T13:40:00Z
+end = 2026-12-14T13:55:00Z
+domains = ["storage"]
+entities = ['fs.used_percent{mount="/data"}']
+
+[[fault]]
+id = "leak-1"
+onset = 1797255900000
+end = 1797256500000
+before_seconds = 0
+```
+
+Times are unix milliseconds or dates with a zone. A date without a zone is refused, because it can be read two ways. The tolerance is the window before the onset and after the end in which an alert still counts, because an effect can precede or lag its cause. The windows are part of the benchmark and are committed with it. `domains` limits which alerts count as relevant, and an empty list admits any domain.
+
+## What is counted
+
+An alert is one finding in the phase `raised`. Updates, clears and incidents are not alerts, so an episode counts once.
+
+Each alert is one of three things:
+
+- **Relevant**, when it falls in the window of a fault that admits its domain.
+- **Unattributed**, when it falls in a window that does not admit its domain.
+- **Spurious**, when it falls in no window.
+
+| Metric | Definition |
+| --- | --- |
+| Recall | Faults with at least one relevant alert, over all faults |
+| Precision | Relevant alerts over all alerts. An unattributed alert counts against it |
+| False alarms per day | Spurious alerts over the days that no window covers. Overlapping windows are merged first |
+| Detection delay | Time from the onset to the first relevant alert. It is negative for an alert in the lead tolerance. The report gives the median |
+
+Point-adjusted scores are not used, because they reward a detector for a single hit inside a long event ([Kim et al.](https://arxiv.org/abs/2109.05257)). An alert outside the span of the trace is an error, since it means the alerts belong to another run.
+
+## What is never shown as a number
+
+A value that cannot be computed is printed as `unavailable`, with the reason. It is never zero. Recall needs faults, precision needs alerts, false alarms need time that no window covers, and the delay needs a detected fault.
+
+Intervals are a seeded bootstrap over runs at 95%, and they need at least five runs, as the [statistical protocol](research-plan.md#statistical-protocol) requires. With fewer, the report prints the value and says why there is no interval. Comparing two detectors on the same runs is `paired_difference`, which resamples the runs of both together.
+
+## Running it
+
+```console
+$ sysora replay --format json /var/lib/sysora/trace.jsonl > alerts.jsonl
+$ sysora-ml evaluate --run trace.jsonl timeline.toml alerts.jsonl
+```
+
+```text
+detector              alerts
+runs                  1
+faults                1 detected of 1
+alerts                2 (2 relevant, 0 unattributed, 0 outside every window)
+fault-free time       0.000 days
+recall                1.000  (no interval: an interval needs at least 5 runs and there are 1)
+precision             1.000  (no interval: an interval needs at least 5 runs and there are 1)
+false alarms per day  unavailable (the faults cover the whole trace)
+median delay          2.0 s  (no interval: an interval needs at least 5 runs and there are 1)
+```
+
+That output comes from a real 61 second trace of a host whose two filesystems were nearly full, scored against a fault written to cover the whole trace. It shows the shape of the report and says nothing about how good the detector is.
+
+Repeat `--run` for every run. `--format json` prints the same numbers for another tool, and `--seed` changes the bootstrap. The exit code is 2 for input that cannot be read.
+
+### Baseline B1
+
+`--baseline b1` makes the alerts from the trace and takes no alert file:
+
+```console
+$ sysora-ml evaluate --baseline b1 --run trace.jsonl timeline.toml
+```
+
+B1 is the robust z-score of the [research plan](research-plan.md#baselines): the median and the median absolute deviation of a trailing window of every series, and an alert after three consecutive readings more than six scaled deviations away. The defaults are a window of 360 readings, 60 as the minimum, recovery after six normal readings, and a floor on the scale that depends on the unit, so a series that never moves does not turn a small change into an infinite score. Counters are judged by their rate, and a reset or a step backwards skips the reading. The domain of an alert comes from the metric name.
+
+These numbers are starting values. They have not been tuned and they have not been measured on any fault, so no result from B1 is a claim yet. The plan freezes them in a commit after E0 and before a candidate method touches the sealed test split.
+
+## What is not built
+
+- The fault injection orchestrator and its catalog. Without it there are no timelines to score, except by hand.
+- B2, the seasonal baseline, and B3 to B7.
+- The metrics of diagnosis, calibration, cost and stability.
+- A report generator that joins runs, detectors and tables. `evaluate` prints one detector at a time.
+
+## Keeping the two languages honest
+
+The trace is written by Rust and read by Python. A golden file, `crates/agent/tests/fixtures/trace-v1.jsonl`, is produced by the Rust writer, and a Rust test fails when its bytes change. The Python tests read the same file. A change of the format therefore breaks both suites, and the fix is to bump the schema and regenerate the file with `SYSORA_UPDATE_GOLDEN=1`.

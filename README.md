@@ -147,6 +147,7 @@ sysora stop
 | [docs/third-party-models.md](docs/third-party-models.md) | License review of candidate third-party models, pinned revisions and usage patterns |
 | [docs/configuration.md](docs/configuration.md) | Every key of `sysora.toml`, the default rules and custom rules |
 | [docs/recording.md](docs/recording.md) | The recorder, the trace format and `sysora replay` |
+| [docs/evaluation.md](docs/evaluation.md) | Scoring a detector on a recorded run, with the baseline B1 |
 | [docs/cli.md](docs/cli.md) | The `sysora` commands, their output and exit codes |
 | [docs/deployment.md](docs/deployment.md) | systemd, Docker and Kubernetes, probes, sizing and host-mount trade-offs |
 | [docs/security.md](docs/security.md) | Autonomy levels, remediation safety, threat model and privacy |

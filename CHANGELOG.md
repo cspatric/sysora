@@ -38,6 +38,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A recorder that writes the samples and series interruptions of every round to a trace, off by default, and the `sysora replay` and `sysora trace` commands that run the analysis again over one. A replay reproduces the records of the recorded run, byte for byte ([recording and replay](docs/recording.md), [ADR 0016](docs/adr/0016-traces-as-the-input-of-the-analysis.md)).
 - `Agent::replay`, `AgentBuilder::replaying` and `sysora_agent::replay`, for feeding recorded rounds through an agent without reading the host.
 
+- `sysora-ml evaluate` scores the alerts of a detector against a fault timeline, with recall, precision, false alarms per day and detection delay, bootstrap intervals from five runs and the reason when a value is unavailable. It includes the robust z-score baseline B1, a reader for traces and alerts, and a golden trace that pins the format for both languages.
+
 ### Changed
 
 - Rates use a monotonic interval and not the wall clock.
