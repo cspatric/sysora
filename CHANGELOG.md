@@ -34,6 +34,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Evaluation outcomes per observer, evaluated, insufficient and unavailable, in the status file, and a freshness bound on `Update`.
 - A schema version, a boot identifier and a sequence number in every record.
 - A damaged-file robustness test for the collectors, with seeded mutations.
+- `scripts/cross-check.sh`, also `make cross-check`, which compares the metrics of a host with `free`, `df`, `vmstat`, `iostat`, `ss` and `/proc`.
 - A recorder that writes the samples and series interruptions of every round to a trace, off by default, and the `sysora replay` and `sysora trace` commands that run the analysis again over one. A replay reproduces the records of the recorded run, byte for byte ([recording and replay](docs/recording.md), [ADR 0016](docs/adr/0016-traces-as-the-input-of-the-analysis.md)).
 - `Agent::replay`, `AgentBuilder::replaying` and `sysora_agent::replay`, for feeding recorded rounds through an agent without reading the host.
 

@@ -30,6 +30,7 @@ All documentation, commit messages and issues are written in **English**. The co
 | `make deny` | `cargo deny check`: licenses, advisories, bans and sources |
 | `make run`, `make snapshot` | `sysora run` and `sysora snapshot` through cargo |
 | `make footprint` | Builds the release binary and measures its CPU and memory with `scripts/footprint.sh`, see [Observability](docs/observability.md#first-measurement) |
+| `make cross-check` | Builds the release binary and compares its metrics with `free`, `df`, `vmstat`, `iostat`, `ss` and `/proc` on this host with `scripts/cross-check.sh`, see [Observability](docs/observability.md#cross-checking-the-values) |
 | `make docker` | Builds the container image as `ghcr.io/cspatric/sysora:dev` |
 | `make clean` | `cargo clean` |
 

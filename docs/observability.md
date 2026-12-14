@@ -314,3 +314,11 @@ A first measurement exists. It is a smoke test of the footprint, not the validat
 The agent exited with status 0 on SIGTERM, and the release binary is 3.0 MB. `scripts/footprint.sh`, or `make footprint`, repeats the measurement with any binary, interval and duration. Over a short run at the default interval the CPU share is below the resolution of the clock ticks that `/proc` reports, so use a run of a minute or more.
 
 What this does not show: a long run in which the ring buffers fill, a host with thousands of series or hundreds of containers, a loaded model pack, incidents in progress, a 4 GB host, and the effect on a workload. The targets for those stay unmeasured.
+
+### Cross-checking the values
+
+`scripts/cross-check.sh BINARY`, or `make cross-check`, takes a snapshot of three seconds and compares what it sees with other tools on the same host: `free` for memory and swap, `df` for every filesystem it can read, `/proc/loadavg` and `/proc/uptime`, `vmstat` for CPU, `ss` for established connections and `iostat` for the block devices. To give the disk collector something to measure, it writes a few hundred megabytes with direct I/O to the temporary directory while it runs. It exits 1 if any value is outside its tolerance, and it says which one.
+
+The tolerances are not zero, because the tools read the kernel at slightly different instants: nothing for totals, a percentage point for memory, half a point for filesystem fill, 15 points for CPU and for busy time, and 30% for disk rates. On the development machine (kernel 7.0, one NVMe device, one SATA device, a swap device and zram) four consecutive runs gave 39 checks and no difference. With a sustained write of about 115 MB/s, `iostat` and the agent gave 27,915 and 27,916 write operations a second, and 44.80% busy against 44.80%.
+
+That shows the formulas agree with the standard tools on one kernel and one set of devices. It does not show it for other distributions and kernels, other filesystems or cgroup layouts, and the golden files that the roadmap asks for from at least six combinations do not exist yet.
