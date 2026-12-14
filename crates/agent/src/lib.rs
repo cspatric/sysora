@@ -8,6 +8,7 @@ pub mod metric;
 mod models;
 mod publisher;
 mod recorder;
+mod replay;
 mod schedule;
 mod shutdown;
 mod sink;
@@ -25,6 +26,7 @@ pub use jsonl::{JsonLinesSink, RotatingFile};
 pub use models::ModelsStatus;
 pub use publisher::SinkStatus;
 pub use recorder::RecorderStatus;
+pub use replay::{ReplayReport, replay};
 pub use shutdown::Shutdown;
 pub use sink::{Header, MemorySink, RECORD_SCHEMA, Record, Resource, Sink};
 pub use status::{
