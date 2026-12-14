@@ -416,6 +416,10 @@ fn log_capability_change(change: &CapabilityChange) {
     let signal = change.signal.as_ref().map(ToString::to_string);
     let from = change.from.as_ref().map(ToString::to_string);
     let reason = change.reason.as_ref().map(ToString::to_string);
+    if signal.is_some() {
+        debug!(source, signal, state = %change.state, from, reason, "a signal changed state");
+        return;
+    }
     match (change.from.as_ref(), change.state) {
         (None, CapabilityState::Available) => {
             debug!(source, signal, "a capability was registered");
