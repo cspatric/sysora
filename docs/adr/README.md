@@ -29,6 +29,7 @@ An ADR captures one significant decision: the context, the choice, and its conse
 | [0013](0013-host-and-intelligence-planes.md) | Host plane, intelligence plane and execution plane | Proposed |
 | [0014](0014-reasoning-separate-from-execution.md) | Reasoning is separate from execution, with an independent policy engine | Proposed |
 | [0015](0015-model-providers-data-classes-and-egress.md) | Model providers, data classes and egress control | Proposed |
+| [0016](0016-traces-as-the-input-of-the-analysis.md) | Traces as the input of the analysis | Accepted |
 
 ## Planned
 

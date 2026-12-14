@@ -177,6 +177,7 @@ M8a comes right after M0. M8b comes after M7.
 
 - **M8a delivers.** A recorder sink, deterministic replay through `Agent::tick(at)`, the baselines B0 to B2, the metrics code with no point-adjust, a Lab runner for the fault catalog and a report generator.
 - **M8b delivers.** Datasets with data cards, the training pipeline under `ml/` for the self-supervised encoder, calibration and per-host adaptation, model cards, and export to packs.
+- **Status.** Partly done. The recorder and the replay are built, as a trace of each round's samples and series interruptions, the `sysora replay` and `sysora trace` commands and `Agent::replay` ([recording and replay](recording.md), [ADR 0016](adr/0016-traces-as-the-input-of-the-analysis.md)). Replaying a recorded run reproduces its records, and replaying a trace three times gives identical bytes, both checked by tests. The writer costs about 23 microseconds a round, and a round is about 2.2 kilobytes on a real host. Not built: the baselines B0 to B2, the metrics code, the Lab runner, the report generator, and the training half, M8b.
 - **Judged by.** E0, then E6 and E7.
 - **Acceptance.** Replaying a trace three times gives byte-identical records. The recorder costs at most 0.1% of one core and 4 MiB. The baseline table exists with intervals. A model ships only if it meets E6, and the agent ships the statistical calibration alone if the personalization arms fail E7.
 - **Closes.** IN-3, IN-7, TE-4.
@@ -298,6 +299,7 @@ Written so far:
 | [0013](adr/0013-host-and-intelligence-planes.md) | Host, intelligence and execution planes | Proposed |
 | [0014](adr/0014-reasoning-separate-from-execution.md) | Reasoning is separate from execution | Proposed |
 | [0015](adr/0015-model-providers-data-classes-and-egress.md) | Providers, data classes and egress | Proposed |
+| [0016](adr/0016-traces-as-the-input-of-the-analysis.md) | Traces as the input of the analysis | Accepted |
 
 Still to write, each before the work it governs:
 
