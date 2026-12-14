@@ -101,6 +101,7 @@ exclude_mount_prefixes = [
     "/var/lib/kubelet/plugins",
 ]
 max_mounts = 64
+probe_deadline = "1s"
 
 [collectors.disk]
 include_partitions = false
@@ -244,7 +245,8 @@ Rates and percentages that depend on the previous round, such as `cpu.usage_perc
 | `mounts_file` | string | `"self/mounts"` | The mount table to read, relative to `paths.proc`. Use `"1/mounts"` in a pod with `hostPID`, so that the node's mounts are read and not the pod's. |
 | `include_fstypes` | array of strings | `ext2`, `ext3`, `ext4`, `xfs`, `btrfs`, `zfs`, `f2fs`, `vfat`, `exfat`, `ntfs`, `ntfs3`, `nfs`, `nfs4`, `cifs`, `fuseblk`, `virtiofs`, `overlay` | Only mounts of these filesystem types are measured. |
 | `exclude_mount_prefixes` | array of strings | `/proc`, `/sys`, `/dev`, `/run/containerd`, `/run/docker`, `/var/lib/docker`, `/var/lib/containerd`, `/var/lib/kubelet/pods`, `/var/lib/kubelet/plugins` | Mount points at or below one of these paths are skipped. |
-| `max_mounts` | integer | `64` | At most this many mounts are measured. |
+| `max_mounts` | integer | `64` | At most this many mounts are measured. Mounts that cannot be read do not use up these slots, and a cap that leaves mounts unexamined marks the collector degraded with the counts. |
+| `probe_deadline` | duration | `"1s"` | How long a round waits for the `statvfs` calls, all together. A mount that does not answer in time is reported as stuck, is not probed again while its earlier call is still blocked, and is measured again once that call returns. |
 
 A block device that is mounted in several places is measured once, at its first mount.
 

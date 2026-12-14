@@ -99,6 +99,7 @@ mounts_file = "self/mounts"
 include_fstypes = ["ext4", "xfs", "overlay"]
 exclude_mount_prefixes = ["/proc", "/sys", "/dev", "/var/lib/kubelet/pods"]
 max_mounts = 64
+probe_deadline = "1s"
 
 [disk]
 include_partitions = false
@@ -118,7 +119,7 @@ max_cgroups = 16
 
 Every key is optional and unknown keys are rejected. `enabled` defaults to all collectors.
 
-The `max_*` caps keep the number of series bounded on busy nodes. When a cap is hit the first entries in a stable order are kept and nothing fails.
+The `max_*` caps keep the number of series bounded on busy nodes. When a cap is hit the first entries in a stable order are kept and nothing fails. The filesystem cap counts measured mounts, so mounts that cannot be read do not use its slots, and a cap that leaves mounts unexamined marks the collector degraded.
 
 ## Containers and Kubernetes
 
@@ -134,5 +135,5 @@ Mount points are resolved below the host root, so the filesystem collector measu
 ## Limits
 
 - Only cgroup v2 is supported. On a cgroup v1 host the `cgroup` collector reports itself `Unavailable`.
-- `statvfs` on a hung network filesystem blocks until the kernel gives up. Remove `nfs`, `nfs4` and `cifs` from `include_fstypes` when their servers are unreliable.
+- `statvfs` on a hung network filesystem blocks until the kernel gives up, so each mount is probed on its own thread under `probe_deadline`. A mount that misses the deadline is reported as stuck and keeps one blocked thread until the kernel returns the call; at most one thread per mount can be blocked.
 - Disk, network and mount names are taken as the kernel reports them, so their label values are only as stable as the kernel's naming.
