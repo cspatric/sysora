@@ -2,12 +2,27 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
+use sysora_collectors::CollectorKind;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
 pub enum Format {
     #[default]
     Text,
     Json,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum SinkChoice {
+    Stdout,
+    File,
+    Both,
+}
+
+fn parse_collector(name: &str) -> Result<CollectorKind, String> {
+    CollectorKind::ALL.into_iter().find(|kind| kind.as_str() == name).ok_or_else(|| {
+        let known: Vec<&str> = CollectorKind::ALL.iter().map(|kind| kind.as_str()).collect();
+        format!("unknown collector `{name}`, expected one of: {}", known.join(", "))
+    })
 }
 
 #[derive(Debug, Parser)]
@@ -24,7 +39,7 @@ pub struct Cli {
         global = true,
         env = "SYSORA_CONFIG",
         value_name = "PATH",
-        help = "Configuration file (default: /etc/sysora/sysora.toml when it exists)"
+        help = "Configuration file (default: the user file, then /etc/sysora/sysora.toml, when one exists)"
     )]
     pub config: Option<PathBuf>,
     #[command(subcommand)]
@@ -33,6 +48,8 @@ pub struct Cli {
 
 #[derive(Debug, Subcommand)]
 pub enum Command {
+    #[command(about = "Create a configuration file with a guided setup")]
+    Init(InitArgs),
     #[command(about = "Run the agent until it receives SIGINT or SIGTERM")]
     Run,
     #[command(about = "Collect twice and print what the collectors see right now")]
@@ -59,6 +76,62 @@ pub enum Command {
     Trace(TraceArgs),
     #[command(about = "Print the version")]
     Version,
+}
+
+#[derive(Debug, Default, Args)]
+#[allow(clippy::struct_excessive_bools)]
+pub struct InitArgs {
+    #[arg(long, value_name = "PATH", help = "Where to write the configuration")]
+    pub output: Option<PathBuf>,
+    #[arg(long, help = "Ask nothing: use the defaults and the options below")]
+    pub non_interactive: bool,
+    #[arg(long, help = "Print the configuration and write nothing")]
+    pub dry_run: bool,
+    #[arg(long, help = "Replace an existing file, keeping a backup of it")]
+    pub force: bool,
+    #[arg(long, help = "Turn the animations off")]
+    pub no_animation: bool,
+    #[arg(
+        long,
+        value_parser = sysora_telemetry::duration::parse,
+        value_name = "DURATION",
+        help = "Time between two collection rounds (default: 10s)"
+    )]
+    pub interval: Option<Duration>,
+    #[arg(
+        long,
+        value_delimiter = ',',
+        value_parser = parse_collector,
+        value_name = "LIST",
+        help = "Collectors to enable, separated by commas (default: all of them)"
+    )]
+    pub collectors: Option<Vec<CollectorKind>>,
+    #[arg(long, value_enum, help = "Where the records go (default: stdout)")]
+    pub sink: Option<SinkChoice>,
+    #[arg(long, value_name = "PATH", help = "File for --sink file and --sink both")]
+    pub sink_path: Option<PathBuf>,
+    #[arg(long, value_name = "PATH", help = "Status file (default depends on who runs it)")]
+    pub status_path: Option<PathBuf>,
+    #[arg(long, conflicts_with = "status_path", help = "Do not write a status file")]
+    pub no_status: bool,
+    #[arg(long, help = "Record every round to a trace file")]
+    pub record: bool,
+    #[arg(long, value_name = "PATH", requires = "record", help = "Trace file for --record")]
+    pub record_path: Option<PathBuf>,
+    #[arg(
+        long,
+        value_parser = ["error", "warn", "info", "debug", "trace"],
+        value_name = "LEVEL",
+        help = "Log level (default: info)"
+    )]
+    pub log_level: Option<String>,
+    #[arg(
+        long,
+        value_parser = ["text", "json"],
+        value_name = "FORMAT",
+        help = "Log format (default: text)"
+    )]
+    pub log_format: Option<String>,
 }
 
 #[derive(Debug, Args)]
@@ -118,7 +191,9 @@ mod tests {
 
     use clap::{CommandFactory, Parser};
 
-    use super::{Cli, Command, ConfigCommand, Format, ModelsCommand};
+    use sysora_collectors::CollectorKind;
+
+    use super::{Cli, Command, ConfigCommand, Format, ModelsCommand, SinkChoice};
 
     fn parse(arguments: &[&str]) -> Cli {
         Cli::try_parse_from(std::iter::once("sysora").chain(arguments.iter().copied())).unwrap()
@@ -127,6 +202,63 @@ mod tests {
     #[test]
     fn the_command_line_definition_is_consistent() {
         Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn init_without_options_asks_everything() {
+        let Command::Init(args) = parse(&["init"]).command else {
+            panic!("not an init");
+        };
+        assert!(!args.non_interactive && !args.dry_run && !args.force && !args.no_animation);
+        assert_eq!(args.output, None);
+        assert_eq!(args.interval, None);
+        assert_eq!(args.collectors, None);
+    }
+
+    #[test]
+    fn init_options_are_parsed_and_checked() {
+        let Command::Init(args) = parse(&[
+            "init",
+            "--non-interactive",
+            "--interval",
+            "30s",
+            "--collectors",
+            "memory,cpu",
+            "--sink",
+            "both",
+            "--sink-path",
+            "/tmp/records.jsonl",
+            "--record",
+            "--record-path",
+            "/tmp/trace.jsonl",
+            "--log-level",
+            "debug",
+            "--log-format",
+            "json",
+        ])
+        .command
+        else {
+            panic!("not an init");
+        };
+        assert!(args.non_interactive && args.record);
+        assert_eq!(args.interval, Some(Duration::from_secs(30)));
+        assert_eq!(args.collectors, Some(vec![CollectorKind::Memory, CollectorKind::Cpu]));
+        assert_eq!(args.sink, Some(SinkChoice::Both));
+        assert_eq!(args.log_level.as_deref(), Some("debug"));
+        assert_eq!(args.log_format.as_deref(), Some("json"));
+    }
+
+    #[test]
+    fn init_rejects_unknown_values_and_contradictory_options() {
+        let fail = |arguments: &[&str]| {
+            Cli::try_parse_from(std::iter::once("sysora").chain(arguments.iter().copied())).is_err()
+        };
+        assert!(fail(&["init", "--collectors", "memory,telepathy"]));
+        assert!(fail(&["init", "--interval", "soon"]));
+        assert!(fail(&["init", "--log-level", "loud"]));
+        assert!(fail(&["init", "--sink", "tape"]));
+        assert!(fail(&["init", "--no-status", "--status-path", "/tmp/s.json"]));
+        assert!(fail(&["init", "--record-path", "/tmp/t.jsonl"]));
     }
 
     #[test]

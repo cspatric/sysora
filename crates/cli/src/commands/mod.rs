@@ -1,7 +1,7 @@
 use std::io::Write;
 
 use crate::args::{Cli, Command, ConfigCommand, ModelsCommand};
-use crate::{CliError, Context, Outcome};
+use crate::{CliError, Context, Outcome, init};
 
 mod config;
 mod doctor;
@@ -15,22 +15,21 @@ mod trace;
 mod version;
 
 pub fn execute(cli: Cli, out: &mut dyn Write, err: &mut dyn Write) -> Result<Outcome, CliError> {
-    if matches!(cli.command, Command::Version) {
-        return version::execute(out);
-    }
-    let context = Context::load(cli.config.as_deref())?;
-    match cli.command {
-        Command::Run => run::execute(context.config),
-        Command::Snapshot(args) => snapshot::execute(&context.config, &args, out, err),
-        Command::Status(args) => status::execute(&context.config, &args, out),
-        Command::Health => health::execute(&context.config, err),
-        Command::Doctor => doctor::execute(&context, out),
-        Command::Config { command: ConfigCommand::Check } => config::check(&context, out),
-        Command::Config { command: ConfigCommand::Show } => config::show(&context, out),
-        Command::Models { command: ModelsCommand::List } => models::list(&context.config, out),
-        Command::Models { command: ModelsCommand::Verify } => models::verify(&context.config, out),
-        Command::Replay(args) => replay::execute(&context.config, &args, out, err),
-        Command::Trace(args) => trace::execute(&args, out),
+    let Cli { config, command } = cli;
+    let load = || Context::load(config.as_deref());
+    match command {
+        Command::Init(args) => init::execute(&args, config.as_deref(), out),
         Command::Version => version::execute(out),
+        Command::Trace(args) => trace::execute(&args, out),
+        Command::Run => run::execute(load()?.config),
+        Command::Snapshot(args) => snapshot::execute(&load()?.config, &args, out, err),
+        Command::Status(args) => status::execute(&load()?.config, &args, out),
+        Command::Health => health::execute(&load()?.config, err),
+        Command::Doctor => doctor::execute(&load()?, out),
+        Command::Config { command: ConfigCommand::Check } => config::check(&load()?, out),
+        Command::Config { command: ConfigCommand::Show } => config::show(&load()?, out),
+        Command::Models { command: ModelsCommand::List } => models::list(&load()?.config, out),
+        Command::Models { command: ModelsCommand::Verify } => models::verify(&load()?.config, out),
+        Command::Replay(args) => replay::execute(&load()?.config, &args, out, err),
     }
 }

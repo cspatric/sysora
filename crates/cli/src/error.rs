@@ -1,9 +1,13 @@
 use std::error::Error;
 use std::io;
+use std::path::PathBuf;
 
 use sysora_agent::{AgentError, ConfigError, StatusError, TraceError};
 use sysora_models::PackError;
+use sysora_prompt::PromptError;
 use thiserror::Error;
+
+use crate::init::SetupError;
 
 #[derive(Debug, Error)]
 pub enum CliError {
@@ -23,6 +27,26 @@ pub enum CliError {
     Encode(#[from] serde_json::Error),
     #[error("cannot start logging")]
     Logging(#[source] Box<dyn Error + Send + Sync>),
+    #[error("cannot run the interactive setup")]
+    Prompt(#[from] PromptError),
+    #[error(transparent)]
+    Setup(#[from] SetupError),
+    #[error("cannot render the configuration")]
+    Render(#[from] toml::ser::Error),
+    #[error("cannot write {}", .path.display())]
+    Write {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
+    #[error("{} already exists, pass --force to replace it (a backup is kept)", .0.display())]
+    Exists(PathBuf),
+    #[error("the configuration did not read back as intended, so nothing was written")]
+    Mismatch,
+    #[error(
+        "sysora init asks questions and needs a terminal, pass --non-interactive to use the defaults and the options instead"
+    )]
+    NeedsTerminal,
 }
 
 pub fn report(error: &dyn Error) -> String {
@@ -65,6 +89,22 @@ mod tests {
         let error = CliError::from(io::Error::other("disk full"));
         assert_eq!(error.to_string(), "cannot write the output");
         assert_eq!(error.source().map(ToString::to_string).as_deref(), Some("disk full"));
+    }
+
+    #[test]
+    fn the_setup_errors_say_what_to_do_next() {
+        let exists = CliError::Exists("/etc/sysora/sysora.toml".into());
+        assert_eq!(
+            exists.to_string(),
+            "/etc/sysora/sysora.toml already exists, pass --force to replace it (a backup is kept)"
+        );
+        let write = CliError::Write {
+            path: "/etc/sysora/sysora.toml".into(),
+            source: io::Error::from(io::ErrorKind::PermissionDenied),
+        };
+        assert_eq!(report(&write), "cannot write /etc/sysora/sysora.toml: permission denied");
+        assert!(CliError::NeedsTerminal.to_string().contains("--non-interactive"));
+        assert!(CliError::Mismatch.to_string().contains("nothing was written"));
     }
 
     #[test]
