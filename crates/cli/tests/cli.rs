@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use support::{
     Fixture, spawn_run, sysora, sysora_with, terminate, text, wait_for_exit, wait_until,
+    write_trace,
 };
 use sysora_agent::{Agent, Config, StatusFile};
 use sysora_telemetry::Timestamp;
@@ -185,6 +186,109 @@ fn run_observes_the_host_until_it_is_terminated() {
     assert_eq!(first["record"], "finding");
     assert_eq!(first["rule"], "test.memory");
     assert_eq!(first["resource"]["service.name"], "sysora-agent");
+}
+
+#[test]
+fn replay_prints_the_records_a_trace_produces_and_a_summary() {
+    let fixture = Fixture::new();
+    let trace = fixture.root().join("trace.jsonl");
+    write_trace(&trace, 5, 95.0);
+    let path = fixture.config(FAST_RULE);
+    let output = sysora_with(&path, &["replay", trace.to_str().unwrap()]);
+    let stdout = text(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert!(stdout.contains("finding"), "{stdout}");
+    assert!(stdout.contains("raised"), "{stdout}");
+    assert!(stdout.contains("test.memory"), "{stdout}");
+    assert!(
+        stdout.contains("replayed 5 rounds from 2023-11-14 22:13:20Z to 2023-11-14 22:14:00Z"),
+        "{stdout}"
+    );
+    assert!(!fixture.records_path().exists());
+    assert!(!fixture.status_path().exists());
+}
+
+#[test]
+fn replay_in_json_prints_records_on_stdout_and_the_summary_on_stderr() {
+    let fixture = Fixture::new();
+    let trace = fixture.root().join("trace.jsonl");
+    write_trace(&trace, 5, 95.0);
+    let path = fixture.config(FAST_RULE);
+    let output = sysora_with(&path, &["replay", trace.to_str().unwrap(), "--format", "json"]);
+    assert_eq!(output.status.code(), Some(0));
+    let lines: Vec<serde_json::Value> =
+        text(&output.stdout).lines().map(|line| serde_json::from_str(line).unwrap()).collect();
+    assert_ne!(lines.len(), 0);
+    assert_eq!(lines[0]["record"], "finding");
+    assert_eq!(lines[0]["rule"], "test.memory");
+    assert_eq!(lines[0]["boot_id"], "boot-test");
+    assert_eq!(lines[0]["seq"], 1);
+    assert_eq!(lines[0]["resource"]["host.name"], "node-1");
+    assert!(text(&output.stderr).contains("replayed 5 rounds"));
+}
+
+#[test]
+fn replaying_the_same_trace_twice_prints_the_same_bytes() {
+    let fixture = Fixture::new();
+    let trace = fixture.root().join("trace.jsonl");
+    write_trace(&trace, 8, 95.0);
+    let path = fixture.config(FAST_RULE);
+    let arguments = ["replay", trace.to_str().unwrap(), "--format", "json"];
+    let first = sysora_with(&path, &arguments);
+    let second = sysora_with(&path, &arguments);
+    assert_eq!(first.stdout, second.stdout);
+    assert_ne!(first.stdout.len(), 0);
+}
+
+#[test]
+fn replay_of_a_calm_trace_reports_no_records() {
+    let fixture = Fixture::new();
+    let trace = fixture.root().join("trace.jsonl");
+    write_trace(&trace, 3, 40.0);
+    let path = fixture.config(FAST_RULE);
+    let output = sysora_with(&path, &["replay", trace.to_str().unwrap()]);
+    assert_eq!(output.status.code(), Some(0));
+    assert!(text(&output.stdout).starts_with("no records"), "{}", text(&output.stdout));
+}
+
+#[test]
+fn replay_and_trace_reject_a_missing_or_damaged_file() {
+    let fixture = Fixture::new();
+    let path = fixture.config("");
+    let missing = fixture.root().join("absent.jsonl");
+    for command in ["replay", "trace"] {
+        let output = sysora_with(&path, &[command, missing.to_str().unwrap()]);
+        assert_eq!(output.status.code(), Some(1));
+        assert!(text(&output.stderr).contains("absent.jsonl"), "{}", text(&output.stderr));
+    }
+    let garbage = fixture.root().join("garbage.jsonl");
+    fs::write(&garbage, "not json\n").unwrap();
+    let output = sysora_with(&path, &["replay", garbage.to_str().unwrap()]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(text(&output.stderr).contains("line 1"), "{}", text(&output.stderr));
+}
+
+#[test]
+fn trace_summarises_the_header_and_the_contents() {
+    let fixture = Fixture::new();
+    let trace = fixture.root().join("trace.jsonl");
+    write_trace(&trace, 4, 50.0);
+    let path = fixture.config("");
+    let output = sysora_with(&path, &["trace", trace.to_str().unwrap()]);
+    let stdout = text(&output.stdout);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert!(stdout.contains("boot-test"), "{stdout}");
+    assert!(stdout.contains("rounds         4 from 2023-11-14 22:13:20Z to 2023-11-14 22:13:50Z"));
+    assert!(stdout.contains("series         1"), "{stdout}");
+    assert!(stdout.contains("host.name = node-1"), "{stdout}");
+    let json = sysora_with(&path, &["trace", trace.to_str().unwrap(), "--format", "json"]);
+    let parsed: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!(parsed["rounds"], 4);
+    assert_eq!(parsed["values"], 4);
+    assert_eq!(parsed["series"], 1);
+    assert_eq!(parsed["interruptions"], 0);
+    assert_eq!(parsed["truncated"], false);
+    assert_eq!(parsed["header"]["boot_id"], "boot-test");
 }
 
 #[test]

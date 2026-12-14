@@ -1,7 +1,7 @@
 use std::error::Error;
 use std::io;
 
-use sysora_agent::{AgentError, ConfigError, StatusError};
+use sysora_agent::{AgentError, ConfigError, StatusError, TraceError};
 use sysora_models::PackError;
 use thiserror::Error;
 
@@ -13,6 +13,8 @@ pub enum CliError {
     Agent(#[from] AgentError),
     #[error(transparent)]
     Status(#[from] StatusError),
+    #[error(transparent)]
+    Trace(#[from] TraceError),
     #[error("cannot open the model pack")]
     Pack(#[from] PackError),
     #[error("cannot write the output")]

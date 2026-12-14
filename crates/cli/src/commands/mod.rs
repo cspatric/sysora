@@ -7,9 +7,11 @@ mod config;
 mod doctor;
 mod health;
 mod models;
+mod replay;
 mod run;
 pub(crate) mod snapshot;
 mod status;
+mod trace;
 mod version;
 
 pub fn execute(cli: Cli, out: &mut dyn Write, err: &mut dyn Write) -> Result<Outcome, CliError> {
@@ -27,6 +29,8 @@ pub fn execute(cli: Cli, out: &mut dyn Write, err: &mut dyn Write) -> Result<Out
         Command::Config { command: ConfigCommand::Show } => config::show(&context, out),
         Command::Models { command: ModelsCommand::List } => models::list(&context.config, out),
         Command::Models { command: ModelsCommand::Verify } => models::verify(&context.config, out),
+        Command::Replay(args) => replay::execute(&context.config, &args, out, err),
+        Command::Trace(args) => trace::execute(&args, out),
         Command::Version => version::execute(out),
     }
 }
