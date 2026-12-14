@@ -16,7 +16,7 @@ The outer limits come from [Observability](observability.md#initial-targets-to-v
 | Application latency | p95 increase below 1% | Observability targets |
 | Hosts | 2 GB and 4 GB machines | Direction of 2026-12-11 |
 
-The v0.1 agent today, from the [first measurement](observability.md#first-measurement): 4.9 MiB resident, 0.02% of a core at the 10 s default interval and 0.25% at 1 s, two threads between rounds and about 130 series per round. That is on a 19 GiB development machine with no workload, so it says nothing yet about a 2 GB host. The release binary is 3.5 MB (3,520,128 bytes) for the glibc release build at commit 8bc0352. The first measurement did not record its commit, and it found 3.0 MB. The short-lived threads that a round starts are listed in [Observability](observability.md#performance-and-isolation).
+The agent today, from the [overhead measurement](observability.md#overhead-against-v01): 5.8 MiB resident and 0.02% of a core at the 10 s default interval, and 6.1 MiB and 0.29% to 0.53% at 1 s, with two threads between rounds and about 135 series per round. v0.1 measured 5.0 MiB to 5.1 MiB and 0.01% at 10 s, and 5.3 MiB at 1 s. That is on a 19 GiB development machine with no workload, so it says nothing yet about a 2 GB host. The release binary is 3.5 MB (3,533,744 bytes) for the glibc release build, against 3.0 MB for v0.1. The short-lived threads that a round starts are listed in [Observability](observability.md#performance-and-isolation).
 
 ## Memory allocation
 
@@ -24,7 +24,7 @@ Each component below is to have a cap that its own data structure enforces. In v
 
 | Component | Cap | Basis |
 |---|---|---|
-| Runtime, binary, parsers, configuration | 8 MiB | Measured 4.9 MiB at v0.1, with room for the new sources |
+| Runtime, binary, parsers, configuration | 8 MiB | Measured 5.8 MiB at the 10 s default in the current build and 4.9 MiB to 5.1 MiB at v0.1, with room for the new sources |
 | Series store, raw tier | 22.5 MiB | Limit in the code: 4096 series × 360 points × 16 bytes |
 | Series store, long-horizon tiers | 6 MiB | About 64 series × (1,440 one-minute + 4,032 five-minute points) × 16 bytes = 5.3 MiB |
 | Process table and cgroup tree, working set | 8 MiB | Estimate. Bounded by the Top-K and the cgroup caps below |

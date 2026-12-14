@@ -2,7 +2,7 @@
 
 > The nine crates in the first table exist. Everything after it is a proposal, and a crate in it is created when its milestone starts, not before. The rules are meant to be enforced by a test, and the test is described under [Enforcement](#enforcement) and does not exist yet.
 
-The [autonomy architecture](autonomy.md) and the [agent runtime](agent-runtime.md) add a lot of capability to a system whose agent measures about 5 MiB resident and 3.5 MB on disk. The way to keep that is to decide, before the code exists, which crates may know about which, and to make the build fail when the answer is wrong.
+The [autonomy architecture](autonomy.md) and the [agent runtime](agent-runtime.md) add a lot of capability to a system whose agent measures about 6 MiB resident and 3.5 MB on disk. The way to keep that is to decide, before the code exists, which crates may know about which, and to make the build fail when the answer is wrong.
 
 ## Principles
 
