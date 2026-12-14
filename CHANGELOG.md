@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- npm packaging in `packages/npm`: the `sysora` launcher, one package with the static binary per platform, a build script that stages them from the release tarballs after checking checksum and ELF header, a publish script that publishes them in order and waits for the registry, tests that run in CI, and an `npm` job in the release workflow that publishes with provenance after an approval. Nothing is published.
 - Measurement types for samples: timestamps, metrics with a kind and a unit, labels, series keys and samples (`sysora-telemetry`).
 - A bounded in-memory series store with ring buffers, a series limit, eviction of series that stopped reporting, and windows with mean, standard deviation, median, MAD, minimum, maximum and a least-squares trend (`sysora-event-engine`).
 - `HostPaths`, which lets the agent read `/proc`, `/sys` and a root directory from other locations, so a container can observe its node through host mounts (`sysora-host`).

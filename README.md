@@ -133,7 +133,7 @@ sysora stop
 | `sysora-cli` | [crates/cli](crates/cli/README.md) | The `sysora` binary |
 | `sysora-ml` | [ml](ml/README.md) | Python tooling that builds and verifies model packs. It has no training code yet |
 
-`deploy/` holds the systemd unit, the example configurations and the Kubernetes manifests.
+`deploy/` holds the systemd unit, the example configurations and the Kubernetes manifests. `packages/npm/` holds the npm launcher and the scripts that stage and publish the npm packages ([packages/npm](packages/npm/README.md)).
 
 ## Documentation
 

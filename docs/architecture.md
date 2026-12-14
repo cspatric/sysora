@@ -396,6 +396,7 @@ sysora/
 | `crates/cli` | The `sysora` binary. |
 | `ml/` | Python tooling that builds and verifies model packs. It holds no training code yet. |
 | `deploy/` | The systemd unit, the example configurations and the Kubernetes manifests. |
+| `packages/npm` | The npm launcher, the scripts that stage and publish the npm packages, and their tests. |
 
 Still proposed, and not created:
 
@@ -406,7 +407,7 @@ sysora/
     hub/ correlation/ context-builder/ llm-orchestrator/
     policy-engine/ remediation/ security/ sdk/
   packages/
-    npm-cli/ npm-sdk/
+    npm-sdk/
   ml/
     datasets/ preprocessing/ predictor/ nano/ reasoner/
     verifier/ fine-tuning/ quantization/ evaluation/
