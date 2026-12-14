@@ -4,7 +4,7 @@ The recorder writes the input of the analysis of each round to a file. `sysora r
 
 ## What a trace holds
 
-A trace holds, for each round, the samples that went into the series store and the series interruptions that the collectors reported, such as a counter that reset. The samples include the agent's own `agent.*` series, because those are inputs to the rules too.
+A trace holds, for each round, the samples that the collectors and the agent's own vitals put into the series store, and the series interruptions that the collectors reported, such as a counter that reset. The samples include the agent's own `agent.*` series, because those are inputs to the rules too. The `model.score` series that the model observers publish also goes into the store, but it is not recorded: a replay computes it again from the samples.
 
 It does not hold the records. Sinks write those, and a replay produces them again. It does not hold the raw files of `/proc` either, so a replay cannot test a change to a collector. It tests everything after the collectors: the rules, the detectors, the incident grouping and the model pack.
 
