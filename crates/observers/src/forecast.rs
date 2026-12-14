@@ -7,7 +7,7 @@ use sysora_event_engine::{Freshness, Series};
 use crate::episodes::{Episodes, Hysteresis};
 use crate::format::{duration, number};
 use crate::rule::{
-    Evaluation, Origin, Rule, RuleProblem, Selector, Skip, check_finite, check_hysteresis,
+    Evaluation, Origin, Rule, RuleProblem, Selector, Skip, Span, check_finite, check_hysteresis,
     check_identity, default_clear_after, default_raise_after, observe_window, run_rule,
 };
 use crate::{Domain, Observer, Output, Severity, Update};
@@ -107,14 +107,15 @@ impl ForecastRule {
             Ok(window) => window,
             Err(skip) => return Evaluation::skipped(skip),
         };
+        let span = Span::observed(series, &window);
         let Some(trend) = window.trend() else {
             return Evaluation::skipped(Skip::Unavailable);
         };
         if trend.r_squared < self.min_r_squared {
-            return Evaluation::quiet();
+            return Evaluation::quiet().within(span);
         }
         let Some(seconds) = trend.seconds_until(self.limit) else {
-            return Evaluation::quiet();
+            return Evaluation::quiet().within(span);
         };
         Evaluation::new(
             self.severity_for(seconds),
@@ -126,6 +127,7 @@ impl ForecastRule {
                 ("value_now", trend.value_now),
             ],
         )
+        .within(span)
     }
 }
 
@@ -213,7 +215,7 @@ mod tests {
 
     use super::{ForecastObserver, ForecastRule};
     use crate::rule::{Rule, RuleProblem};
-    use crate::testing::Harness;
+    use crate::testing::{Harness, STEP_MILLIS};
     use crate::{Domain, Phase, Severity};
 
     fn rule() -> ForecastRule {
@@ -291,6 +293,35 @@ mod tests {
         let phases: Vec<Phase> = findings.iter().map(|finding| finding.phase).collect();
         assert_eq!(phases.first(), Some(&Phase::Raised));
         assert_eq!(phases.last(), Some(&Phase::Cleared));
+    }
+
+    #[test]
+    fn a_raised_forecast_names_the_window_the_trend_was_fitted_on() {
+        let mut harness = Harness::new();
+        let mut observer = ForecastObserver::new(vec![rule()]);
+        let findings =
+            harness.series(&mut observer, "fs.avail_bytes", &declining(3_000.0, 10.0, 40));
+        let finding = &findings[0];
+        assert_eq!(finding.windows.len(), 1);
+        let window = &finding.windows[0];
+        assert_eq!(window.subject.metric, "fs.avail_bytes");
+        assert_eq!(window.points, 30);
+        assert_eq!(window.to, finding.at);
+        assert_eq!(window.from.as_unix_millis(), finding.at.as_unix_millis() - 29 * STEP_MILLIS);
+        assert_eq!(window.bounded_by, None);
+    }
+
+    #[test]
+    fn a_cleared_forecast_still_names_the_window_that_ended_it() {
+        let mut harness = Harness::new();
+        let mut observer = ForecastObserver::new(vec![rule().sustain(1, 1)]);
+        let mut values = declining(3_000.0, 10.0, 40);
+        values.extend(std::iter::repeat_n(2_610.0, 130));
+        let findings = harness.series(&mut observer, "fs.avail_bytes", &values);
+        let cleared = findings.last().unwrap();
+        assert_eq!(cleared.phase, Phase::Cleared);
+        assert_eq!(cleared.windows.len(), 1);
+        assert_eq!(cleared.windows[0].to, cleared.at);
     }
 
     #[test]

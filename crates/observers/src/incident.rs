@@ -277,6 +277,7 @@ mod tests {
             subject: Subject::of(&SeriesKey::new("metric.a", Labels::single("k", "v"))),
             summary: format!("{rule} {severity}"),
             evidence: BTreeMap::new(),
+            windows: Vec::new(),
         }
     }
 

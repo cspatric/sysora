@@ -144,6 +144,7 @@ mod tests {
                 subject: Subject { metric: "mem.used_percent".to_owned(), labels: BTreeMap::new() },
                 summary: "Memory usage is high".to_owned(),
                 evidence: BTreeMap::new(),
+                windows: Vec::new(),
             },
         }
     }

@@ -7,7 +7,7 @@ use crate::baseline::{Baseline, Direction};
 use crate::episodes::{Episodes, Hysteresis};
 use crate::format::number;
 use crate::rule::{
-    Evaluation, Origin, Rule, RuleProblem, Selector, Skip, check_hysteresis, check_identity,
+    Evaluation, Origin, Rule, RuleProblem, Selector, Skip, Span, check_hysteresis, check_identity,
     check_positive, default_clear_after, default_raise_after, observe_window, run_rule,
 };
 use crate::{Domain, Observer, Output, Severity, Update};
@@ -140,6 +140,7 @@ impl ShiftRule {
                 ("recent_mean", recent_mean),
             ],
         )
+        .within(Span::observed(series, &window))
     }
 }
 
@@ -225,7 +226,7 @@ mod tests {
     use super::{ShiftObserver, ShiftRule};
     use crate::baseline::Direction;
     use crate::rule::{Rule, RuleProblem};
-    use crate::testing::Harness;
+    use crate::testing::{Harness, STEP_MILLIS};
     use crate::{Domain, Phase};
 
     fn rule() -> ShiftRule {
@@ -256,6 +257,23 @@ mod tests {
         assert_eq!(findings[0].phase, Phase::Raised);
         assert!(findings[0].evidence["cusum"] >= 8.0);
         assert!(findings[0].summary.contains("has shifted above its baseline"));
+    }
+
+    #[test]
+    fn a_raised_shift_names_the_baseline_and_the_recent_points_as_one_window() {
+        let mut harness = Harness::new();
+        let mut observer = ShiftObserver::new(vec![rule()]);
+        let mut values = baseline_values();
+        values.extend(std::iter::repeat_n(22.5, 14));
+        let findings = harness.series(&mut observer, "cpu.level", &values);
+        let finding = &findings[0];
+        assert_eq!(finding.windows.len(), 1);
+        let window = &finding.windows[0];
+        assert_eq!(window.subject.metric, "cpu.level");
+        assert_eq!(window.points, 72);
+        assert_eq!(window.to, finding.at);
+        assert_eq!(window.from.as_unix_millis(), finding.at.as_unix_millis() - 71 * STEP_MILLIS);
+        assert_eq!(window.bounded_by, None);
     }
 
     #[test]

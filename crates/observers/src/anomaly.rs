@@ -7,7 +7,7 @@ use crate::baseline::{Baseline, Direction};
 use crate::episodes::{Episodes, Hysteresis};
 use crate::format::number;
 use crate::rule::{
-    Evaluation, Origin, Rule, RuleProblem, Selector, Skip, check_hysteresis, check_identity,
+    Evaluation, Origin, Rule, RuleProblem, Selector, Skip, Span, check_hysteresis, check_identity,
     check_positive, default_clear_after, default_raise_after, observe_window, run_rule,
 };
 use crate::{Domain, Observer, Output, Severity, Update};
@@ -135,6 +135,7 @@ impl AnomalyRule {
                 ("deviations", deviation),
             ],
         )
+        .within(Span::observed(series, &window))
     }
 }
 
@@ -214,13 +215,13 @@ impl Observer for AnomalyObserver {
 
 #[cfg(test)]
 mod tests {
-    use sysora_event_engine::GapReason;
+    use sysora_event_engine::{GapReason, Interruption};
     use sysora_telemetry::SeriesKey;
 
     use super::{AnomalyObserver, AnomalyRule};
     use crate::baseline::Direction;
     use crate::rule::{Rule, RuleProblem};
-    use crate::testing::Harness;
+    use crate::testing::{Harness, STEP_MILLIS};
     use crate::{Domain, Phase, Severity};
 
     fn latency_rule() -> AnomalyRule {
@@ -296,6 +297,48 @@ mod tests {
         assert_eq!(findings[0].severity, Severity::Critical);
         assert!(findings[0].evidence["deviations"] > 12.0);
         assert!(findings[0].summary.contains("deviations above the baseline"));
+    }
+
+    #[test]
+    fn a_raised_anomaly_names_the_window_that_defined_the_baseline() {
+        let mut harness = Harness::new();
+        let mut observer = AnomalyObserver::new(vec![latency_rule()]);
+        let mut values = steady_history();
+        values.extend([0.5, 0.5]);
+        let findings = harness.series(&mut observer, "disk.latency", &values);
+        let finding = &findings[0];
+        assert_eq!(finding.windows.len(), 1);
+        let window = &finding.windows[0];
+        assert_eq!(window.subject.metric, "disk.latency");
+        assert_eq!(window.points, 42);
+        assert_eq!(window.to, finding.at);
+        assert_eq!(window.from.as_unix_millis(), finding.at.as_unix_millis() - 41 * STEP_MILLIS);
+        assert_eq!(window.bounded_by, None);
+    }
+
+    #[test]
+    fn a_window_cut_short_by_an_interruption_names_it() {
+        let mut harness = Harness::new();
+        let mut observer = AnomalyObserver::new(vec![latency_rule()]);
+        harness.series(&mut observer, "disk.latency", &steady_history());
+        let interrupted_at = harness.at;
+        harness.store.interrupt(
+            &SeriesKey::bare("disk.latency"),
+            interrupted_at,
+            GapReason::CounterReset,
+        );
+        let mut values: Vec<f64> = steady_history().into_iter().take(31).collect();
+        values.extend([0.5, 0.5]);
+        let findings = harness.series(&mut observer, "disk.latency", &values);
+        let finding = &findings[0];
+        assert_eq!(finding.phase, Phase::Raised);
+        let window = &finding.windows[0];
+        assert_eq!(window.points, 33);
+        assert_eq!(window.from, interrupted_at);
+        assert_eq!(
+            window.bounded_by,
+            Some(Interruption { at: interrupted_at, reason: GapReason::CounterReset })
+        );
     }
 
     #[test]

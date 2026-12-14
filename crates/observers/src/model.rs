@@ -6,10 +6,15 @@ use thiserror::Error;
 
 use crate::episodes::{Episodes, Hysteresis};
 use crate::format::number;
-use crate::rule::{Evaluation, Origin, Skip, observe_window};
-use crate::{Domain, Observer, Outcome, Output, Severity, Update};
+use crate::rule::{Evaluation, Origin, Skip, Span, observe_window};
+use crate::{Domain, Observer, Outcome, Output, Severity, Subject, Update};
 
 pub const SCORE_METRIC: Metric = Metric::gauge("model.score", Unit::Ratio);
+
+struct Scored {
+    value: f64,
+    spans: Vec<Option<Span>>,
+}
 
 #[derive(Debug, Error)]
 pub enum ModelObserverError {
@@ -105,19 +110,21 @@ impl ModelObserver {
         &self.id
     }
 
-    fn score(&self, update: &Update<'_>, output: &mut Output) -> Result<f64, Skip> {
+    fn score(&self, update: &Update<'_>, output: &mut Output) -> Result<Scored, Skip> {
         let window = self.input.window;
         let freshness = update.freshness();
         let mut input = Vec::with_capacity(self.input.input_len());
+        let mut spans = Vec::with_capacity(self.features.len());
         for (feature, key) in self.input.features.iter().zip(&self.features) {
             let series = update.store.get(key).ok_or(Skip::Insufficient)?;
             let points = observe_window(series, window, window, freshness)?;
             input.extend(points.values().map(|value| feature.normalize(value)));
+            spans.push(Span::observed(series, &points));
         }
         match self.model.predict(&input) {
             Ok(values) => values
                 .first()
-                .map(|value| f64::from(*value).clamp(0.0, 1.0))
+                .map(|value| Scored { value: f64::from(*value).clamp(0.0, 1.0), spans })
                 .ok_or(Skip::Unavailable),
             Err(error) => {
                 output.fault(format!("model {}: {error}", self.id));
@@ -144,8 +151,8 @@ impl Observer for ModelObserver {
 
     fn observe(&mut self, update: &Update<'_>, output: &mut Output) {
         self.episodes.begin_round();
-        let score = match self.score(update, output) {
-            Ok(score) => score,
+        let scored = match self.score(update, output) {
+            Ok(scored) => scored,
             Err(skip) => {
                 self.episodes.hold(&self.score_key);
                 output.record(skip.outcome());
@@ -154,6 +161,7 @@ impl Observer for ModelObserver {
             }
         };
         output.record(Outcome::Evaluated);
+        let score = scored.value;
         let labels = Labels::single("model", self.id.clone());
         output.sample(Sample::new(&SCORE_METRIC, score, update.at).labeled(labels));
         let severity = self.severity_of(score);
@@ -178,11 +186,18 @@ impl Observer for ModelObserver {
                 description: &self.description,
                 domain: self.domain,
             };
+            let windows = scored
+                .spans
+                .iter()
+                .zip(&self.features)
+                .filter_map(|(span, key)| span.map(|span| span.describe(Subject::of(key))))
+                .collect();
             output.finding(origin.finding(
                 update.at,
                 &self.score_key,
                 transition,
                 evaluation.reading,
+                windows,
             ));
         }
         self.episodes.finish_round();
@@ -197,7 +212,7 @@ mod tests {
 
     use super::{ModelObserver, ModelObserverError};
     use crate::episodes::Hysteresis;
-    use crate::testing::Harness;
+    use crate::testing::{Harness, STEP_MILLIS};
     use crate::{Domain, Observer, Phase, Severity};
 
     #[derive(Debug)]
@@ -282,6 +297,49 @@ mod tests {
         assert_eq!(feed(&mut harness, &mut observer, 0.1).samples().len(), 0);
         assert_eq!(feed(&mut harness, &mut observer, 0.1).samples().len(), 0);
         assert_eq!(feed(&mut harness, &mut observer, 0.1).samples().len(), 1);
+    }
+
+    #[test]
+    fn a_raised_score_names_the_window_of_every_input_series() {
+        let feature = |resource: &str| Feature {
+            series: "pressure.some_avg10".to_owned(),
+            labels: BTreeMap::from([("resource".to_owned(), resource.to_owned())]),
+            mean: 0.0,
+            std: 1.0,
+        };
+        let spec = InputSpec { window: 3, features: vec![feature("memory"), feature("cpu")] };
+        let mut observer = ModelObserver::new(
+            "nano-memory",
+            Domain::Memory,
+            Box::new(MeanModel { inputs: 6 }),
+            spec,
+            thresholds(),
+        )
+        .unwrap()
+        .with_hysteresis(Hysteresis::new(1, 1));
+        let mut harness = Harness::new();
+        let mut findings = Vec::new();
+        for _ in 0..3 {
+            harness.feed("pressure.some_avg10", &[("resource", "memory")], 1.0);
+            harness.feed("pressure.some_avg10", &[("resource", "cpu")], 1.0);
+            findings.extend(harness.observe(&mut observer).into_parts().0);
+            harness.tick();
+        }
+        assert_eq!(findings.len(), 1);
+        let finding = &findings[0];
+        assert_eq!(finding.subject.metric, "model.score");
+        let resources: Vec<&str> = finding
+            .windows
+            .iter()
+            .map(|window| window.subject.labels["resource"].as_str())
+            .collect();
+        assert_eq!(resources, ["memory", "cpu"]);
+        for window in &finding.windows {
+            assert_eq!(window.subject.metric, "pressure.some_avg10");
+            assert_eq!(window.points, 3);
+            assert_eq!(window.to, finding.at);
+            assert_eq!(window.from.as_unix_millis(), finding.at.as_unix_millis() - 2 * STEP_MILLIS);
+        }
     }
 
     #[test]
