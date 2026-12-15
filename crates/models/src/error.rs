@@ -61,6 +61,8 @@ pub enum InputProblem {
     EmptySeries { index: usize },
     #[error("feature {index} has a mean or standard deviation that cannot normalize")]
     Normalization { index: usize },
+    #[error("the interval is zero")]
+    ZeroInterval,
 }
 
 #[derive(Clone, Debug, Error, PartialEq, Eq)]
