@@ -14,26 +14,30 @@ The agent only reads the host. It writes its own status file and, if you configu
 
 ## Bare metal or VM with systemd
 
-Build the binary and install it with the unit and the example configuration:
+Install the binary, the unit and the example configuration from a release. A release tarball `sysora-v<version>-<target>.tar.gz`, such as the two of `v0.1.0-alpha.1`, holds the binary, `LICENSE`, `README.md`, `sysora.service` and `sysora.toml` in one directory, for `x86_64-unknown-linux-musl` or `aarch64-unknown-linux-musl`. Download it with the `.sha256` file next to it, check it and install the files:
+
+```console
+$ VERSION=0.1.0-alpha.1
+$ NAME=sysora-v$VERSION-$(uname -m)-unknown-linux-musl
+$ BASE=https://github.com/cspatric/sysora/releases/download/v$VERSION
+$ curl -fsSL -O $BASE/$NAME.tar.gz -O $BASE/$NAME.tar.gz.sha256
+$ sha256sum --check $NAME.tar.gz.sha256
+$ tar -xzf $NAME.tar.gz
+$ cd $NAME
+$ sudo install -m 0755 sysora /usr/bin/sysora
+$ sudo install -D -m 0644 sysora.toml /etc/sysora/sysora.toml
+$ sudo install -m 0644 sysora.service /etc/systemd/system/sysora.service
+$ sudo systemctl daemon-reload
+$ sudo systemctl enable --now sysora
+```
+
+To build from source instead, install the files of the repository:
 
 ```console
 $ cargo build --release --locked -p sysora-cli
 $ sudo install -m 0755 target/release/sysora /usr/bin/sysora
 $ sudo install -D -m 0644 deploy/config/sysora.toml /etc/sysora/sysora.toml
 $ sudo install -m 0644 deploy/systemd/sysora.service /etc/systemd/system/sysora.service
-$ sudo systemctl daemon-reload
-$ sudo systemctl enable --now sysora
-```
-
-A release tarball `sysora-<tag>-<target>.tar.gz`, such as the two of `v0.1.0-alpha.1`, holds the binary, `LICENSE`, `README.md`, `sysora.service` and `sysora.toml` in one directory. Check it against the `.sha256` file next to it, and install the same files:
-
-```console
-$ sha256sum --check sysora-<tag>-<target>.tar.gz.sha256
-$ tar -xzf sysora-<tag>-<target>.tar.gz
-$ cd sysora-<tag>-<target>
-$ sudo install -m 0755 sysora /usr/bin/sysora
-$ sudo install -D -m 0644 sysora.toml /etc/sysora/sysora.toml
-$ sudo install -m 0644 sysora.service /etc/systemd/system/sysora.service
 $ sudo systemctl daemon-reload
 $ sudo systemctl enable --now sysora
 ```
