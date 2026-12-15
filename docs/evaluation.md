@@ -9,10 +9,10 @@ A run is three files:
 | File | Made by | Holds |
 | --- | --- | --- |
 | Trace | `sysora` with the recorder on | The samples of every round |
-| Timeline | A person, or later the Lab runner | The faults that were injected, with their onset, end and tolerance |
+| Timeline | A person, or `scripts/lab-run.sh` | The faults that were injected, with their onset, end and tolerance |
 | Alerts | `sysora replay --format json`, or a baseline | The findings that a detector raised on the trace |
 
-The timeline is ground truth, and nothing here infers it. No orchestrator that injects faults and writes it exists yet, so for now a timeline is written by hand, from what an operator did on the host.
+The timeline is ground truth, and nothing here infers it. `scripts/lab-run.sh` writes it for the two faults that it injects, `cpu-burn` and `memory-cgroup`. For any other fault it is written by hand, from what an operator did on the host.
 
 ```toml
 schema = 1
@@ -234,7 +234,7 @@ Not done yet: repeat the campaign on a host with no other work, and count incide
 ## What is not built
 
 - Scoring by incident, so that one disturbance counts once.
-- The fault injection orchestrator and its catalog. Without it there are no timelines to score, except by hand.
+- The fault injection orchestrator and its catalog. The scripts inject two faults, and the timeline of any other fault is written by hand.
 - B2, the seasonal baseline, and B3 to B7.
 - The metrics of diagnosis, calibration, cost and stability.
 - A report generator that joins runs, detectors and tables. `evaluate` prints one detector at a time.
