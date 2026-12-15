@@ -136,7 +136,8 @@ def _round_to_float32(model: Mlp) -> None:
 def _warnings(dataset: Dataset, results: Mapping[str, SplitResult]) -> tuple[str, ...]:
     messages = [
         f"The model is only valid at an interval of {dataset.interval_ms / 1000:g} s, the one of "
-        "the training data. The manifest does not record it, so the agent cannot check it."
+        "the training data. The manifest records it, and an agent that samples at another interval "
+        "rejects the model."
     ]
     if dataset.hosts is not None and dataset.hosts < FEW_RUNS:
         messages.append(
