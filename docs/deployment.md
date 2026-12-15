@@ -162,6 +162,8 @@ $ docker run -d --name sysora --restart unless-stopped \
 
 The root filesystem is read-only. The agent's only write is the status file, in a small in-memory volume at `/run/sysora`. Records are on `docker logs sysora`, and so are the logs.
 
+The agent reports `fs.read_only` as 1 for the root of this container and for `/etc/hostname`, which Docker mounts into it, and it raises no finding for them: `storage.read_only` fires when a filesystem turns read-only while the agent is watching it. `0.1.0-alpha.2` raised a warning and opened a storage incident for them within the first minute.
+
 `uid=65532,gid=65532` gives the volume to the user of the image. Without those two options, on Docker 29.9.0 the agent could not write the status file there: it logged a warning, and the health check never passed. With them, the container was healthy 45 seconds after it started, and `sysora health` exited with 0.
 
 This container describes itself: its own cgroup, its network namespace and the mounts it has. It is useful to try the agent. To describe a host, give it the host's view.

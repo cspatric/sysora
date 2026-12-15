@@ -481,7 +481,7 @@ A threshold rule compares the latest value with a limit.
 | `comparison` | string | required | `"above"` breaches when the value is greater than the limit. `"below"` breaches when it is smaller. |
 | `warning` | number | none | The warning limit. |
 | `critical` | number | none | The critical limit. |
-| `signal` | string | `"latest"` | `"latest"` compares the newest value. `"delta"` compares the change since the previous round, which suits counters such as `vm.oom_kills_total`. |
+| `signal` | string | `"latest"` | `"latest"` compares the newest value. `"delta"` compares the change since the previous round, which suits counters such as `vm.oom_kills_total`. `"onset"` raises only when a reading is in a worse band than the previous one, and then lasts while the newest reading stays beyond the limit, which suits a flag such as `fs.read_only`. |
 
 Set `warning`, `critical` or both. With both, they must be ordered for the comparison: for `"above"`, `warning` is not above `critical`, and for `"below"`, `warning` is not below `critical`.
 
@@ -513,6 +513,24 @@ critical = 1.0
 raise_after = 2
 clear_after = 2
 ```
+
+An `"onset"` rule suits a state that is part of how a host is set up when the agent first sees it, and that is a failure only when it appears later. A reading is an onset when its severity is higher than the severity of the previous reading. A series that is beyond a limit from its first reading raises nothing, and neither does one that comes back beyond it after a gap. Once raised, the finding lasts, and can escalate, while the newest reading stays beyond the limit, and it clears after `clear_after` rounds back within limits. A crossing happens in one round, so `raise_after` must be 1, and any other value is an invalid rule.
+
+```toml
+[[observers.threshold.rules]]
+id = "custom.uplink_dropped"
+description = "The uplink interface went down"
+metric = "net.link_up"
+labels = { interface = "eth0" }
+domain = "network"
+comparison = "below"
+critical = 1.0
+signal = "onset"
+raise_after = 1
+clear_after = 2
+```
+
+The default rule `storage.read_only` is an onset rule, because the root of a container run with `--read-only` is read-only from the start, and so is `/etc/hostname`, which Docker mounts into it. To get back the level-based rule of `0.1.0-alpha.2`, in which every read-only filesystem raises a warning, replace the default by its id with a rule that leaves `signal` at `"latest"` ([Replacing a default rule](#replacing-a-default-rule)).
 
 ### Forecast rules
 
@@ -659,7 +677,7 @@ Two custom rules of the same detector with the same id are an error.
 
 ## Default rules
 
-The agent starts with 47 rules: 39 threshold rules, 4 forecast rules and 4 anomaly rules. The tables are taken from `crates/observers/src/defaults.rs`. Limits are in the unit of the metric. `Notes` shows labels, `increase per round` for rules that watch the change since the last round, and the hysteresis when it is not the default of 3 and 3.
+The agent starts with 47 rules: 39 threshold rules, 4 forecast rules and 4 anomaly rules. The tables are taken from `crates/observers/src/defaults.rs`. Limits are in the unit of the metric. `Notes` shows labels, `increase per round` for rules that watch the change since the last round, `at onset` for rules that raise only when a reading moves into a worse band than the previous one, and the hysteresis when it is not the default of 3 and 3.
 
 `crates/agent/tests/catalog.rs` fails when a default rule watches a metric that no collector and no agent vital produces, so these names stay valid.
 
@@ -679,7 +697,7 @@ The agent starts with 47 rules: 39 threshold rules, 4 forecast rules and 4 anoma
 | `cpu.iowait` | `cpu.iowait_percent` | cpu | 30 | 60 | raise 6, clear 3 |
 | `storage.filesystem_full` | `fs.used_percent` | storage | 85 | 95 |  |
 | `storage.inodes_full` | `fs.inodes_used_percent` | storage | 85 | 95 |  |
-| `storage.read_only` | `fs.read_only` | storage | 0 | none |  |
+| `storage.read_only` | `fs.read_only` | storage | 0 | none | at onset; raise 1, clear 3 |
 | `storage.disk_busy` | `disk.busy_percent` | storage | 90 | 99 | raise 6, clear 3 |
 | `storage.read_latency` | `disk.read_latency_seconds` | storage | 0.1 | 0.5 |  |
 | `storage.write_latency` | `disk.write_latency_seconds` | storage | 0.1 | 0.5 |  |

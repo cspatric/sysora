@@ -136,6 +136,10 @@ impl Episodes {
     pub fn active(&self) -> usize {
         self.entries.values().filter(|entry| entry.reported.is_some()).count()
     }
+
+    pub fn is_active(&self, key: &SeriesKey) -> bool {
+        self.entries.get(key).is_some_and(|entry| entry.reported.is_some())
+    }
 }
 
 #[cfg(test)]
@@ -171,6 +175,18 @@ mod tests {
             Some((Phase::Raised, Severity::Warning))
         );
         assert_eq!(episodes.active(), 1);
+    }
+
+    #[test]
+    fn a_series_is_active_only_while_it_has_a_reported_episode() {
+        let mut episodes = Episodes::new(Hysteresis::new(1, 1));
+        let series = key("a");
+        assert!(!episodes.is_active(&series));
+        step(&mut episodes, &series, Some(Severity::Warning));
+        assert!(episodes.is_active(&series));
+        step(&mut episodes, &series, None);
+        assert!(!episodes.is_active(&series));
+        assert!(!episodes.is_active(&key("never seen")));
     }
 
     #[test]

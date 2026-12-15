@@ -36,6 +36,8 @@ pub enum RuleProblem {
     TooSmall { field: &'static str, minimum: usize },
     #[error("{field} must not be smaller than {other}")]
     Smaller { field: &'static str, other: &'static str },
+    #[error("an onset rule raises on the round of the crossing, so raise_after must be 1")]
+    OnsetRaiseAfter,
 }
 
 pub trait Rule: Clone {
@@ -247,14 +249,14 @@ pub(crate) fn run_rule(
     selector: &Selector<'_>,
     update: &Update<'_>,
     output: &mut Output,
-    mut evaluate: impl FnMut(&Series) -> Evaluation,
+    mut evaluate: impl FnMut(&Series, bool) -> Evaluation,
 ) {
     episodes.begin_round();
     for (key, series) in update.store.by_name(selector.metric) {
         if !labels_match(selector.labels, key) {
             continue;
         }
-        let evaluation = evaluate(series);
+        let evaluation = evaluate(series, episodes.is_active(key));
         if let Some(skip) = evaluation.skip {
             episodes.hold(key);
             output.record(skip.outcome());
