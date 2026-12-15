@@ -1,0 +1,190 @@
+{
+  "schema": 1,
+  "limits": {
+    "capacity_per_series": 360,
+    "clock_step_tolerance_ms": 1000
+  },
+  "cases": [
+    {
+      "name": "the window fills and then slides",
+      "interval_ms": 1000,
+      "window": 3,
+      "features": [
+        {"series": "demo.level", "labels": {}, "mean": 0.0, "std": 1.0}
+      ],
+      "ticks": [
+        {"at": 1000, "readings": [[0, 1.0]], "input": null},
+        {"at": 2000, "readings": [[0, 2.0]], "input": null},
+        {"at": 3000, "readings": [[0, 3.0]], "input": [1.0, 2.0, 3.0]},
+        {"at": 4000, "readings": [[0, 4.0]], "input": [2.0, 3.0, 4.0]},
+        {"at": 5000, "readings": [[0, 5.0]], "input": [3.0, 4.0, 5.0]}
+      ]
+    },
+    {
+      "name": "features follow one another and each is normalized on its own",
+      "interval_ms": 1000,
+      "window": 2,
+      "features": [
+        {"series": "demo.cpu", "labels": {}, "mean": 50.0, "std": 10.0},
+        {"series": "demo.mem", "labels": {"cgroup": "web"}, "mean": 100.0, "std": 20.0}
+      ],
+      "ticks": [
+        {"at": 1000, "readings": [[0, 50.0], [1, 100.0]], "input": null},
+        {"at": 2000, "readings": [[0, 60.0], [1, 140.0]], "input": [0.0, 1.0, 0.0, 2.0]},
+        {"at": 3000, "readings": [[0, 80.0], [1, 80.0]], "input": [1.0, 3.0, 2.0, -1.0]}
+      ]
+    },
+    {
+      "name": "an interruption restarts the window",
+      "interval_ms": 1000,
+      "window": 3,
+      "features": [
+        {"series": "demo.level", "labels": {}, "mean": 0.0, "std": 1.0}
+      ],
+      "ticks": [
+        {"at": 1000, "readings": [[0, 1.0]], "input": null},
+        {"at": 2000, "readings": [[0, 2.0]], "input": null},
+        {"at": 3000, "readings": [[0, 3.0]], "input": [1.0, 2.0, 3.0]},
+        {"at": 4000, "interruptions": [0], "readings": [[0, 4.0]], "input": null},
+        {"at": 5000, "readings": [[0, 5.0]], "input": null},
+        {"at": 6000, "readings": [[0, 6.0]], "input": [4.0, 5.0, 6.0]}
+      ]
+    },
+    {
+      "name": "an interruption without a reading empties the window too",
+      "interval_ms": 1000,
+      "window": 2,
+      "features": [
+        {"series": "demo.level", "labels": {}, "mean": 0.0, "std": 1.0}
+      ],
+      "ticks": [
+        {"at": 1000, "readings": [[0, 1.0]], "input": null},
+        {"at": 2000, "readings": [[0, 2.0]], "input": [1.0, 2.0]},
+        {"at": 3000, "interruptions": [0], "readings": [], "input": null},
+        {"at": 4000, "readings": [[0, 4.0]], "input": null},
+        {"at": 5000, "readings": [[0, 5.0]], "input": [4.0, 5.0]}
+      ]
+    },
+    {
+      "name": "an interruption on one feature silences the model until it refills",
+      "interval_ms": 1000,
+      "window": 2,
+      "features": [
+        {"series": "demo.a", "labels": {}, "mean": 0.0, "std": 1.0},
+        {"series": "demo.b", "labels": {}, "mean": 0.0, "std": 1.0}
+      ],
+      "ticks": [
+        {"at": 1000, "readings": [[0, 1.0], [1, 5.0]], "input": null},
+        {"at": 2000, "readings": [[0, 2.0], [1, 6.0]], "input": [1.0, 2.0, 5.0, 6.0]},
+        {"at": 3000, "interruptions": [1], "readings": [[0, 3.0], [1, 7.0]], "input": null},
+        {"at": 4000, "readings": [[0, 4.0], [1, 8.0]], "input": [3.0, 4.0, 7.0, 8.0]}
+      ]
+    },
+    {
+      "name": "a reading is still fresh at one and a half intervals and stale after",
+      "interval_ms": 2000,
+      "window": 2,
+      "features": [
+        {"series": "demo.level", "labels": {}, "mean": 0.0, "std": 1.0}
+      ],
+      "ticks": [
+        {"at": 2000, "readings": [[0, 1.0]], "input": null},
+        {"at": 4000, "readings": [[0, 2.0]], "input": [1.0, 2.0]},
+        {"at": 7000, "readings": [], "input": [1.0, 2.0]},
+        {"at": 7001, "readings": [], "input": null},
+        {"at": 8000, "readings": [[0, 4.0]], "input": [2.0, 4.0]}
+      ]
+    },
+    {
+      "name": "the freshness limit follows the interval to the millisecond",
+      "interval_ms": 1001,
+      "window": 2,
+      "features": [
+        {"series": "demo.level", "labels": {}, "mean": 0.0, "std": 1.0}
+      ],
+      "ticks": [
+        {"at": 1001, "readings": [[0, 1.0]], "input": null},
+        {"at": 2002, "readings": [[0, 2.0]], "input": [1.0, 2.0]},
+        {"at": 3503, "readings": [], "input": [1.0, 2.0]},
+        {"at": 3504, "readings": [], "input": null}
+      ]
+    },
+    {
+      "name": "a step back of one second is ignored and a larger one starts a new window",
+      "interval_ms": 1000,
+      "window": 2,
+      "features": [
+        {"series": "demo.level", "labels": {}, "mean": 0.0, "std": 1.0}
+      ],
+      "ticks": [
+        {"at": 10000, "readings": [[0, 1.0]], "input": null},
+        {"at": 11000, "readings": [[0, 2.0]], "input": [1.0, 2.0]},
+        {"at": 10500, "readings": [[0, 9.0]], "input": [1.0, 2.0]},
+        {"at": 11500, "readings": [[0, 3.0]], "input": [2.0, 3.0]},
+        {"at": 9000, "readings": [[0, 7.0]], "input": null},
+        {"at": 9500, "readings": [[0, 8.0]], "input": [7.0, 8.0]},
+        {"at": 8500, "readings": [[0, 5.0]], "input": [7.0, 8.0]},
+        {"at": 8499, "readings": [[0, 6.0]], "input": null}
+      ]
+    },
+    {
+      "name": "readings beyond ten standard deviations are clipped",
+      "interval_ms": 1000,
+      "window": 2,
+      "features": [
+        {"series": "demo.level", "labels": {}, "mean": 100.0, "std": 10.0}
+      ],
+      "ticks": [
+        {"at": 1000, "readings": [[0, 100.0]], "input": null},
+        {"at": 2000, "readings": [[0, 1000.0]], "input": [0.0, 10.0]},
+        {"at": 3000, "readings": [[0, -1000.0]], "input": [10.0, -10.0]},
+        {"at": 4000, "readings": [[0, 200.0]], "input": [-10.0, 10.0]},
+        {"at": 5000, "readings": [[0, 195.0]], "input": [10.0, 9.5]}
+      ]
+    },
+    {
+      "name": "a feature that has not reported keeps the model silent",
+      "interval_ms": 1000,
+      "window": 2,
+      "features": [
+        {"series": "demo.a", "labels": {}, "mean": 0.0, "std": 1.0},
+        {"series": "demo.b", "labels": {}, "mean": 0.0, "std": 1.0}
+      ],
+      "ticks": [
+        {"at": 1000, "readings": [[0, 1.0]], "input": null},
+        {"at": 2000, "readings": [[0, 2.0]], "input": null},
+        {"at": 3000, "readings": [[0, 3.0]], "input": null},
+        {"at": 4000, "readings": [[0, 4.0]], "input": null},
+        {"at": 5000, "readings": [[0, 5.0], [1, 7.0]], "input": null},
+        {"at": 6000, "readings": [[0, 6.0], [1, 8.0]], "input": [5.0, 6.0, 7.0, 8.0]}
+      ]
+    },
+    {
+      "name": "a reading that is not a number is ignored",
+      "interval_ms": 1000,
+      "window": 2,
+      "features": [
+        {"series": "demo.level", "labels": {}, "mean": 0.0, "std": 1.0}
+      ],
+      "ticks": [
+        {"at": 1000, "readings": [[0, 1.0]], "input": null},
+        {"at": 2000, "readings": [[0, "nan"]], "input": null},
+        {"at": 3000, "readings": [[0, 3.0]], "input": [1.0, 3.0]}
+      ]
+    },
+    {
+      "name": "a window of one point",
+      "interval_ms": 1000,
+      "window": 1,
+      "features": [
+        {"series": "demo.level", "labels": {}, "mean": 0.0, "std": 1.0}
+      ],
+      "ticks": [
+        {"at": 1000, "readings": [[0, 5.0]], "input": [5.0]},
+        {"at": 2000, "interruptions": [0], "readings": [[0, 6.0]], "input": [6.0]},
+        {"at": 3000, "interruptions": [0], "readings": [], "input": null},
+        {"at": 4000, "readings": [[0, 7.0]], "input": [7.0]}
+      ]
+    }
+  ]
+}

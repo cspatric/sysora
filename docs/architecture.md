@@ -395,7 +395,7 @@ sysora/
 | `crates/agent` | The loop, the configuration, the sinks and the status file. |
 | `crates/prompt` | Terminal prompts, a spinner and a virtual screen for tests. |
 | `crates/cli` | The `sysora` binary. |
-| `ml/` | Python tooling that builds and verifies model packs. It holds no training code yet. |
+| `ml/` | Python tooling that builds and verifies model packs, evaluates detectors on recorded runs and trains small perceptrons. |
 | `deploy/` | The systemd unit, the example configurations and the Kubernetes manifests. |
 | `packages/npm` | The npm launcher, the scripts that stage and publish the npm packages, and their tests. |
 

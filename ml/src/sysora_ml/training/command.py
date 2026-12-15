@@ -1,0 +1,166 @@
+import argparse
+import json
+import sys
+from collections.abc import Sequence
+from pathlib import Path
+
+from ..manifest import TIERS
+from .dataset import assign_runs, build_dataset
+from .labels import DuringFaults, FutureLevel, LabelRule
+from .runs import Run, discover_runs
+from .spec import parse_duration, parse_feature
+
+USAGE_ERROR = 2
+DEFAULT_WINDOW = 30
+NUMPY_MISSING = "training needs numpy: install it with  pip install 'sysora-ml[train]'"
+
+
+class CommandError(ValueError):
+    pass
+
+
+def arguments() -> argparse.ArgumentParser:
+    train = argparse.ArgumentParser(add_help=False)
+    train.add_argument(
+        "--out", type=Path, required=True, help="writes DIR/pack and DIR/report.json"
+    )
+    train.add_argument(
+        "--runs",
+        type=Path,
+        action="append",
+        required=True,
+        metavar="DIR",
+        help=(
+            "a directory whose subdirectories are runs, each with a trace.jsonl "
+            "and optionally a timeline.toml; repeatable"
+        ),
+    )
+    train.add_argument("--id", required=True, help="the model id in the manifest")
+    train.add_argument("--domain", required=True, help="the domain of the findings it raises")
+    train.add_argument("--tier", choices=TIERS, default="nano")
+    train.add_argument("--license", required=True, help="the license you grant on the weights")
+    train.add_argument(
+        "--feature",
+        action="append",
+        required=True,
+        metavar="SERIES",
+        help='an input series, such as mem.used_percent or pressure.some_avg10{resource="memory"}',
+    )
+    train.add_argument("--window", type=int, default=DEFAULT_WINDOW, help="points of each series")
+    train.add_argument("--label", choices=("future-level", "faults"), required=True)
+    train.add_argument("--target", help="future-level: the series that is watched")
+    train.add_argument("--level", type=float, help="future-level: the level it must reach")
+    train.add_argument("--horizon", help="future-level: how far ahead, such as 60s")
+    train.add_argument("--below", action="store_true", help="future-level: fall to the level")
+    train.add_argument(
+        "--include-in-breach",
+        action="store_true",
+        help="future-level: keep windows that are already past the level",
+    )
+    train.add_argument(
+        "--fault-domain",
+        action="append",
+        metavar="DOMAIN",
+        help="faults: a domain of the timeline whose faults count (the model domain by default)",
+    )
+    train.add_argument("--validation-run", action="append", default=[], metavar="NAME")
+    train.add_argument("--test-run", action="append", default=[], metavar="NAME")
+    train.add_argument("--seed", type=int, default=0)
+    train.add_argument("--hidden", default="16", help="hidden layer sizes, such as 16 or 32,16")
+    train.add_argument("--activation", choices=("relu", "tanh"), default="relu")
+    train.add_argument("--learning-rate", type=float, default=1e-3)
+    train.add_argument("--weight-decay", type=float, default=1e-4)
+    train.add_argument("--batch-size", type=int, default=64)
+    train.add_argument("--max-epochs", type=int, default=300)
+    train.add_argument("--patience", type=int, default=20)
+    train.add_argument("--warning-rate", type=float, default=0.01)
+    train.add_argument("--critical-rate", type=float, default=0.001)
+    train.add_argument("--baseline-feature", type=int, default=0)
+    return train
+
+
+def _rule(options: argparse.Namespace) -> LabelRule:
+    if options.label == "faults":
+        for name in ("target", "level", "horizon"):
+            if getattr(options, name) is not None:
+                raise CommandError(f"--{name} belongs to --label future-level")
+        domains = options.fault_domain or [options.domain]
+        return DuringFaults(frozenset(domains))
+    if options.fault_domain:
+        raise CommandError("--fault-domain belongs to --label faults")
+    for name in ("target", "level", "horizon"):
+        if getattr(options, name) is None:
+            raise CommandError(f"--label future-level needs --{name}")
+    return FutureLevel(
+        parse_feature(options.target),
+        level=options.level,
+        horizon_ms=parse_duration(options.horizon),
+        above=not options.below,
+        exclude_in_breach=not options.include_in_breach,
+    )
+
+
+def _runs(directories: Sequence[Path]) -> list[Run]:
+    runs: list[Run] = []
+    for directory in directories:
+        runs += discover_runs(directory)
+    return runs
+
+
+def _hidden(text: str) -> tuple[int, ...]:
+    try:
+        sizes = tuple(int(part) for part in text.split(",") if part.strip())
+    except ValueError as error:
+        raise CommandError(f"--hidden takes sizes such as 16 or 32,16, not {text!r}") from error
+    if not sizes:
+        raise CommandError("--hidden needs at least one size")
+    return sizes
+
+
+def run(options: argparse.Namespace) -> int:
+    try:
+        from .export import ModelIdentity, build_report, render_summary, write_outputs
+        from .mlp import MlpConfig
+        from .train import TrainConfig, train
+    except ModuleNotFoundError as error:
+        if error.name != "numpy":
+            raise
+        sys.stderr.write(f"error: {NUMPY_MISSING}\n")
+        return USAGE_ERROR
+    try:
+        rule = _rule(options)
+        features = [parse_feature(text) for text in options.feature]
+        dataset = build_dataset(_runs(options.runs), features, window=options.window, rule=rule)
+        assignment = assign_runs(
+            dataset.runs,
+            validation=options.validation_run,
+            test=options.test_run,
+            seed=options.seed,
+        )
+        config = TrainConfig(
+            mlp=MlpConfig(
+                hidden=_hidden(options.hidden),
+                activation=options.activation,
+                learning_rate=options.learning_rate,
+                weight_decay=options.weight_decay,
+                batch_size=options.batch_size,
+                max_epochs=options.max_epochs,
+                patience=options.patience,
+                seed=options.seed,
+            ),
+            warning_rate=options.warning_rate,
+            critical_rate=options.critical_rate,
+            baseline_feature=options.baseline_feature,
+        )
+        trained = train(dataset, assignment, config)
+        identity = ModelIdentity(
+            id=options.id, domain=options.domain, tier=options.tier, license=options.license
+        )
+        report = build_report(trained, dataset, assignment, rule, identity, config)
+        write_outputs(options.out, trained, dataset, report, identity, config)
+    except (ValueError, OSError) as error:
+        sys.stderr.write(f"error: {error}\n")
+        return USAGE_ERROR
+    sys.stdout.write(render_summary(json.loads(json.dumps(report))))
+    sys.stdout.write(f"wrote {options.out / 'pack'} and {options.out / 'report.json'}\n")
+    return 0
