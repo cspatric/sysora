@@ -1,3 +1,4 @@
+from .labels import DuringFaults, FutureLevel, LabelError, LabelRule
 from .runs import Run, RunError, discover_runs, load_run
 from .windows import (
     CLOCK_STEP_TOLERANCE_MS,
@@ -11,7 +12,11 @@ from .windows import (
 __all__ = [
     "CLOCK_STEP_TOLERANCE_MS",
     "DEFAULT_CAPACITY",
+    "DuringFaults",
     "FeatureKey",
+    "FutureLevel",
+    "LabelError",
+    "LabelRule",
     "Observation",
     "Run",
     "RunError",
