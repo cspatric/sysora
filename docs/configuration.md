@@ -481,7 +481,7 @@ A threshold rule compares the latest value with a limit.
 | `comparison` | string | required | `"above"` breaches when the value is greater than the limit. `"below"` breaches when it is smaller. |
 | `warning` | number | none | The warning limit. |
 | `critical` | number | none | The critical limit. |
-| `signal` | string | `"latest"` | `"latest"` compares the newest value. `"delta"` compares the change since the previous round, which suits counters such as `vm.oom_kills_total`. |
+| `signal` | string | `"latest"` | `"latest"` compares the newest value. `"delta"` compares the change since the previous round, which suits counters such as `vm.oom_kills_total`. `"onset"` raises only when a reading is in a worse band than the previous one, and then lasts while the newest reading stays beyond the limit, which suits a flag such as `fs.read_only`. |
 
 Set `warning`, `critical` or both. With both, they must be ordered for the comparison: for `"above"`, `warning` is not above `critical`, and for `"below"`, `warning` is not below `critical`.
 
@@ -511,6 +511,22 @@ domain = "network"
 comparison = "below"
 critical = 1.0
 raise_after = 2
+clear_after = 2
+```
+
+An `"onset"` rule suits a state that is part of how a host is set up when the agent first sees it, and that is a failure only when it appears later. A reading is an onset when its severity is higher than the severity of the previous reading. A series that is beyond a limit from its first reading raises nothing, and neither does one that comes back beyond it after a gap. Once raised, the finding lasts, and can escalate, while the newest reading stays beyond the limit, and it clears after `clear_after` rounds back within limits. A crossing happens in one round, so `raise_after` must be 1, and any other value is an invalid rule.
+
+```toml
+[[observers.threshold.rules]]
+id = "custom.uplink_dropped"
+description = "The uplink interface went down"
+metric = "net.link_up"
+labels = { interface = "eth0" }
+domain = "network"
+comparison = "below"
+critical = 1.0
+signal = "onset"
+raise_after = 1
 clear_after = 2
 ```
 

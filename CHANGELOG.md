@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `signal = "onset"` for threshold rules. An onset rule raises when a reading is in a worse severity band than the previous reading, and it lasts while the newest reading stays beyond the limit. A series that is beyond a limit from its first reading, or that comes back beyond it after a gap, raises nothing. The finding names the two readings in its window and carries the previous value as evidence. An onset rule needs `raise_after = 1`, and any other value is an invalid rule.
+
 ## [0.1.0-alpha.2] - 2026-12-15
 
 ### Added

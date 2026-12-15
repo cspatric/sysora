@@ -59,7 +59,7 @@ assert_eq!(finding.summary, "Memory usage is high: mem.used_percent is 93 (above
 
 | Observer | Question it answers | Main knobs |
 | --- | --- | --- |
-| `ThresholdObserver` | Is the latest value, or the increase since the last round, past a limit? | `comparison`, `warning`, `critical`, `signal` (`latest` or `delta`), `labels` |
+| `ThresholdObserver` | Is the latest value, the increase since the last round or, for `onset`, a reading that just got worse, past a limit? | `comparison`, `warning`, `critical`, `signal` (`latest`, `delta` or `onset`), `labels` |
 | `ForecastObserver` | At the current trend, when will the series reach a limit? | `limit`, `warning_within`, `critical_within`, `min_r_squared`, `window` |
 | `AnomalyObserver` | Is the newest value far from the median of recent history, measured in robust deviations? | `warning_z`, `critical_z`, `direction`, `min_scale`, `window` |
 | `ShiftObserver` | Has the level moved and stayed moved? A CUSUM over the most recent points against an older baseline. | `baseline`, `recent`, `drift`, `warning_h`, `critical_h`, `direction` |

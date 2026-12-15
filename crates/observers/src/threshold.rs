@@ -17,25 +17,48 @@ pub enum Signal {
     #[default]
     Latest,
     Delta,
+    Onset,
+}
+
+struct Observation {
+    value: f64,
+    previous: Option<f64>,
+    span: Option<Span>,
 }
 
 impl Signal {
-    fn read(self, series: &Series, freshness: Freshness) -> Result<(f64, Option<Span>), Skip> {
-        match self {
-            Self::Latest => {
-                let window = observe_window(series, 1, 1, freshness)?;
-                let latest = window.last().ok_or(Skip::Insufficient)?;
-                Ok((latest.value, Span::observed(series, &window)))
+    fn read(
+        self,
+        series: &Series,
+        freshness: Freshness,
+        active: bool,
+    ) -> Result<Observation, Skip> {
+        match (self, active) {
+            (Self::Delta, _) => {
+                let (previous, latest, span) = last_two(series, freshness)?;
+                Ok(Observation { value: latest - previous, previous: None, span })
             }
-            Self::Delta => {
-                let window = observe_window(series, 2, 2, freshness)?;
-                let [previous, latest] = window.points() else {
-                    return Err(Skip::Insufficient);
-                };
-                Ok((latest.value - previous.value, Span::observed(series, &window)))
+            (Self::Onset, false) => {
+                let (previous, latest, span) = last_two(series, freshness)?;
+                Ok(Observation { value: latest, previous: Some(previous), span })
             }
+            (Self::Latest | Self::Onset, _) => newest(series, freshness),
         }
     }
+}
+
+fn newest(series: &Series, freshness: Freshness) -> Result<Observation, Skip> {
+    let window = observe_window(series, 1, 1, freshness)?;
+    let latest = window.last().ok_or(Skip::Insufficient)?;
+    Ok(Observation { value: latest.value, previous: None, span: Span::observed(series, &window) })
+}
+
+fn last_two(series: &Series, freshness: Freshness) -> Result<(f64, f64, Option<Span>), Skip> {
+    let window = observe_window(series, 2, 2, freshness)?;
+    let [previous, latest] = window.points() else {
+        return Err(Skip::Insufficient);
+    };
+    Ok((previous.value, latest.value, Span::observed(series, &window)))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -131,6 +154,12 @@ impl ThresholdRule {
     }
 
     #[must_use]
+    pub fn at_onset(mut self) -> Self {
+        self.signal = Signal::Onset;
+        self
+    }
+
+    #[must_use]
     pub fn sustain(mut self, raise_after: u32, clear_after: u32) -> Self {
         self.raise_after = raise_after;
         self.clear_after = clear_after;
@@ -154,22 +183,30 @@ impl ThresholdRule {
         }
     }
 
-    fn evaluate(&self, series: &Series, freshness: Freshness) -> Evaluation {
-        let (value, span) = match self.signal.read(series, freshness) {
-            Ok(read) => read,
+    fn evaluate(&self, series: &Series, freshness: Freshness, active: bool) -> Evaluation {
+        let observation = match self.signal.read(series, freshness, active) {
+            Ok(observation) => observation,
             Err(skip) => return Evaluation::skipped(skip),
         };
-        let severity = self.severity_for(value);
+        let value = observation.value;
+        let severity = self.severity_for(value).filter(|severity| {
+            observation
+                .previous
+                .is_none_or(|previous| Some(*severity) > self.severity_for(previous))
+        });
         let limit = severity.and_then(|severity| self.limit_for(severity));
-        let evaluation = match limit {
-            Some(limit) => Evaluation::new(
-                severity,
-                format!("is {} ({} {})", number(value), self.comparison.word(), number(limit)),
-                &[("value", value), ("threshold", limit)],
-            ),
-            None => Evaluation::new(severity, format!("is {}", number(value)), &[("value", value)]),
+        let mut evidence = vec![("value", value)];
+        let detail = match limit {
+            Some(limit) => {
+                evidence.push(("threshold", limit));
+                format!("is {} ({} {})", number(value), self.comparison.word(), number(limit))
+            }
+            None => format!("is {}", number(value)),
         };
-        evaluation.within(span)
+        if let Some(previous) = observation.previous {
+            evidence.push(("previous", previous));
+        }
+        Evaluation::new(severity, detail, &evidence).within(observation.span)
     }
 }
 
@@ -181,6 +218,9 @@ impl Rule for ThresholdRule {
     fn validate(&self) -> Result<(), RuleProblem> {
         check_identity(&self.id, &self.metric)?;
         check_hysteresis(self.raise_after, self.clear_after)?;
+        if self.signal == Signal::Onset && self.raise_after != 1 {
+            return Err(RuleProblem::OnsetRaiseAfter);
+        }
         match (self.warning, self.critical) {
             (None, None) => Err(RuleProblem::NoThreshold),
             (Some(warning), Some(critical)) => {
@@ -241,8 +281,8 @@ impl Observer for ThresholdObserver {
                 domain: rule.domain,
             };
             let selector = Selector { metric: &rule.metric, labels: &rule.labels };
-            run_rule(&mut state.episodes, &origin, &selector, update, output, |series| {
-                rule.evaluate(series, update.freshness())
+            run_rule(&mut state.episodes, &origin, &selector, update, output, |series, active| {
+                rule.evaluate(series, update.freshness(), active)
             });
         }
     }
@@ -253,7 +293,7 @@ mod tests {
     use sysora_event_engine::GapReason;
     use sysora_telemetry::SeriesKey;
 
-    use super::{Comparison, ThresholdObserver, ThresholdRule};
+    use super::{Comparison, Signal, ThresholdObserver, ThresholdRule};
     use crate::rule::{Rule, RuleProblem};
     use crate::testing::{Harness, STEP_MILLIS};
     use crate::{Domain, Phase, Severity};
@@ -625,5 +665,186 @@ warn = 1.0
         let output = harness.observe(&mut observer);
         assert_eq!(output.findings().len(), 1);
         assert_eq!(output.findings()[0].windows, Vec::new());
+    }
+
+    fn read_only_rule() -> ThresholdRule {
+        ThresholdRule::new(
+            "storage.read_only",
+            "A filesystem turned read-only",
+            "fs.read_only",
+            Domain::Storage,
+            Comparison::Above,
+        )
+        .warn(0.0)
+        .at_onset()
+        .sustain(1, 2)
+    }
+
+    fn banded_onset_rule() -> ThresholdRule {
+        memory_rule().at_onset().sustain(1, 2)
+    }
+
+    #[test]
+    fn an_onset_rule_raises_when_a_reading_crosses_the_limit() {
+        let mut harness = Harness::new();
+        let mut observer = observer(read_only_rule());
+        let findings = harness.series(&mut observer, "fs.read_only", &[0.0, 0.0, 1.0]);
+        assert_eq!(findings.len(), 1);
+        let finding = &findings[0];
+        assert_eq!(finding.phase, Phase::Raised);
+        assert_eq!(finding.severity, Severity::Warning);
+        assert_eq!(finding.summary, "A filesystem turned read-only: fs.read_only is 1 (above 0)");
+        assert!((finding.evidence["value"] - 1.0).abs() < 1e-9);
+        assert!(finding.evidence["previous"].abs() < 1e-9);
+        assert!(finding.evidence["threshold"].abs() < 1e-9);
+    }
+
+    #[test]
+    fn an_onset_rule_names_the_two_readings_around_the_crossing() {
+        let mut harness = Harness::new();
+        let mut observer = observer(read_only_rule());
+        let findings = harness.series(&mut observer, "fs.read_only", &[0.0, 1.0]);
+        let finding = &findings[0];
+        assert_eq!(finding.windows.len(), 1);
+        let window = &finding.windows[0];
+        assert_eq!(window.points, 2);
+        assert_eq!(window.to, finding.at);
+        assert_eq!(window.from.as_unix_millis(), finding.at.as_unix_millis() - STEP_MILLIS);
+    }
+
+    #[test]
+    fn an_onset_rule_ignores_a_series_that_starts_beyond_the_limit() {
+        let mut harness = Harness::new();
+        let mut observer = observer(read_only_rule());
+        let findings = harness.series(&mut observer, "fs.read_only", &[1.0, 1.0, 1.0, 1.0]);
+        assert_eq!(findings, Vec::new());
+    }
+
+    #[test]
+    fn an_onset_rule_waits_for_a_second_reading_before_it_can_tell_a_crossing() {
+        let mut harness = Harness::new();
+        let mut observer = observer(read_only_rule());
+        let output = harness.round(&mut observer, &[("fs.read_only", 1.0)]);
+        assert_eq!(output.findings().len(), 0);
+        assert_eq!(output.outcomes().insufficient, 1);
+        assert_eq!(output.outcomes().evaluated, 0);
+    }
+
+    #[test]
+    fn an_onset_finding_lasts_until_the_reading_recovers() {
+        let mut harness = Harness::new();
+        let mut observer = observer(read_only_rule());
+        let findings = harness.series(
+            &mut observer,
+            "fs.read_only",
+            &[0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0],
+        );
+        let phases: Vec<Phase> = findings.iter().map(|finding| finding.phase).collect();
+        assert_eq!(phases, [Phase::Raised, Phase::Cleared]);
+        assert!(findings[1].summary.ends_with("is back within limits"));
+    }
+
+    #[test]
+    fn an_onset_rule_raises_again_when_the_reading_crosses_the_limit_a_second_time() {
+        let mut harness = Harness::new();
+        let mut observer = observer(read_only_rule());
+        let findings =
+            harness.series(&mut observer, "fs.read_only", &[0.0, 1.0, 0.0, 0.0, 1.0, 1.0]);
+        let phases: Vec<Phase> = findings.iter().map(|finding| finding.phase).collect();
+        assert_eq!(phases, [Phase::Raised, Phase::Cleared, Phase::Raised]);
+    }
+
+    #[test]
+    fn an_onset_rule_does_not_raise_for_a_series_that_reappears_beyond_the_limit() {
+        let mut harness = Harness::new();
+        let mut observer = observer(read_only_rule());
+        harness.series(&mut observer, "fs.read_only", &[0.0, 0.0]);
+        harness.store.interrupt(&SeriesKey::bare("fs.read_only"), harness.at, GapReason::ClockStep);
+        let findings = harness.series(&mut observer, "fs.read_only", &[1.0, 1.0, 1.0]);
+        assert_eq!(findings, Vec::new());
+    }
+
+    #[test]
+    fn an_onset_rule_judges_every_series_on_its_own() {
+        let mut harness = Harness::new();
+        let mut observer = observer(read_only_rule());
+        let mut findings = Vec::new();
+        for data in [0.0, 0.0, 1.0, 1.0] {
+            harness.feed("fs.read_only", &[("mount", "/")], 1.0);
+            harness.feed("fs.read_only", &[("mount", "/data")], data);
+            findings.extend(harness.observe(&mut observer).into_parts().0);
+            harness.tick();
+        }
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0].subject.labels["mount"], "/data");
+    }
+
+    #[test]
+    fn an_onset_rule_escalates_while_the_finding_is_held() {
+        let mut harness = Harness::new();
+        let mut observer = observer(banded_onset_rule());
+        let findings = harness.series(
+            &mut observer,
+            "mem.used_percent",
+            &[50.0, 91.0, 98.0, 98.0, 40.0, 40.0],
+        );
+        let phases: Vec<(Phase, Severity)> =
+            findings.iter().map(|finding| (finding.phase, finding.severity)).collect();
+        assert_eq!(
+            phases,
+            [
+                (Phase::Raised, Severity::Warning),
+                (Phase::Updated, Severity::Critical),
+                (Phase::Cleared, Severity::Critical),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_onset_rule_counts_a_jump_to_a_worse_band_as_a_crossing() {
+        let mut harness = Harness::new();
+        let mut observer = observer(banded_onset_rule());
+        let findings = harness.series(&mut observer, "mem.used_percent", &[91.0, 92.0, 99.0]);
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0].phase, Phase::Raised);
+        assert_eq!(findings[0].severity, Severity::Critical);
+    }
+
+    #[test]
+    fn an_onset_rule_stays_silent_while_the_band_does_not_get_worse() {
+        let mut harness = Harness::new();
+        let mut observer = observer(banded_onset_rule());
+        let findings =
+            harness.series(&mut observer, "mem.used_percent", &[91.0, 95.0, 92.0, 99.0, 98.0]);
+        let severities: Vec<Severity> = findings.iter().map(|finding| finding.severity).collect();
+        assert_eq!(severities, [Severity::Critical]);
+    }
+
+    #[test]
+    fn an_onset_rule_must_raise_on_the_round_of_the_crossing() {
+        let mut rule = read_only_rule();
+        rule.raise_after = 2;
+        assert_eq!(rule.validate(), Err(RuleProblem::OnsetRaiseAfter));
+        rule.raise_after = 1;
+        assert!(rule.validate().is_ok());
+    }
+
+    #[test]
+    fn the_onset_signal_parses_from_toml() {
+        let rule: ThresholdRule = toml::from_str(
+            r#"
+id = "custom.read_only"
+description = "A filesystem turned read-only"
+metric = "fs.read_only"
+domain = "storage"
+comparison = "above"
+warning = 0.0
+signal = "onset"
+raise_after = 1
+"#,
+        )
+        .unwrap();
+        assert_eq!(rule.signal, Signal::Onset);
+        assert!(rule.validate().is_ok());
     }
 }
