@@ -85,7 +85,7 @@ $ mkdir -p ~/sysora/bin ~/sysora/data
 $ install -m 0755 sysora ~/sysora/bin/sysora
 ```
 
-Write `~/sysora/sysora.toml` with absolute paths, because the file does not expand `~`. `sysora init --output ~/sysora/sysora.toml` can write the paths of the status file, the records and the trace for you, but it does not ask for the size limits of the files or for the model directory, so this file sets them by hand:
+Write `~/sysora/sysora.toml` with absolute paths, because the file does not expand `~`. A newer build than `0.1.0-alpha.1` has `sysora init --output ~/sysora/sysora.toml`, which can write the paths of the status file, the records and the trace for you, but it does not ask for the size limits of the files or for the model directory, so this file sets them by hand:
 
 ```toml
 [agent]
