@@ -106,11 +106,13 @@ fn storage_rules() -> Vec<ThresholdRule> {
         .crit(95.0),
         above(
             "storage.read_only",
-            "Filesystem is mounted read-only",
+            "A filesystem turned read-only",
             "fs.read_only",
             Domain::Storage,
         )
-        .warn(0.0),
+        .warn(0.0)
+        .at_onset()
+        .sustain(1, 3),
         above("storage.disk_busy", "Disk is saturated", "disk.busy_percent", Domain::Storage)
             .warn(90.0)
             .crit(99.0)
@@ -466,7 +468,8 @@ mod tests {
     use std::collections::BTreeSet;
 
     use super::{default_anomaly_rules, default_forecast_rules, default_threshold_rules};
-    use crate::Rule;
+    use crate::testing::Harness;
+    use crate::{Phase, Rule, ThresholdObserver};
 
     #[test]
     fn every_default_rule_is_valid() {
@@ -504,5 +507,25 @@ mod tests {
         for rule in default_anomaly_rules() {
             assert!(rule.window < capacity, "{} needs more history than is kept", rule.id);
         }
+    }
+
+    #[test]
+    fn the_default_read_only_rule_raises_only_for_a_filesystem_that_turns_read_only() {
+        let rule = default_threshold_rules()
+            .into_iter()
+            .find(|rule| rule.id == "storage.read_only")
+            .unwrap();
+        let mut observer = ThresholdObserver::new(vec![rule]);
+        let mut harness = Harness::new();
+        let mut findings = Vec::new();
+        for data in [0.0, 0.0, 1.0, 1.0, 1.0] {
+            harness.feed("fs.read_only", &[("mount", "/")], 1.0);
+            harness.feed("fs.read_only", &[("mount", "/data")], data);
+            findings.extend(harness.observe(&mut observer).into_parts().0);
+            harness.tick();
+        }
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0].phase, Phase::Raised);
+        assert_eq!(findings[0].subject.labels["mount"], "/data");
     }
 }

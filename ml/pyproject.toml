@@ -11,11 +11,14 @@ requires-python = ">=3.11"
 license = "Apache-2.0"
 dependencies = []
 
+[project.optional-dependencies]
+train = ["numpy>=1.26"]
+
 [project.scripts]
 sysora-ml = "sysora_ml.cli:main"
 
 [dependency-groups]
-dev = ["mypy>=1.10", "ruff>=0.5"]
+dev = ["mypy>=1.10", "ruff>=0.5", "numpy>=1.26"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/sysora_ml"]
@@ -32,8 +35,10 @@ select = ["E", "W", "F", "I", "N", "UP", "B", "C4", "SIM", "RET", "PL", "RUF", "
 max-args = 8
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101", "PLR2004", "ANN401"]
+"tests/**" = ["S101", "S311", "PLR2004", "ANN401"]
 "src/sysora_ml/evaluation/metrics.py" = ["S311"]
+"src/sysora_ml/training/dataset.py" = ["S311"]
+"src/sysora_ml/training/command.py" = ["PLC0415"]
 
 [tool.mypy]
 python_version = "3.11"

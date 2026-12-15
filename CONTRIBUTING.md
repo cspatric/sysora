@@ -158,6 +158,10 @@ docs(adr): propose collection strategy
 
 Copy [docs/adr/template.md](docs/adr/template.md), number it sequentially, and add it to the ADR index. Do not edit an accepted ADR to change its decision; supersede it with a new one.
 
+## Conduct
+
+Everyone who takes part follows the [code of conduct](CODE_OF_CONDUCT.md).
+
 ## License
 
 Sysora is licensed under [Apache-2.0](LICENSE). Unless you state otherwise, any contribution you submit is licensed under the same terms (section 5 of the license). Record the license of any third-party model, dataset or dependency you add; for models see [docs/third-party-models.md](docs/third-party-models.md).

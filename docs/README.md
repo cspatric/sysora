@@ -37,6 +37,7 @@ These three describe what exists and are checked against the code.
 - [CLI](cli.md) — the `sysora` commands, their output and their exit codes.
 - [Recording and replay](recording.md) — the recorder, the trace format and `sysora replay`, with what they cost and what they do not cover.
 - [Evaluating a detector](evaluation.md) — how `sysora-ml evaluate` scores alerts against a fault timeline, and what it never shows as a number.
+- [Training a model](training.md) — how `sysora-ml train` turns recorded runs into a model pack and a report, and what the report cannot show.
 - [Deployment](deployment.md) — systemd, Docker and Kubernetes, health probes, sizing and the security trade-offs of host mounts.
 - [Releasing](releasing.md) — how a version goes from `main` to GitHub, `ghcr.io` and npm, and what cannot be undone.
 

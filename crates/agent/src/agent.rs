@@ -70,7 +70,7 @@ impl AgentBuilder {
         config.validate().map_err(ConfigError::Invalid)?;
         let environment = environment
             .unwrap_or_else(|| Environment::detect(&Sources::from_process(config.paths.clone())));
-        let models = models::load(&config.models);
+        let models = models::load(&config.models, config.agent.interval);
         let mut pipeline = config.observers.pipeline(models.loaded)?;
         for observer in custom {
             pipeline.push(observer);

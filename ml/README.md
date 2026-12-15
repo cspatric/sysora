@@ -1,8 +1,8 @@
 # sysora-ml
 
-Python tooling for the models that ship with Sysora. It builds, serializes and verifies the **model packs** the Rust agent loads at start-up, and it is the only place in the repository where model code is written in Python.
+Python tooling for the models that ship with Sysora. It builds, serializes and verifies the **model packs** the Rust agent loads at start-up, trains a small model on recorded runs, and is the only place in the repository where model code is written in Python.
 
-The package has no runtime dependencies. It owns the *contract* between the Python side and the Rust runtime: the manifest schema, the tensor layout, the input normalization and the digests. Training code, datasets and exporters from deep-learning frameworks build on top of it and arrive with the later milestones.
+The pack tooling and the evaluation have no runtime dependencies. They own the *contract* between the Python side and the Rust runtime: the manifest schema, the tensor layout, the input normalization and the digests. Training adds one optional dependency, numpy, as the `train` extra. Datasets, exporters from deep-learning frameworks and the training of the language models arrive with the later milestones.
 
 ## What a pack is
 
@@ -25,6 +25,7 @@ The manifest declares each model's tier, domain, input window, per-feature norma
 | `sysora_ml.pack` | `PackBuilder` to write a pack and `verify` to check one |
 | `sysora_ml.fixture` | The deterministic pack used by the cross-language contract test |
 | `sysora_ml.evaluation` | Reads traces, alerts and fault timelines, scores alerts per event with bootstrap intervals, and runs the baseline B1 ([evaluating a detector](../docs/evaluation.md)) |
+| `sysora_ml.training` | Replays traces into the windows the agent sees, labels them, splits the runs, trains a perceptron with numpy, scores it against two baselines and writes a pack and a report ([training a model](../docs/training.md)) |
 | `sysora_ml.cli` | The `sysora-ml` command |
 
 ## Building a pack
@@ -72,13 +73,25 @@ every model verified
 
 `verify` exits with status 1 and names each model whose file is missing, unreadable or does not match its digest. The Rust equivalent is `sysora models verify`.
 
+## Training a model
+
+```console
+$ cd ml
+$ uv sync --extra train
+$ uv run sysora-ml train --runs runs --out model --id nano-memory --domain memory \
+    --license Apache-2.0 --feature mem.used_percent --window 30 \
+    --label future-level --target mem.used_percent --level 90 --horizon 60s
+```
+
+The command reads the runs in `runs/`, trains on some of them, and writes `model/pack`, a pack that `sysora models install` accepts, and `model/report.json`, with the figures on the runs that were held out and the warnings about what they cannot show. Without numpy it prints how to install it and exits with 2, and the other commands keep working. [Training a model](../docs/training.md) describes the labels, the split, the thresholds and the limits of the report.
+
 ## The contract test
 
 Two test suites keep both languages honest against the same bytes:
 
 - `tests/fixtures/pack` is a committed pack produced by `sysora_ml.fixture`, together with `expected.toml`, which lists inputs, the scores Python computed for them and a few normalization checks. The network has four layers, one per supported activation.
 - The Python suite regenerates the pack and fails if a single byte differs from the committed files.
-- The Rust suite in `crates/models/tests/python_contract.rs` opens the same directory, verifies it, loads it and checks that `f32` inference and normalization agree with the Python values within `1e-5`.
+- The Rust suite in `crates/models/tests/python_contract.rs` opens the same directory, verifies it, loads it and checks that `f32` inference and normalization agree with the Python values within `1e-5`. The pack carries `interval_ms = 1000`, and the same test reads it back, so the two sides agree on the key and its unit.
 
 When the format changes, regenerate the fixture and commit both sides together:
 
@@ -86,6 +99,10 @@ When the format changes, regenerate the fixture and commit both sides together:
 $ cd ml
 $ PYTHONPATH=src python3 -m sysora_ml fixture --out tests/fixtures/pack
 ```
+
+### Windows
+
+The windows that a model sees have a second fixture. `tests/fixtures/windows/cases.json` is written by hand. Each case lists the interval, the window, the features with their normalization, and the rounds, with the readings and the interruptions of each round and the input that the model must get, or `null` when it must stay silent. `tests/test_windows_contract.py` replays the cases with `replay_windows` and `normalize`, and `crates/agent/tests/windows_contract.rs` replays them through `Agent::replay` with a model that records its input. Nothing generates the file, so a change that alters a window on either side fails until the expectation is changed on purpose, on both sides, in the same commit.
 
 ## Development
 
@@ -107,4 +124,4 @@ $ PYTHONPATH=src python3 -m unittest discover -s tests
 
 ## Status
 
-The package covers the pack format and the evaluation of detectors on recorded runs. Nothing here trains a model yet, and no trained weights are published: the agent falls back to its statistical observers until a pack is installed. The roadmap in [docs/roadmap.md](../docs/roadmap.md) tracks when training pipelines and datasets arrive.
+The package covers the pack format, the evaluation of detectors on recorded runs and a training pipeline for small perceptrons. No dataset and no trained weights are published, and the pipeline has been run only on synthetic runs and on a few runs from one host: the agent falls back to its statistical observers until a pack is installed. The roadmap in [docs/roadmap.md](../docs/roadmap.md) tracks when datasets and the training of the other models arrive.

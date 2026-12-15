@@ -28,19 +28,17 @@ All of this is Conceptual: the Hub, the gRPC and mTLS transport, the Reasoner an
 
 ## Quick start
 
-With Node 20 or newer on Linux, install the pre-release from npm, set it up and check the host:
+With Node 20 or newer on Linux, install the pre-release from npm and check the host:
 
 ```console
 $ npm install -g sysora@next
-$ sysora init
+$ sysora version
 $ sysora doctor
 ```
 
-`sysora init` asks a few questions about the host and writes a configuration file. It offers only the settings that the agent reads today. npm runs no install script, so nothing is configured when the package is installed. Run `sysora` alone on a terminal before any configuration file exists, and it opens a menu with the same setup, a host check and the list of commands. `sysora doctor` makes no network call.
+This is a pre-release, and `@next` installs `0.1.0-alpha.1`. npm runs no install script, so nothing is configured when the package is installed, and `sysora doctor` makes no network call. That version has `sysora doctor`, `snapshot`, `run`, `status`, `health`, `config`, `models list`, `models verify`, `replay`, `trace` and `version`. It does not have `sysora init`, the first-run menu, `sysora agent start`, `sysora stop`, `sysora incidents`, `sysora diagnose`, `sysora models install` or `sysora completions`: they are in the repository, so they need a build from source or a pre-release newer than `0.1.0-alpha.1`. With `0.1.0-alpha.1` the agent runs on its built-in defaults, or on a file that you write by hand ([docs/configuration.md](docs/configuration.md)).
 
-This is a pre-release, and `@next` installs `0.1.0-alpha.1`. That version has `sysora doctor` but not `sysora init`, the menu, `sysora agent start`, `sysora stop`, `sysora incidents`, `sysora diagnose` or `sysora models install`: they are in the repository and in a build from source, not in that package. With `0.1.0-alpha.1` the agent runs on its built-in defaults, or on a file that you write by hand ([docs/configuration.md](docs/configuration.md)).
-
-To build from source instead, you need Linux and a Rust toolchain of version 1.88 or newer.
+To use every command that the repository has today, build from source. You need Linux and a Rust toolchain of version 1.88 or newer. `sysora init` asks a few questions about the host and writes a configuration file, and it offers only the settings that the agent reads today. Run `sysora` alone on a terminal before any configuration file exists, and it opens a menu with the same setup, a host check and the list of commands.
 
 ```console
 $ git clone https://github.com/cspatric/sysora
@@ -70,7 +68,7 @@ Then run `sysora run --config sysora.toml` in one terminal, and `sysora status -
 
 **Pre-release binary.** The [release](https://github.com/cspatric/sysora/releases/tag/v0.1.0-alpha.1) has a static binary for x86_64 and one for aarch64. Download the tarball and its `.sha256` file, check it with `sha256sum --check`, unpack it and run `./sysora doctor` in that directory. [docs/deployment.md](docs/deployment.md#bare-metal-or-vm-with-systemd) covers the systemd install.
 
-**npm.** `npm install -g sysora@next` installs a Node launcher and the static binary for the CPU of the host, x86_64 or aarch64, and needs Node 20 or newer. Use `@next` while every version is a pre-release. It runs no install script, so the setup starts on the first `sysora` run. The launcher stays resident next to the binary, so run the native binary as a service ([docs/distribution.md](docs/distribution.md#binaries-and-npm)).
+**npm.** `npm install -g sysora@next` installs a Node launcher and the static binary for the CPU of the host, x86_64 or aarch64, and needs Node 20 or newer. Use `@next` while every version is a pre-release. It runs no install script, so nothing is configured by the install. The launcher stays resident next to the binary, so run the native binary as a service ([docs/distribution.md](docs/distribution.md#binaries-and-npm)).
 
 **Docker.** `docker pull ghcr.io/cspatric/sysora:0.1.0-alpha.1` pulls the pre-release image, and `make docker` builds `ghcr.io/cspatric/sysora:dev`. [docs/deployment.md](docs/deployment.md#containers-with-docker) shows how to run it read only, and how to observe the host from a container.
 
@@ -163,7 +161,7 @@ sysora predict
 | `sysora-agent` | [crates/agent](crates/agent/README.md) | The loop, the configuration, the sinks and the status file |
 | `sysora-prompt` | [crates/prompt](crates/prompt/README.md) | Terminal prompts, a spinner and a virtual screen for tests |
 | `sysora-cli` | [crates/cli](crates/cli/README.md) | The `sysora` binary |
-| `sysora-ml` | [ml](ml/README.md) | Python tooling that builds and verifies model packs. It has no training code yet |
+| `sysora-ml` | [ml](ml/README.md) | Python tooling that builds and verifies model packs, evaluates detectors on recorded runs and trains small models. No trained model ships |
 
 `deploy/` holds the systemd unit, the example configurations and the Kubernetes manifests. `packages/npm/` holds the npm launcher and the scripts that stage and publish the npm packages ([packages/npm](packages/npm/README.md)).
 
@@ -198,6 +196,7 @@ sysora predict
 | [SECURITY.md](SECURITY.md) | How to report a vulnerability |
 | [CHANGELOG.md](CHANGELOG.md) | What changed |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Development, commit and documentation conventions |
+| [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) | How we expect people to behave in the project, and how to report a problem |
 
 The original (Portuguese) specification that these documents are derived from is kept in [Sysora.md](Sysora.md).
 

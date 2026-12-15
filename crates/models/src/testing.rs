@@ -49,11 +49,20 @@ pub(crate) mod pack {
         pub digest: Option<String>,
         pub architecture: &'a str,
         pub window: usize,
+        pub interval_ms: Option<u64>,
     }
 
     impl<'a> Spec<'a> {
         pub(crate) fn valid(id: &'a str, file: &'a str) -> Self {
-            Self { id, file, bytes: demo_weights(4), digest: None, architecture: "mlp", window: 2 }
+            Self {
+                id,
+                file,
+                bytes: demo_weights(4),
+                digest: None,
+                architecture: "mlp",
+                window: 2,
+                interval_ms: None,
+            }
         }
     }
 
@@ -92,7 +101,7 @@ thresholds = {{ warning = 0.6, critical = 0.9 }}
 
 [model.input]
 window = {window}
-
+{interval}
 [[model.input.features]]
 series = "mem.used_percent"
 mean = 50.0
@@ -108,6 +117,8 @@ std = 3.0
                 file = spec.file,
                 architecture = spec.architecture,
                 window = spec.window,
+                interval =
+                    spec.interval_ms.map_or_else(String::new, |ms| format!("interval_ms = {ms}\n")),
             )
             .unwrap();
         }

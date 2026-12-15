@@ -219,6 +219,7 @@ thresholds = { warning = 0.7, critical = 0.9 }
 
 [model.input]
 window = 12
+interval_ms = 10000
 
 [[model.input.features]]
 series = "mem.used_percent"
@@ -235,6 +236,7 @@ std = 3.0
 - The weight file is a `safetensors` file with `f32` tensors `layers.{i}.weight` of shape `[outputs, inputs]` and `layers.{i}.bias` of shape `[outputs]`, one pair per entry in `activations`. This is the layout of `torch.nn.Linear`, so a trained network exports directly.
 - The network input is the features in the order listed, each contributing its `window` most recent values from oldest to newest, normalized as `(value - mean) / std` and clipped to plus or minus 10. The input length must equal `window * features`.
 - The network output is a single risk score in `[0, 1]`. `thresholds` turn it into warning and critical findings.
+- `interval_ms` is optional. It is the time between two readings in milliseconds, which is the interval at which the model was trained. When it is set, the agent rejects the model unless `agent.interval` is the same number of milliseconds, and in a replay the interval is the one of the trace. A model without it loads at any interval. `sysora-ml train` always writes it, from the traces. An agent that does not know the key ignores it, as it does for any unknown key.
 - `file` must be a plain file name. A manifest naming a path, a parent directory or an absolute path is rejected.
 - Unknown keys are ignored so that newer packs still open on older agents. Unknown architectures are rejected per model, not per pack.
 
@@ -249,7 +251,7 @@ The manifest adds a few details that the format leaves implicit:
 
 ### What gets rejected
 
-A directory without a `manifest.toml` is not a pack. The agent logs that at info level and runs without models, `sysora models list` says there is no pack and succeeds, and `sysora doctor` reports it as information. A problem in the manifest rejects the whole pack: a manifest that cannot be read, a TOML error, a `schema` other than 1, an empty or duplicate model id, a `file` that is not a plain file name, a malformed digest, an invalid input specification, or thresholds out of range. Anything else rejects only the model concerned, with a reason, and the other models still load.
+A directory without a `manifest.toml` is not a pack. The agent logs that at info level and runs without models, `sysora models list` says there is no pack and succeeds, and `sysora doctor` reports it as information. A problem in the manifest rejects the whole pack: a manifest that cannot be read, a TOML error, a `schema` other than 1, an empty or duplicate model id, a `file` that is not a plain file name, a malformed digest, an invalid input specification, which includes an `interval_ms` of zero, or thresholds out of range. Anything else rejects only the model concerned, with a reason, and the other models still load.
 
 | Reason for rejecting one model | Meaning |
 | --- | --- |
@@ -260,6 +262,7 @@ A directory without a `manifest.toml` is not a pack. The agent logs that at info
 | the weights are invalid | The file is not valid safetensors, a tensor is missing, has another dtype than `f32` or has the wrong shape, a weight or bias is not finite, a layer has a dimension of zero or does not take as many inputs as the previous layer produces, the file holds more layers than `activations`, or the manifest lists no activations. |
 | the network takes N inputs but the manifest describes M | The first layer does not match `window * features`. |
 | the network produces N outputs | A score needs exactly one. |
+| it was trained on readings N ms apart but the agent samples every M ms | `interval_ms` is not `agent.interval`. A window of readings taken at another pace is a different input, so the model is refused and the statistical observers carry on. |
 | it needs N bytes but only M remain in the memory budget | The model does not fit. N is the size of the file when it is refused before it is read, which happens when it exceeds what remains by more than 64 KiB, and the size of the loaded network otherwise. |
 
 In every case the agent keeps running on its statistical observers. A model that the loader refuses shows in `sysora models list`, `sysora models verify`, the status file and `agent.models_rejected`, and the `agent.models_rejected` default rule raises a finding for it. A pack whose manifest is invalid loads nothing and counts nothing, so that rule stays quiet. It is `invalid` in the status file, which `sysora status` prints as `invalid pack at <dir>: <error>`. It is also a failure in `sysora doctor`, an exit 1 from `sysora models list` and `sysora models verify`, and a warning in the log.
@@ -277,15 +280,15 @@ A loaded model becomes a `ModelObserver`. Each round it gathers the `window` new
 
 ## How a model is trained and exported
 
-In principle, a model reaches a pack in these steps. Only the last is built.
+A model reaches a pack in these steps. The `sysora-ml` package builds steps 2 to 6 for a small perceptron, with the limits listed in [training](training.md#what-the-pipeline-does-not-show). No model trained with it ships yet.
 
 1. **Frame the question.** One model, one domain, one score in `[0, 1]` for a question such as "is memory behavior abnormal?".
-2. **Collect labeled windows.** Run scenarios in the isolated Lab, record the series the agent produces, and label the windows. The Lab and its datasets are planned for v0.2 in the [roadmap](roadmap.md), and do not exist yet.
-3. **Choose features and normalization.** Pick the series and labels, the `window`, and compute `mean` and `std` of each feature on the training data.
-4. **Train a small network.** A multilayer perceptron with the activations the loader knows, ending in a single output with a sigmoid. Training code is future work.
-5. **Compare with the statistical detectors.** On the same scenarios, a model is shipped only if it beats the threshold, forecast and anomaly baselines. This is the research question in [vision.md](vision.md) and a condition in [ADR 0006](adr/0006-ship-small-models-with-the-install.md).
-6. **Export and verify.** Write the tensors in the layout above, build the manifest with its digests, and check the pack. This step exists in the `sysora-ml` package in [`ml/`](../ml/README.md): it serializes `f32` safetensors deterministically, holds a reference perceptron, builds and verifies packs, and has a contract test that makes the Rust loader and the Python side agree on the same bytes, within `1e-5`.
+2. **Collect labeled windows.** Record runs with the [recorder](recording.md) while a fault is injected, or on a host that has real incidents. `sysora-ml train` replays each trace through the window rules of the agent and labels every window by one of two [rules](training.md#labels): a level that a series reaches within a horizon, or the fault timeline of the run. The isolated Lab and curated datasets are planned for v0.2 in the [roadmap](roadmap.md), and do not exist yet.
+3. **Choose features and normalization.** The series and labels are the `--feature` flags and the `window` is `--window`. The `mean` and `std` of each feature are computed on the training runs only, and the agent clips the normalized value to ±10, as the trainer does.
+4. **Train a small network.** A multilayer perceptron with relu or tanh hidden layers, ending in a single output with a sigmoid, trained with numpy on whole runs held out for validation and test. Nothing else is needed to train it, and numpy is an optional extra.
+5. **Compare with the baselines.** The report scores the model on the held-out runs next to two baselines that need no training, the last value and the trend, and warns when the model does not beat the better of them. That is the condition in [ADR 0006](adr/0006-ship-small-models-with-the-install.md) and the research question in [vision.md](vision.md). Beating the baselines on the data of one host is not the same as beating the statistical observers of the agent on a fleet, and the [report](training.md#the-report) says what it cannot show.
+6. **Export and verify.** The trainer writes the tensors in the layout above, builds the manifest with its digests and checks the pack. The `sysora-ml` package serializes `f32` safetensors deterministically, holds a reference perceptron, builds and verifies packs, and has a contract test that makes the Rust loader and the Python side agree on the same bytes, within `1e-5`. That test covers a fixed pack and not each pack that is trained.
 
-The Python side is therefore a tool for packs. It has no training code, no framework dependency, no dataset and no trained weights, and it is the only place in the repository where Python is used. `python -m sysora_ml verify <pack>` and `sysora models verify` check the same digests from the two sides.
+The Python side is a tool for packs and for this training. The pack tooling has no runtime dependency, and training adds numpy. The repository holds no dataset and no trained weights, and `ml/` is the only place where Python is used. `python -m sysora_ml verify <pack>` and `sysora models verify` check the same digests from the two sides.
 
 Installing a pack is described in [deployment.md](deployment.md#installing-a-model-pack).

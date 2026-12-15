@@ -29,6 +29,8 @@ impl Feature {
 pub struct InputSpec {
     pub window: usize,
     pub features: Vec<Feature>,
+    #[serde(default)]
+    pub interval_ms: Option<u64>,
 }
 
 impl InputSpec {
@@ -42,6 +44,9 @@ impl InputSpec {
         }
         if self.features.is_empty() {
             return Err(InputProblem::NoFeatures);
+        }
+        if self.interval_ms == Some(0) {
+            return Err(InputProblem::ZeroInterval);
         }
         for (index, feature) in self.features.iter().enumerate() {
             if feature.series.trim().is_empty() {
@@ -90,6 +95,7 @@ mod tests {
         let spec = InputSpec {
             window: 12,
             features: vec![feature("a.b", 0.0, 1.0), feature("c.d", 0.0, 1.0)],
+            interval_ms: None,
         };
         assert_eq!(spec.input_len(), 24);
         assert!(spec.validate().is_ok());
@@ -98,20 +104,35 @@ mod tests {
     #[test]
     fn validation_names_the_first_problem() {
         let valid = feature("a.b", 0.0, 1.0);
-        let empty_window = InputSpec { window: 0, features: vec![valid.clone()] };
+        let empty_window =
+            InputSpec { window: 0, features: vec![valid.clone()], interval_ms: None };
         assert_eq!(empty_window.validate().unwrap_err(), InputProblem::EmptyWindow);
 
-        let no_features = InputSpec { window: 4, features: vec![] };
+        let no_features = InputSpec { window: 4, features: vec![], interval_ms: None };
         assert_eq!(no_features.validate().unwrap_err(), InputProblem::NoFeatures);
 
-        let unnamed =
-            InputSpec { window: 4, features: vec![valid.clone(), feature(" ", 0.0, 1.0)] };
+        let unnamed = InputSpec {
+            window: 4,
+            features: vec![valid.clone(), feature(" ", 0.0, 1.0)],
+            interval_ms: None,
+        };
         assert_eq!(unnamed.validate().unwrap_err(), InputProblem::EmptySeries { index: 1 });
 
-        let flat = InputSpec { window: 4, features: vec![feature("a.b", 0.0, 0.0)] };
+        let flat =
+            InputSpec { window: 4, features: vec![feature("a.b", 0.0, 0.0)], interval_ms: None };
         assert_eq!(flat.validate().unwrap_err(), InputProblem::Normalization { index: 0 });
 
-        let nan = InputSpec { window: 4, features: vec![feature("a.b", f64::NAN, 1.0)] };
+        let nan = InputSpec {
+            window: 4,
+            features: vec![feature("a.b", f64::NAN, 1.0)],
+            interval_ms: None,
+        };
         assert_eq!(nan.validate().unwrap_err(), InputProblem::Normalization { index: 0 });
+
+        let still = InputSpec { window: 4, features: vec![valid.clone()], interval_ms: Some(0) };
+        assert_eq!(still.validate().unwrap_err(), InputProblem::ZeroInterval);
+
+        let paced = InputSpec { window: 4, features: vec![valid], interval_ms: Some(10_000) };
+        assert!(paced.validate().is_ok());
     }
 }

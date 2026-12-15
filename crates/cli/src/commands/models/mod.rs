@@ -36,7 +36,10 @@ pub(crate) fn list(config: &Config, out: &mut dyn Write) -> Result<Outcome, CliE
     let Some(pack) = open(config, out)? else {
         return Ok(Outcome::Success);
     };
-    let report = pack.load(MemoryBudget::from_megabytes(config.models.memory_budget_mb));
+    let report = pack.load_at(
+        MemoryBudget::from_megabytes(config.models.memory_budget_mb),
+        config.agent.interval,
+    );
     write_listing(out, &pack, &report.summary())?;
     Ok(Outcome::Success)
 }
@@ -115,7 +118,7 @@ mod tests {
 
     use super::{list, tier_name, verify};
     use crate::Outcome;
-    use crate::testing::write_pack;
+    use crate::testing::{write_paced_pack, write_pack};
     use sysora_models::Tier;
 
     fn config_for(dir: &std::path::Path) -> Config {
@@ -169,6 +172,40 @@ mod tests {
         list(&config_for(dir.path()), &mut out).unwrap();
         let text = output(out);
         assert!(text.contains("rejected: the digest does not match"), "{text}");
+    }
+
+    #[test]
+    fn listing_shows_a_model_that_was_trained_for_another_interval_as_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        write_paced_pack(dir.path(), 1_000);
+        let mut out = Vec::new();
+        assert_eq!(list(&config_for(dir.path()), &mut out).unwrap(), Outcome::Success);
+        let text = output(out);
+        assert!(
+            text.contains(
+                "rejected: it was trained on readings 1000 ms apart but the agent samples every 10000 ms"
+            ),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn listing_loads_a_model_trained_for_the_interval_of_the_agent() {
+        let dir = tempfile::tempdir().unwrap();
+        write_paced_pack(dir.path(), 10_000);
+        let mut out = Vec::new();
+        list(&config_for(dir.path()), &mut out).unwrap();
+        let text = output(out);
+        assert!(text.contains("loaded"), "{text}");
+        assert!(!text.contains("rejected"), "{text}");
+    }
+
+    #[test]
+    fn verification_does_not_judge_the_interval() {
+        let dir = tempfile::tempdir().unwrap();
+        write_paced_pack(dir.path(), 1_000);
+        let mut out = Vec::new();
+        assert_eq!(verify(&config_for(dir.path()), &mut out).unwrap(), Outcome::Success);
     }
 
     #[test]

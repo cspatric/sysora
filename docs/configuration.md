@@ -106,6 +106,7 @@ exclude_mount_prefixes = [
     "/var/lib/containerd",
     "/var/lib/kubelet/pods",
     "/var/lib/kubelet/plugins",
+    "/tmp/containerd-mount*",
 ]
 max_mounts = 64
 probe_deadline = "1s"
@@ -263,11 +264,13 @@ Rates and percentages that depend on the previous round, such as `cpu.usage_perc
 | --- | --- | --- | --- |
 | `mounts_file` | string | `"self/mounts"` | The mount table to read, relative to `paths.proc`. Use `"1/mounts"` in a pod with `hostPID`, so that the node's mounts are read and not the pod's. |
 | `include_fstypes` | array of strings | `ext2`, `ext3`, `ext4`, `xfs`, `btrfs`, `zfs`, `f2fs`, `vfat`, `exfat`, `ntfs`, `ntfs3`, `nfs`, `nfs4`, `cifs`, `fuseblk`, `virtiofs`, `overlay` | Only mounts of these filesystem types are measured. |
-| `exclude_mount_prefixes` | array of strings | `/proc`, `/sys`, `/dev`, `/run/containerd`, `/run/docker`, `/var/lib/docker`, `/var/lib/containerd`, `/var/lib/kubelet/pods`, `/var/lib/kubelet/plugins` | Mount points at or below one of these paths are skipped. |
+| `exclude_mount_prefixes` | array of strings | `/proc`, `/sys`, `/dev`, `/run/containerd`, `/run/docker`, `/var/lib/docker`, `/var/lib/containerd`, `/var/lib/kubelet/pods`, `/var/lib/kubelet/plugins`, `/tmp/containerd-mount*` | Mount points at or below one of these paths are skipped. An entry that ends in `*` matches every mount point that starts with the text before the star, so `/tmp/containerd-mount*` covers the temporary mounts that containerd names with a random number. |
 | `max_mounts` | integer | `64` | At most this many mounts are measured. Mounts that cannot be read do not use up these slots, and a cap that leaves mounts unexamined marks the collector degraded with the counts. |
 | `probe_deadline` | duration | `"1s"` | How long a round waits for one batch of `statvfs` calls, all together. The first batch holds up to `max_mounts` mounts. When some of them are skipped, the next batch takes as many mounts as are still missing and starts a new deadline, so a round can wait for several deadlines. A mount that does not answer in time is reported as stuck, is not probed again while its earlier call is still blocked, and is measured again once that call returns. |
 
 A block device that is mounted in several places is measured once, at its first mount.
+
+The temporary mounts that containerd creates while it works on images are skipped by default. On a Docker host that was observed for a day, four of them were mounted read-only for about ten minutes, and the `storage.read_only` rule raised a warning for each. A filesystem that is read-only by design and is not covered by an exclusion, such as a read-only root of a container, still raises that warning, because the rule looks at the state of the mount and not at a change of state.
 
 An `overlay` mount other than `/` that the agent may not read is noted as `denied` on its own series, and the collector is not marked degraded. An overlay answers `statvfs` with the figures of the filesystem under its upper directory (checked on a Linux 7.0 kernel, by mounting an overlay in an unprivileged user namespace and comparing the two `statfs` results), and that filesystem has its own mount. A non-root agent meets this with the root filesystems of containers when the runtime keeps its storage outside the default `/var/lib/docker`, which the default `exclude_mount_prefixes` does not cover. Every other failure, and a denied `/`, still degrades the collector.
 
@@ -478,7 +481,7 @@ A threshold rule compares the latest value with a limit.
 | `comparison` | string | required | `"above"` breaches when the value is greater than the limit. `"below"` breaches when it is smaller. |
 | `warning` | number | none | The warning limit. |
 | `critical` | number | none | The critical limit. |
-| `signal` | string | `"latest"` | `"latest"` compares the newest value. `"delta"` compares the change since the previous round, which suits counters such as `vm.oom_kills_total`. |
+| `signal` | string | `"latest"` | `"latest"` compares the newest value. `"delta"` compares the change since the previous round, which suits counters such as `vm.oom_kills_total`. `"onset"` raises only when a reading is in a worse band than the previous one, and then lasts while the newest reading stays beyond the limit, which suits a flag such as `fs.read_only`. |
 
 Set `warning`, `critical` or both. With both, they must be ordered for the comparison: for `"above"`, `warning` is not above `critical`, and for `"below"`, `warning` is not below `critical`.
 
@@ -510,6 +513,24 @@ critical = 1.0
 raise_after = 2
 clear_after = 2
 ```
+
+An `"onset"` rule suits a state that is part of how a host is set up when the agent first sees it, and that is a failure only when it appears later. A reading is an onset when its severity is higher than the severity of the previous reading. A series that is beyond a limit from its first reading raises nothing, and neither does one that comes back beyond it after a gap. Once raised, the finding lasts, and can escalate, while the newest reading stays beyond the limit, and it clears after `clear_after` rounds back within limits. A crossing happens in one round, so `raise_after` must be 1, and any other value is an invalid rule.
+
+```toml
+[[observers.threshold.rules]]
+id = "custom.uplink_dropped"
+description = "The uplink interface went down"
+metric = "net.link_up"
+labels = { interface = "eth0" }
+domain = "network"
+comparison = "below"
+critical = 1.0
+signal = "onset"
+raise_after = 1
+clear_after = 2
+```
+
+The default rule `storage.read_only` is an onset rule, because the root of a container run with `--read-only` is read-only from the start, and so is `/etc/hostname`, which Docker mounts into it. To get back the level-based rule of `0.1.0-alpha.2`, in which every read-only filesystem raises a warning, replace the default by its id with a rule that leaves `signal` at `"latest"` ([Replacing a default rule](#replacing-a-default-rule)).
 
 ### Forecast rules
 
@@ -656,7 +677,7 @@ Two custom rules of the same detector with the same id are an error.
 
 ## Default rules
 
-The agent starts with 47 rules: 39 threshold rules, 4 forecast rules and 4 anomaly rules. The tables are taken from `crates/observers/src/defaults.rs`. Limits are in the unit of the metric. `Notes` shows labels, `increase per round` for rules that watch the change since the last round, and the hysteresis when it is not the default of 3 and 3.
+The agent starts with 47 rules: 39 threshold rules, 4 forecast rules and 4 anomaly rules. The tables are taken from `crates/observers/src/defaults.rs`. Limits are in the unit of the metric. `Notes` shows labels, `increase per round` for rules that watch the change since the last round, `at onset` for rules that raise only when a reading moves into a worse band than the previous one, and the hysteresis when it is not the default of 3 and 3.
 
 `crates/agent/tests/catalog.rs` fails when a default rule watches a metric that no collector and no agent vital produces, so these names stay valid.
 
@@ -676,7 +697,7 @@ The agent starts with 47 rules: 39 threshold rules, 4 forecast rules and 4 anoma
 | `cpu.iowait` | `cpu.iowait_percent` | cpu | 30 | 60 | raise 6, clear 3 |
 | `storage.filesystem_full` | `fs.used_percent` | storage | 85 | 95 |  |
 | `storage.inodes_full` | `fs.inodes_used_percent` | storage | 85 | 95 |  |
-| `storage.read_only` | `fs.read_only` | storage | 0 | none |  |
+| `storage.read_only` | `fs.read_only` | storage | 0 | none | at onset; raise 1, clear 3 |
 | `storage.disk_busy` | `disk.busy_percent` | storage | 90 | 99 | raise 6, clear 3 |
 | `storage.read_latency` | `disk.read_latency_seconds` | storage | 0.1 | 0.5 |  |
 | `storage.write_latency` | `disk.write_latency_seconds` | storage | 0.1 | 0.5 |  |

@@ -14,26 +14,30 @@ The agent only reads the host. It writes its own status file and, if you configu
 
 ## Bare metal or VM with systemd
 
-Build the binary and install it with the unit and the example configuration:
+Install the binary, the unit and the example configuration from a release. A release tarball `sysora-v<version>-<target>.tar.gz`, such as the two of `v0.1.0-alpha.1`, holds the binary, `LICENSE`, `README.md`, `sysora.service` and `sysora.toml` in one directory, for `x86_64-unknown-linux-musl` or `aarch64-unknown-linux-musl`. Download it with the `.sha256` file next to it, check it and install the files:
+
+```console
+$ VERSION=0.1.0-alpha.1
+$ NAME=sysora-v$VERSION-$(uname -m)-unknown-linux-musl
+$ BASE=https://github.com/cspatric/sysora/releases/download/v$VERSION
+$ curl -fsSL -O $BASE/$NAME.tar.gz -O $BASE/$NAME.tar.gz.sha256
+$ sha256sum --check $NAME.tar.gz.sha256
+$ tar -xzf $NAME.tar.gz
+$ cd $NAME
+$ sudo install -m 0755 sysora /usr/bin/sysora
+$ sudo install -D -m 0644 sysora.toml /etc/sysora/sysora.toml
+$ sudo install -m 0644 sysora.service /etc/systemd/system/sysora.service
+$ sudo systemctl daemon-reload
+$ sudo systemctl enable --now sysora
+```
+
+To build from source instead, install the files of the repository:
 
 ```console
 $ cargo build --release --locked -p sysora-cli
 $ sudo install -m 0755 target/release/sysora /usr/bin/sysora
 $ sudo install -D -m 0644 deploy/config/sysora.toml /etc/sysora/sysora.toml
 $ sudo install -m 0644 deploy/systemd/sysora.service /etc/systemd/system/sysora.service
-$ sudo systemctl daemon-reload
-$ sudo systemctl enable --now sysora
-```
-
-A release tarball `sysora-<tag>-<target>.tar.gz`, such as the two of `v0.1.0-alpha.1`, holds the binary, `LICENSE`, `README.md`, `sysora.service` and `sysora.toml` in one directory. Check it against the `.sha256` file next to it, and install the same files:
-
-```console
-$ sha256sum --check sysora-<tag>-<target>.tar.gz.sha256
-$ tar -xzf sysora-<tag>-<target>.tar.gz
-$ cd sysora-<tag>-<target>
-$ sudo install -m 0755 sysora /usr/bin/sysora
-$ sudo install -D -m 0644 sysora.toml /etc/sysora/sysora.toml
-$ sudo install -m 0644 sysora.service /etc/systemd/system/sysora.service
 $ sudo systemctl daemon-reload
 $ sudo systemctl enable --now sysora
 ```
@@ -81,7 +85,7 @@ $ mkdir -p ~/sysora/bin ~/sysora/data
 $ install -m 0755 sysora ~/sysora/bin/sysora
 ```
 
-Write `~/sysora/sysora.toml` with absolute paths, because the file does not expand `~`. `sysora init --output ~/sysora/sysora.toml` can write the paths of the status file, the records and the trace for you, but it does not ask for the size limits of the files or for the model directory, so this file sets them by hand:
+Write `~/sysora/sysora.toml` with absolute paths, because the file does not expand `~`. A newer build than `0.1.0-alpha.1` has `sysora init --output ~/sysora/sysora.toml`, which can write the paths of the status file, the records and the trace for you, but it does not ask for the size limits of the files or for the model directory, so this file sets them by hand:
 
 ```toml
 [agent]
@@ -157,6 +161,8 @@ $ docker run -d --name sysora --restart unless-stopped \
 ```
 
 The root filesystem is read-only. The agent's only write is the status file, in a small in-memory volume at `/run/sysora`. Records are on `docker logs sysora`, and so are the logs.
+
+The agent reports `fs.read_only` as 1 for the root of this container and for `/etc/hostname`, which Docker mounts into it, and it raises no finding for them: `storage.read_only` fires when a filesystem turns read-only while the agent is watching it. `0.1.0-alpha.2` raised a warning and opened a storage incident for them within the first minute.
 
 `uid=65532,gid=65532` gives the volume to the user of the image. Without those two options, on Docker 29.9.0 the agent could not write the status file there: it logged a warning, and the health check never passed. With them, the container was healthy 45 seconds after it started, and `sysora health` exited with 0.
 

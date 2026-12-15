@@ -206,7 +206,7 @@ impl Observer for AnomalyObserver {
                 domain: rule.domain,
             };
             let selector = Selector { metric: &rule.metric, labels: &rule.labels };
-            run_rule(&mut state.episodes, &origin, &selector, update, output, |series| {
+            run_rule(&mut state.episodes, &origin, &selector, update, output, |series, _| {
                 rule.evaluate(series, update.freshness())
             });
         }
