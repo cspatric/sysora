@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `interval_ms` in `[model.input]` of a model pack, the time between two readings in milliseconds. It is optional, so existing packs still load, and a value of zero is an invalid input specification (`sysora-models`).
+- `ModelPack::load_at`, which loads a pack at the interval at which the agent samples and rejects a model whose `interval_ms` differs, with the reason `it was trained on readings N ms apart but the agent samples every M ms`. `ModelPack::load` keeps its meaning of loading without that comparison.
+
+### Changed
+
+- The agent, `sysora doctor`, `sysora models list` and the table that `sysora models install` prints load the pack at `agent.interval`. A model trained for another interval is rejected at start, counted in `agent.models_rejected` and shown with its reason, and the statistical detectors keep running. In a replay the interval is the one of the trace. `sysora models verify` still checks digests only (`sysora-agent`, `sysora-cli`).
+- `sysora-ml train` writes the interval of its traces into the manifest as `interval_ms`, and its warning says that the agent enforces it (`sysora-ml`).
+
 ## [0.1.0-alpha.2] - 2026-12-15
 
 ### Added

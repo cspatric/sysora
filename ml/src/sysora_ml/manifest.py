@@ -51,6 +51,7 @@ class Feature:
 class InputSpec:
     window: int
     features: tuple[Feature, ...]
+    interval_ms: int | None = None
 
     @property
     def input_len(self) -> int:
@@ -61,6 +62,8 @@ class InputSpec:
             raise ManifestError("the window must hold at least one point")
         if not self.features:
             raise ManifestError("a model needs at least one feature")
+        if self.interval_ms is not None and self.interval_ms < 1:
+            raise ManifestError("the interval must be at least one millisecond")
         for index, feature in enumerate(self.features):
             feature.validate(index)
 
@@ -152,6 +155,8 @@ def _entry_lines(entry: ModelEntry) -> list[str]:
         f"critical = {_number(thresholds.critical)} }}"
     )
     lines += ["", "[model.input]", f"window = {entry.input.window}"]
+    if entry.input.interval_ms is not None:
+        lines.append(f"interval_ms = {entry.input.interval_ms}")
     for feature in entry.input.features:
         lines += ["", "[[model.input.features]]", f"series = {_string(feature.series)}"]
         if feature.labels:

@@ -121,7 +121,7 @@ Two baselines that need no training are scored on the same windows: the last val
 
 The command adds a warning in these cases:
 
-- always, that the model is only valid at the interval of its training data, which the manifest does not record;
+- always, that the model is only valid at the interval of its training data, which the manifest records and the agent enforces;
 - the traces come from fewer than five hosts, when they name their host;
 - the validation or the test split has fewer than five runs, which is too few for an interval on any figure;
 - the validation or the test split has fewer than five events, so the detection rate rests on very few cases;
@@ -129,7 +129,7 @@ The command adds a warning in these cases:
 
 ## What the pipeline does not show
 
-- **The interval.** A model trained at one second sees a different signal at ten. The manifest has no field for the interval, so the agent cannot refuse a model that is used at another one, and the only protection is to run the agent at the interval of the recording. An optional `interval` key that the loader enforces is a candidate and is not built.
+- **A different pace is refused, not adapted.** A model trained at one second sees a different signal at ten. The pack records `interval_ms` and the agent rejects the model when `agent.interval` is another number of milliseconds, so a pack trained on one second lab traces does not load on an agent that samples every ten seconds. Nothing resamples the data: to use a model at another interval, record traces at that interval and train again. An agent built before the key existed ignores it and loads the model.
 - **Behavior in the agent.** The model is trained in `f64` and stored in `f32`, and the agent computes in `f32`. A contract test makes the Rust loader and the Python side agree within `1e-5` on a fixed pack. How the windows are built has its own contract test, described under [Windows](#windows). Neither test runs on each trained pack. To check one, replay a held-out trace through the agent with the pack installed, as in [A first run](#a-first-run), and compare.
 - **The alarm replay is an estimate.** It applies the hysteresis of the agent and nothing else. It leaves out the other observers, the rules and the grouping of findings into incidents.
 - **Few runs and one host.** A split of a few runs gives figures without an interval, and one host says nothing about another. `sysora-ml evaluate` computes bootstrap intervals for a detector over runs, and the training report does not.

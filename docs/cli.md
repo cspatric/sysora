@@ -824,9 +824,11 @@ $ sysora models verify
 
 These two read the pack in `models.dir`. [`models install`](#models-install) puts a pack there.
 
-`models list` loads the pack inside `models.memory_budget_mb` and shows each model with its tier, domain, number of parameters, memory, and state, `loaded` or `rejected: <reason>`, then how much of the budget is in use. It exits 0 when the pack is missing, saying `no model pack at <dir>`, and when models are rejected. It exits 1 when the manifest itself cannot be read or is invalid.
+`models list` loads the pack inside `models.memory_budget_mb`, at `agent.interval`, the way the agent does, and shows each model with its tier, domain, number of parameters, memory, and state, `loaded` or `rejected: <reason>`, then how much of the budget is in use. It exits 0 when the pack is missing, saying `no model pack at <dir>`, and when models are rejected. It exits 1 when the manifest itself cannot be read or is invalid.
 
-`models verify` checks the SHA-256 digest of every model file against the manifest, and prints `ok <id>` or `rejected <id>: <reason>` for each. It exits 1 when any model is rejected, and when the pack is missing.
+A model whose `interval_ms` is not `agent.interval` shows as `rejected: it was trained on readings 1000 ms apart but the agent samples every 10000 ms`. `sysora doctor` and the table that `models install` prints load the pack the same way.
+
+`models verify` checks the SHA-256 digest of every model file against the manifest, and prints `ok <id>` or `rejected <id>: <reason>` for each. It does not judge the interval. It exits 1 when any model is rejected, and when the pack is missing.
 
 The values here are examples.
 

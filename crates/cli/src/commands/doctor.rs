@@ -131,7 +131,8 @@ fn model_checks(config: &Config) -> Vec<Check> {
         }
         Err(error) => return vec![Check::new(Level::Fail, "models", error.to_string())],
     };
-    let report = pack.load(MemoryBudget::from_megabytes(models.memory_budget_mb));
+    let report =
+        pack.load_at(MemoryBudget::from_megabytes(models.memory_budget_mb), config.agent.interval);
     let mut checks = vec![Check::new(
         Level::Pass,
         "models",
@@ -229,7 +230,7 @@ mod tests {
     use sysora_telemetry::Timestamp;
 
     use super::{Check, Level, diagnose, execute, write_report};
-    use crate::testing::write_pack;
+    use crate::testing::{write_paced_pack, write_pack};
     use crate::{ConfigSource, Context, Outcome};
 
     fn context_for(dir: &Path) -> Context {
@@ -345,6 +346,23 @@ mod tests {
         context.config.models = ModelsConfig { enabled: true, dir: pack, memory_budget_mb: 100 };
         let checks = diagnose(&context, Timestamp::from_unix_millis(1_000));
         assert_eq!(find(&checks, "model nano-memory").level, Level::Warn);
+    }
+
+    #[test]
+    fn a_model_trained_for_another_interval_is_a_warning_with_both_intervals() {
+        let dir = tempfile::tempdir().unwrap();
+        with_memory(dir.path());
+        let pack = dir.path().join("models");
+        fs::create_dir_all(&pack).unwrap();
+        write_paced_pack(&pack, 1_000);
+        let mut context = context_for(dir.path());
+        context.config.models = ModelsConfig { enabled: true, dir: pack, memory_budget_mb: 100 };
+        let checks = diagnose(&context, Timestamp::from_unix_millis(1_000));
+        assert!(find(&checks, "models").detail.starts_with("0 loaded, 1 rejected"));
+        let model = find(&checks, "model nano-memory");
+        assert_eq!(model.level, Level::Warn);
+        assert!(model.detail.contains("1000 ms apart"), "{}", model.detail);
+        assert!(model.detail.contains("every 10000 ms"), "{}", model.detail);
     }
 
     #[test]

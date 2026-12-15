@@ -270,6 +270,7 @@ mod tests {
                 mean: 0.0,
                 std: 1.0,
             }],
+            interval_ms: None,
         }
     }
 
@@ -307,7 +308,11 @@ mod tests {
             mean: 0.0,
             std: 1.0,
         };
-        let spec = InputSpec { window: 3, features: vec![feature("memory"), feature("cpu")] };
+        let spec = InputSpec {
+            window: 3,
+            features: vec![feature("memory"), feature("cpu")],
+            interval_ms: None,
+        };
         let mut observer = ModelObserver::new(
             "nano-memory",
             Domain::Memory,

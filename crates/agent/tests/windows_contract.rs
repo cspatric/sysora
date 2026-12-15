@@ -129,7 +129,8 @@ fn fixture() -> Fixture {
 
 fn replayed_inputs(case: &Case) -> Vec<Option<Vec<f32>>> {
     let recorded = Arc::new(Mutex::new(Vec::new()));
-    let spec = InputSpec { window: case.window, features: case.features.clone() };
+    let spec =
+        InputSpec { window: case.window, features: case.features.clone(), interval_ms: None };
     let model = Recorder { inputs: Arc::clone(&recorded), input_len: spec.input_len() };
     let observer = ModelObserver::new(
         "contract",

@@ -20,6 +20,7 @@ fn the_manifest_describes_the_model_the_expectations_refer_to() {
     assert_eq!(model.entry.id, MODEL_ID);
     assert_eq!(model.entry.tier, Tier::Nano);
     assert_eq!(model.entry.input.window, 3);
+    assert_eq!(model.entry.input.interval_ms, Some(1_000));
     assert_eq!(model.entry.input.features.len(), 2);
     assert_eq!(
         model.entry.activations,

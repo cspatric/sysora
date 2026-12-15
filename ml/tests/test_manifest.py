@@ -46,6 +46,13 @@ class ManifestTests(unittest.TestCase):
         self.assertEqual(features[0], {"series": "mem.used_percent", "mean": 50.0, "std": 20.0})
         self.assertEqual(features[1]["labels"], {"resource": "memory"})
 
+    def test_the_interval_is_written_only_when_the_input_has_one(self) -> None:
+        without = tomllib.loads(Manifest("demo", "0.1.0", (entry(),)).render())
+        self.assertNotIn("interval_ms", without["model"][0]["input"])
+        paced = replace(BASE.input, interval_ms=10_000)
+        with_interval = tomllib.loads(Manifest("demo", "0.1.0", (entry(input=paced),)).render())
+        self.assertEqual(with_interval["model"][0]["input"]["interval_ms"], 10_000)
+
     def test_strings_are_escaped(self) -> None:
         text = Manifest('quote"d', "1\\0", (entry(),)).render()
         document = tomllib.loads(text)
@@ -66,6 +73,8 @@ class ManifestTests(unittest.TestCase):
             "no features": entry(input=InputSpec(4, ())),
             "zero std": entry(input=InputSpec(4, (Feature("a", 0.0, 0.0),))),
             "blank series": entry(input=InputSpec(4, (Feature(" ", 0.0, 1.0),))),
+            "zero interval": entry(input=InputSpec(4, (Feature("a", 0.0, 1.0),), 0)),
+            "negative interval": entry(input=InputSpec(4, (Feature("a", 0.0, 1.0),), -5)),
         }
         for label, invalid in cases.items():
             with self.subTest(label), self.assertRaises(ManifestError):

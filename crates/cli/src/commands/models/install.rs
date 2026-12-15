@@ -209,7 +209,10 @@ fn report(
     if !config.models.enabled {
         writeln!(out, "models.enabled is false, so the agent does not load this pack")?;
     }
-    let loaded = installed.load(MemoryBudget::from_megabytes(config.models.memory_budget_mb));
+    let loaded = installed.load_at(
+        MemoryBudget::from_megabytes(config.models.memory_budget_mb),
+        config.agent.interval,
+    );
     write_models(out, manifest, &loaded.summary())
 }
 
