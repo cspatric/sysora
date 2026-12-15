@@ -29,6 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- The filesystem collector skips the temporary mounts of containerd, `/tmp/containerd-mount*`, by default. On a Docker host that was observed for a day, four of them were mounted read-only for about ten minutes and each raised the `storage.read_only` warning. An entry of `exclude_mount_prefixes` can now end in `*` to match every mount point that starts with the text before it, and an entry without a star still matches whole path components (`sysora-collectors`).
 - A command whose JSON output is cut by a closed pipe, such as `sysora status --format json | head`, exits 0 as the text output does. It used to print an error and exit 1 (`sysora-cli`).
 - The read-only container examples in the deployment guide mount `/run/sysora` with `uid=65532,gid=65532`. Without those options the agent could not write its status file in the volume, and the health check never passed.
 - The filesystem collector no longer reports itself degraded when an agent that is not root cannot read the overlay mount of a container, which happens when the container runtime keeps its storage outside `/var/lib/docker`. Such an overlay other than `/` is still noted as denied on its series, but it does not mark the collector degraded or count in the totals of a degradation. A denied `/` and every other failure are reported as before (`sysora-collectors`).
