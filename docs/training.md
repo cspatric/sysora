@@ -1,0 +1,189 @@
+# Training a model
+
+`sysora-ml train` turns recorded runs into a model pack and a report. It is the training half of the path that [Observers](observers.md#how-a-model-is-trained-and-exported) describes. The [recorder](recording.md) provides the data, this page says how a model is made from it, and [evaluating a detector](evaluation.md) judges a detector on runs it has not seen. The code lives in `ml/src/sysora_ml/training/` and its one dependency is numpy.
+
+No trained model ships and no dataset is published. What exists is the pipeline. It is tested on synthetic runs, and [A first run](#a-first-run) used it once on recordings from one host. That shows that the pipeline works from a trace to a pack the agent loads. It does not show that a model finds anything that the statistical observers miss, and the report is built so that it says so when the model does not beat a simple baseline.
+
+## What you need
+
+| Need | Detail |
+| --- | --- |
+| Runs | Directories that each hold a `trace.jsonl` and, for the `faults` label, a `timeline.toml`. [Recording and replay](recording.md) makes the trace, and [what a run is](evaluation.md#what-a-run-is) describes the timeline. Every run must have the same interval. |
+| numpy | `uv sync --extra train` in `ml/`, or any environment where `import numpy` works. Without it the command prints how to install it and exits with 2. The other `sysora-ml` commands do not need it. |
+| A license | `--license` has no default. The person who trains a model states the terms of its weights. |
+
+```console
+$ cd ml
+$ uv sync --extra train
+$ uv run sysora-ml train --runs runs --out model \
+    --id nano-memory --domain memory --license Apache-2.0 \
+    --feature mem.used_percent \
+    --feature 'pressure.some_avg10{resource="memory"}' \
+    --window 30 \
+    --label future-level --target mem.used_percent --level 90 --horizon 60s
+```
+
+`--runs` names a directory whose subdirectories are the runs, and it can be given more than once. `--out` receives `pack/`, which `sysora models install` accepts, and `report.json`. An error in the input is one line on standard error and exit status 2. A missing file, an unknown run, a conflicting option and a feature that never varies are all of that kind.
+
+| Flag | Default | Meaning |
+| --- | --- | --- |
+| `--runs DIR` | required | A directory of runs. Repeatable. |
+| `--out DIR` | required | Receives `DIR/pack` and `DIR/report.json`. |
+| `--id`, `--domain`, `--license` | required | The model id, the domain of the findings it raises, and the license of the weights. |
+| `--tier` | `nano` | The tier written in the manifest. |
+| `--feature SERIES` | required | An input series, such as `mem.used_percent` or `pressure.some_avg10{resource="memory"}`. Repeatable. The first one is the one the baselines look at. |
+| `--window N` | 30 | Points of each series that the model sees. |
+| `--label` | required | `future-level` or `faults`. See [Labels](#labels). |
+| `--target`, `--level`, `--horizon` | | The series, the level and the time ahead of `future-level`, such as `60s` or `5m`. |
+| `--below` | off | `future-level` looks for a fall to the level and not a rise to it. |
+| `--include-in-breach` | off | `future-level` keeps the windows that are already past the level. |
+| `--fault-domain DOMAIN` | the model domain | A domain of the timeline whose faults count for `faults`. Repeatable. |
+| `--validation-run NAME`, `--test-run NAME` | a seeded draw | Choose the runs of those splits. Repeatable. |
+| `--seed` | 0 | Seeds the split and the training. |
+| `--hidden` | `16` | The hidden layers, such as `16` or `32,16`. |
+| `--activation` | `relu` | `relu` or `tanh`. |
+| `--learning-rate`, `--weight-decay`, `--batch-size`, `--max-epochs`, `--patience` | `0.001`, `0.0001`, 64, 300, 20 | The optimizer. |
+| `--warning-rate`, `--critical-rate` | `0.01`, `0.001` | The share of validation windows that are not positive which may reach each threshold. |
+| `--baseline-feature` | 0 | The position of the feature that the baselines use. |
+
+## Windows
+
+A model sees the last `window` points of each feature, oldest first, one feature after the other. The trainer replays the trace with the rules of the agent's model observer, so a training window is one that the agent could have built.
+
+- A feature is ready after `window` points since its last interruption, such as a counter reset, and since the last step back of the clock by more than a second. A smaller step back is dropped.
+- The newest point must be no older than one and a half intervals. A round without a fresh value for every feature gives no window.
+- Values that are not finite are dropped.
+- The agent keeps 360 points of each series by default, so a window cannot be longer than that. The trainer refuses a longer one, because the model could never run.
+
+Each feature is normalized with its mean and its standard deviation over the points of the labeled windows of the training runs, and the value is clipped to ±10, which is what the agent does. A feature that does not vary in the training windows is refused, because nothing can be normalized by a zero spread.
+
+A series is known by its name and its exact labels. A series of one container carries the cgroup path of that container, so a model trained on it fits that container, and a path that embeds an identifier fits only the run that recorded it. Models over series of the host, such as `mem.*`, `cpu.*` and `pressure.*`, carry over to other hosts. A model cannot yet take a series by pattern or an aggregate over many entities.
+
+## Labels
+
+Every window gets a label that is positive, negative or none. A window with no label is left out of training and of every figure, and the report counts it as unlabeled for each run.
+
+### `future-level`
+
+The label is computed from the trace itself and needs no timeline. A window is positive when the target series reaches the level within the horizon after the window. It is negative when no round within the horizon reaches it and every round in the horizon has a value. The target does not have to be one of the features.
+
+A window has no label in three cases. The target has no value at the last round of the window or is already past the level, unless `--include-in-breach` is given, because predicting a state that already holds says nothing. The trace ends before the horizon does. A round in the horizon has no value for the target and none of the others reaches the level.
+
+The rule asks "will this reach that level soon?". It does not ask whether the level means trouble, which is for whoever sets it. A model that learns it from the target's own trend is a forecast, and the [baselines](#the-report) say whether a trend alone already does as well.
+
+### `faults`
+
+The label comes from the fault timeline of each run. A window is positive from the onset of a fault of the chosen domains to its end. It is negative outside every fault and outside the tolerance margins before and after a fault. A window inside a margin has no label, because it is not clear which side it belongs to. A run without a timeline is an error.
+
+This labels the state of the fault, which is detection and not prediction. A window already inside the fault is positive however it looks, so a model can score well by recognizing the fault in progress.
+
+## Splits
+
+Runs are split, never windows. Neighboring windows overlap almost completely, so a split by window would put near copies of the same moment in training and in test.
+
+- `--validation-run` and `--test-run` choose the runs. Everything else trains.
+- Without them, a seeded draw splits runs with events and runs without them separately, so that each split sees both. A group of fewer than three runs is not split, and a split that gets no run is refused.
+- Each split must hold at least one positive and one negative window, or the command stops and names the split.
+
+Training fits the weights on the training runs. Early stopping and the thresholds use the validation runs. The test runs are scored once and are used for nothing else.
+
+## The model
+
+The model is a multilayer perceptron of the kind the agent runs: dense layers with `relu` or `tanh` hidden units and one output with a sigmoid, between 0 and 1. It is trained with the cross-entropy of the output against the label, weighted so that the two classes count the same, because incidents are rare windows. An L2 penalty acts on the weights, the optimizer is Adam on shuffled minibatches, and training stops when the validation loss has not improved for `--patience` epochs. It keeps the weights of the best epoch. The seed fixes the initial weights and the shuffling, so the same data and options give the same pack.
+
+The weights are rounded to `f32` before anything is measured, because that is the precision of the file and of the agent. The figures in the report are those of the rounded model.
+
+The score is a ranking of windows. It is not a probability, and it is not calibrated: the class weights alone would move it. The agent compares it with the two thresholds and publishes it as the `model.score` series, and nowhere does it call it a probability.
+
+## Thresholds
+
+The warning and critical thresholds come from the scores that the trained model gives to the validation windows that are not positive. A threshold is the lowest score, rounded up to six decimals, that at most `floor(rate × N)` of those `N` windows reach. `--warning-rate` and `--critical-rate` set the rates, 1% and 0.1% by default, and the critical threshold is never below the warning threshold.
+
+This turns a tolerance for false windows into a number. It does not turn it into a false alarm rate for the agent, because the agent raises a finding only after consecutive rounds. The [report](#the-report) replays that rule to estimate the false alarms per hour. The validation runs also decide when training stops, so their figures flatter the model, and the test split is the one to read.
+
+## The report
+
+`report.json` and the table that the command prints hold, for the training, validation and test splits:
+
+| Figure | Meaning |
+| --- | --- |
+| AUC and average precision | How well the scores rank the positive windows above the others. Not available when a split has windows of only one class. |
+| Recall, false positive rate and precision, at the warning and the critical threshold | Counts of windows, in a confusion matrix. |
+| False episodes per hour | The hysteresis of the agent applied to the scores of each run in order: an alarm starts after two consecutive windows at or above the warning threshold and ends after three below it. An episode with no positive window is false, and the count is divided by the hours of windows that are not positive. |
+| Events detected | An event is an unbroken stretch of positive windows. It is detected when an alarm episode overlaps it. |
+| Delay | The time from the first positive window of a detected event to the start of the alarm, in seconds, as a median. Zero means that the alarm was already up. |
+
+Two baselines that need no training are scored on the same windows: the last value of the baseline feature, and its trend extended over one window. Whether a high value or a low one counts as trouble is decided on the training split, so a baseline is not penalized for pointing the wrong way. They are a first bar. A model that does not beat the better of them by 0.01 of AUC on the test split should not ship, and the margin is a rule of thumb of this tool. The real bar of [ADR 0006](adr/0006-ship-small-models-with-the-install.md) is the statistical observers of the agent, which this report does not run.
+
+`n/a` marks a figure that cannot be computed on that split, and it is `null` in the JSON. It is never zero. The JSON also records the libraries used, the options, the label rule, and for every run its split and its counts of rounds, ready windows, unlabeled, positive and negative windows. It names no host: it records only how many hosts the traces came from, when they say.
+
+The command adds a warning in these cases:
+
+- always, that the model is only valid at the interval of its training data, which the manifest does not record;
+- the traces come from fewer than five hosts, when they name their host;
+- the validation or the test split has fewer than five runs, which is too few for an interval on any figure;
+- the validation or the test split has fewer than five events, so the detection rate rests on very few cases;
+- the model does not beat the better baseline on the test split by 0.01 of AUC.
+
+## What the pipeline does not show
+
+- **The interval.** A model trained at one second sees a different signal at ten. The manifest has no field for the interval, so the agent cannot refuse a model that is used at another one, and the only protection is to run the agent at the interval of the recording. An optional `interval` key that the loader enforces is a candidate and is not built.
+- **Behavior in the agent.** The model is trained in `f64` and stored in `f32`, and the agent computes in `f32`. A contract test makes the Rust loader and the Python side agree within `1e-5` on a fixed pack. It does not run on each trained pack. To check one, replay a held-out trace through the agent with the pack installed, as in [A first run](#a-first-run), and compare.
+- **The alarm replay is an estimate.** It applies the hysteresis of the agent and nothing else. It leaves out the other observers, the rules and the grouping of findings into incidents.
+- **Few runs and one host.** A split of a few runs gives figures without an interval, and one host says nothing about another. `sysora-ml evaluate` computes bootstrap intervals for a detector over runs, and the training report does not.
+- **Injected faults.** The Lab scripts inject a saturated CPU and a memory limit on a cgroup. A model trained on them recognizes those, and nothing here says how it behaves on a real leak, a noisy neighbor or a failing disk.
+- **No comparison with the statistical observers of the agent.** The baselines of the report are a threshold and a trend on one series. The [experiment E0](research-plan.md#e0-recorder-replay-and-baselines) baselines run the agent's own detectors, and a model has to beat those before it ships.
+
+## A first run
+
+The 13 runs of a lab campaign were used: 5 with a CPU saturation of 90 seconds, 5 with a memory limit on a cgroup and 3 without a fault. They were recorded at one second on one workstation that was in use, with the [lab scripts](evaluation.md#running-a-campaign), and each has 301 to 304 rounds. The label is the CPU fault, so the only positive windows are in the 5 saturation runs.
+
+```console
+$ sysora-ml train --runs runs --out model \
+    --id nano-cpu-lab --domain cpu --license Apache-2.0 \
+    --feature cpu.usage_percent \
+    --feature 'pressure.some_avg10{resource="cpu"}' \
+    --window 15 --label faults --hidden 8 --seed 1
+```
+
+```text
+model nano-cpu-lab  domain cpu  window 15 x 2 features at 1 s  257 parameters
+label: a fault of cpu is active, from its onset to its end
+trained 300 epochs, best 292
+thresholds: warning 0.039708, critical 0.289702
+
+split       runs  windows positive     AUC      AP  recall  false/h  events  delay s
+train          7     1690      270   1.000   1.000   1.000     0.00     3/3      1.0
+validation     3      759       90   1.000   1.000   1.000     5.38     1/1      1.0
+test           3      759       90   1.000   1.000   1.000    21.52     1/1      1.0
+baseline on test, last value: AUC 1.000
+baseline on test, trend extended over one window: AUC 0.995
+```
+
+The seven warnings of the report followed: one host, splits of three runs, one event in each of validation and test, the interval, and that the model does not beat the better baseline. What the run shows:
+
+- **The chain works.** The trace became a pack of 1.2 KiB that `sysora models verify` accepted and `sysora models list` loaded.
+- **The agent and the trainer agree.** Each of the 13 runs was replayed through `sysora replay` with the pack installed, and the rounds at which the model's finding was raised and cleared were compared with the alarm rule of the report applied to scores computed in Python from the weights in the pack. All 13 runs gave the same rounds, among them runs with no alarm and a run with four episodes. On the held-out run `cpu-burn-4`, the three scores that the agent published differ from the Python scores by less than 4e-8. The comparison was made by hand with scripts that are not in the repository. It checks that two implementations agree, on runs that include the training runs, and says nothing about how well the model generalizes.
+- **The model is no better than a threshold.** The last CPU value alone ranks the test windows with an AUC of 1.000, as the model does. A saturated CPU is easy to see, so this pack is a demonstration of the pipeline and not a candidate to ship.
+- **The thresholds did not transfer.** They come from three validation runs in which the CPU was quiet, so the warning threshold is 0.04. On the test split the replay counts 21.5 false episodes an hour, four episodes in 0.19 hours of windows that are not positive, all in `memory-cgroup-1`, a run where the host CPU reached 75% with no CPU fault injected. A 1% rate of validation windows is not a rate of false alarms on a host that is busy for other reasons, and splits of three runs cannot say more than that.
+
+## After training
+
+```console
+$ python -m sysora_ml verify model/pack
+$ sysora models install model/pack
+```
+
+`sysora models install` verifies the pack again, copies it to `models.dir` and prints which models load within the memory budget. Then restart the agent, as [Installing a model pack](deployment.md#installing-a-model-pack) describes.
+
+To see what the agent will do with a pack before it runs live, replay a held-out trace through it and read the findings of the model observer:
+
+```console
+$ cat replay.toml
+[models]
+enabled = true
+dir = "model/pack"
+$ sysora replay runs/cpu-burn-4/trace.jsonl --config replay.toml --format json | grep '"observer":"model"'
+```
+
+Keep the report with the pack. Nothing in the repository holds weights, and a pack that you train is yours to license and publish.
