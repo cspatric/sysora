@@ -6,16 +6,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-### Added
-
-- `interval_ms` in `[model.input]` of a model pack, the time between two readings in milliseconds. It is optional, so existing packs still load, and a value of zero is an invalid input specification (`sysora-models`).
-- `ModelPack::load_at`, which loads a pack at the interval at which the agent samples and rejects a model whose `interval_ms` differs, with the reason `it was trained on readings N ms apart but the agent samples every M ms`. `ModelPack::load` keeps its meaning of loading without that comparison.
-
-### Changed
-
-- The agent, `sysora doctor`, `sysora models list` and the table that `sysora models install` prints load the pack at `agent.interval`. A model trained for another interval is rejected at start, counted in `agent.models_rejected` and shown with its reason, and the statistical detectors keep running. In a replay the interval is the one of the trace. `sysora models verify` still checks digests only (`sysora-agent`, `sysora-cli`).
-- `sysora-ml train` writes the interval of its traces into the manifest as `interval_ms`, and its warning says that the agent enforces it (`sysora-ml`).
-
 ## [0.1.0-alpha.2] - 2026-12-15
 
 ### Added
@@ -34,12 +24,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `sysora diagnose`, a short, bounded and read-only check. It runs an agent in memory for `--rounds` rounds (6 by default, from 2 to 3600), `--interval` apart (1 second by default, at least 1 second), and prints the findings that are active at the end, the open incidents, where the load is (memory and CPU by cgroup, file systems, disks and pressure), the signals that could not be assessed, the observers and the limits of a short run. It writes no record, no status file and no trace. SIGINT or SIGTERM ends it with the report of the rounds that ran and exit 130. `--format json` prints the same as one object (`sysora-cli`).
 - `sysora completions <shell>`, which prints the completion script of bash, elvish, fish, PowerShell or zsh from the command tree of the binary, so it offers every command, subcommand and flag that exists, the values of the options with a fixed set, and paths as files or directories. It adds one package to `Cargo.lock`, `clap_complete` (MIT or Apache-2.0), which depends only on `clap`. The script is built in memory and then written, so a closed pipe ends the command with exit 0 and not with a panic. Only the bash script was run, in bash 5.2 (`sysora-cli`).
 - `sysora models install <DIR>`, which verifies a model pack and copies it to `models.dir`. It checks every digest, copies the manifest and the files that it lists to a staging directory next to `models.dir`, checks the copy, and renames it into place. A `models.dir` that holds files needs `--force`, which keeps the old directory as `<models.dir>.bak-YYYYMMDD-HHMMSS`. A pack that does not verify is not installed. It prints the models as `sysora models list` does (`sysora-cli`).
+- `interval_ms` in `[model.input]` of a model pack, the time between two readings in milliseconds. It is optional, so existing packs still load, and a value of zero is an invalid input specification (`sysora-models`).
+- `ModelPack::load_at`, which loads a pack at the interval at which the agent samples and rejects a model whose `interval_ms` differs, with the reason `it was trained on readings N ms apart but the agent samples every M ms`. `ModelPack::load` keeps its meaning of loading without that comparison.
 
 ### Changed
 
 - The Kubernetes kustomization pins the image to the pre-release `0.1.0-alpha.1` instead of a placeholder tag.
 - `sysora doctor` shows the configuration line as information when no configuration file was found, as `` built-in defaults, no file found, `sysora init` creates one ``, and as a pass only when a file was loaded. The counts in its summary change with it (`sysora-cli`).
 - A command that the user cancels exits with 130. Only the setup of `sysora init` and the menu can be cancelled, with Esc, Ctrl-C, SIGINT, SIGTERM or SIGHUP, and they write nothing (`sysora-cli`).
+- The agent, `sysora doctor`, `sysora models list` and the table that `sysora models install` prints load the pack at `agent.interval`. A model trained for another interval is rejected at start, counted in `agent.models_rejected` and shown with its reason, and the statistical detectors keep running. In a replay the interval is the one of the trace. `sysora models verify` still checks digests only (`sysora-agent`, `sysora-cli`).
+- `sysora-ml train` writes the interval of its traces into the manifest as `interval_ms`, and its warning says that the agent enforces it (`sysora-ml`).
 
 ### Fixed
 
