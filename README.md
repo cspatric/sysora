@@ -198,6 +198,7 @@ sysora predict
 | [SECURITY.md](SECURITY.md) | How to report a vulnerability |
 | [CHANGELOG.md](CHANGELOG.md) | What changed |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Development, commit and documentation conventions |
+| [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) | How we expect people to behave in the project, and how to report a problem |
 
 The original (Portuguese) specification that these documents are derived from is kept in [Sysora.md](Sysora.md).
 
