@@ -158,9 +158,12 @@ The `IncidentTracker` groups the findings of one domain into one incident, so a 
 - Findings of that domain join the incident as members. The incident's severity is the highest severity among its active members, and `peak_severity` is the highest it ever reached.
 - It is `updated` when a member joins, changes severity or clears.
 - It is `resolved` when every member is cleared and the domain has stayed quiet for `cooldown`. A finding that comes back before that joins the same incident, so a flapping condition does not open a new incident each time.
+- A member counts its returns. `since` is when it first joined, `occurrences` is how many times it was raised, starting at 1, and `last_raised_at` is when it was raised last. A record from an agent that did not write them is read as one occurrence raised at `since`.
 - Its id is the domain and the opening time, for example `storage-1760000000000`.
 
 `observers.incidents` in the configuration sets `cooldown`, `min_severity` and `max_members`.
+
+A condition that comes back on a schedule opens one incident for each time when its period is longer than `cooldown`. On a recorded host, a scheduled job pushed a container over its memory limit every ten minutes for 27 hours, and the agent opened and resolved 122 incidents of the memory domain and 122 of the container domain, each of them lasting three minutes. Set `cooldown` above the period, `"15m"` in that case, and the same condition stays one incident for as long as it keeps coming back. The member shows how many times it was raised, and the incident resolves after the first quiet stretch longer than the cooldown, such as the night.
 
 ## Records
 
@@ -181,7 +184,7 @@ The examples below leave the header out for width. A real line starts `{"record"
 An incident record carries the whole incident with its members. `change` is `opened`, `updated` or `resolved`.
 
 ```json
-{"record":"incident","resource":{"host.name":"node-1","service.name":"sysora-agent","service.version":"0.1.0-dev","virtualization":"virtual"},"change":"opened","incident":{"id":"storage-1760000000000","domain":"storage","severity":"critical","peak_severity":"critical","opened_at":1760000000000,"updated_at":1760000000000,"resolved_at":null,"members":[{"finding":"threshold/storage.filesystem_full/fs.used_percent{device=\"/dev/vda1\",fstype=\"ext4\",mount=\"/\"}","rule":"storage.filesystem_full","metric":"fs.used_percent","labels":{"device":"/dev/vda1","fstype":"ext4","mount":"/"},"severity":"critical","summary":"Filesystem is nearly full: fs.used_percent{device=\"/dev/vda1\",fstype=\"ext4\",mount=\"/\"} is 96.2 (above 95)","since":1760000000000,"cleared_at":null}]}}
+{"record":"incident","resource":{"host.name":"node-1","service.name":"sysora-agent","service.version":"0.1.0-dev","virtualization":"virtual"},"change":"opened","incident":{"id":"storage-1760000000000","domain":"storage","severity":"critical","peak_severity":"critical","opened_at":1760000000000,"updated_at":1760000000000,"resolved_at":null,"members":[{"finding":"threshold/storage.filesystem_full/fs.used_percent{device=\"/dev/vda1\",fstype=\"ext4\",mount=\"/\"}","rule":"storage.filesystem_full","metric":"fs.used_percent","labels":{"device":"/dev/vda1","fstype":"ext4","mount":"/"},"severity":"critical","summary":"Filesystem is nearly full: fs.used_percent{device=\"/dev/vda1\",fstype=\"ext4\",mount=\"/\"} is 96.2 (above 95)","since":1760000000000,"cleared_at":null,"occurrences":1,"last_raised_at":1760000000000}]}}
 ```
 
 The `resource` map holds `service.name`, `service.version` and `host.name`, and the keys that environment detection found: `cloud.provider`, `cloud.instance_id`, `orchestrator`, `container.runtime`, `virtualization`, `k8s.namespace` and `k8s.pod`.

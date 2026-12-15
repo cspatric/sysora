@@ -265,6 +265,8 @@ mod tests {
                 summary: "Memory usage is high".to_owned(),
                 since: at(0),
                 cleared_at: (!active).then(|| at(updated)),
+                occurrences: 1,
+                last_raised_at: Some(at(0)),
             }],
         }
     }

@@ -53,11 +53,23 @@ pub struct Member {
     pub summary: String,
     pub since: Timestamp,
     pub cleared_at: Option<Timestamp>,
+    #[serde(default = "first_occurrence")]
+    pub occurrences: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_raised_at: Option<Timestamp>,
+}
+
+const fn first_occurrence() -> u32 {
+    1
 }
 
 impl Member {
     pub fn is_active(&self) -> bool {
         self.cleared_at.is_none()
+    }
+
+    pub fn raised_at(&self) -> Timestamp {
+        self.last_raised_at.unwrap_or(self.since)
     }
 }
 
@@ -98,12 +110,17 @@ impl Incident {
     fn upsert(&mut self, finding: &Finding, max_members: usize) -> bool {
         let id = finding.id();
         if let Some(member) = self.members.iter_mut().find(|member| member.finding == id) {
+            let returning = member.cleared_at.is_some();
             let changed = member.severity != finding.severity
                 || member.summary != finding.summary
-                || member.cleared_at.is_some();
+                || returning;
             member.severity = finding.severity;
             member.summary.clone_from(&finding.summary);
             member.cleared_at = None;
+            if returning {
+                member.occurrences = member.occurrences.saturating_add(1);
+                member.last_raised_at = Some(finding.at);
+            }
             return changed;
         }
         if self.members.len() >= max_members {
@@ -121,6 +138,8 @@ impl Incident {
             summary: finding.summary.clone(),
             since: finding.at,
             cleared_at: None,
+            occurrences: first_occurrence(),
+            last_raised_at: Some(finding.at),
         });
         true
     }
@@ -381,6 +400,63 @@ mod tests {
         assert_eq!(events[0].incident.active_count(), 1);
         assert_eq!(tracker.record(at(200), &[]).len(), 0);
         assert_eq!(tracker.open_count(), 1);
+    }
+
+    #[test]
+    fn a_member_that_comes_back_counts_its_occurrences() {
+        let mut tracker = tracker();
+        let raised = |seconds| {
+            finding(Domain::Memory, "memory.oom", Severity::Critical, Phase::Raised, seconds)
+        };
+        let cleared = |seconds| {
+            finding(Domain::Memory, "memory.oom", Severity::Critical, Phase::Cleared, seconds)
+        };
+        tracker.record(at(10), &[raised(10)]);
+        tracker.record(at(20), &[cleared(20)]);
+        tracker.record(at(40), &[raised(40)]);
+        tracker.record(at(50), &[cleared(50)]);
+        let events = tracker.record(at(70), &[raised(70)]);
+        let member = &events[0].incident.members[0];
+        assert_eq!(events[0].incident.members.len(), 1);
+        assert_eq!(member.occurrences, 3);
+        assert_eq!(member.since, at(10));
+        assert_eq!(member.last_raised_at, Some(at(70)));
+        assert_eq!(member.raised_at(), at(70));
+        assert_eq!(member.cleared_at, None);
+    }
+
+    #[test]
+    fn a_member_that_stays_raised_is_counted_once() {
+        let mut tracker = tracker();
+        tracker.record(
+            at(10),
+            &[finding(Domain::Memory, "memory.high", Severity::Warning, Phase::Raised, 10)],
+        );
+        let events = tracker.record(
+            at(20),
+            &[finding(Domain::Memory, "memory.high", Severity::Critical, Phase::Updated, 20)],
+        );
+        let member = &events[0].incident.members[0];
+        assert_eq!(member.occurrences, 1);
+        assert_eq!(member.last_raised_at, Some(at(10)));
+    }
+
+    #[test]
+    fn a_member_without_the_recurrence_fields_still_loads() {
+        let mut tracker = tracker();
+        let events = tracker.record(
+            at(10),
+            &[finding(Domain::Memory, "memory.high", Severity::Warning, Phase::Raised, 10)],
+        );
+        let mut value = serde_json::to_value(&events[0]).unwrap();
+        let member = value["incident"]["members"][0].as_object_mut().unwrap();
+        assert!(member.remove("occurrences").is_some());
+        assert!(member.remove("last_raised_at").is_some());
+        let parsed: super::IncidentEvent = serde_json::from_value(value).unwrap();
+        let member = &parsed.incident.members[0];
+        assert_eq!(member.occurrences, 1);
+        assert_eq!(member.last_raised_at, None);
+        assert_eq!(member.raised_at(), member.since);
     }
 
     #[test]

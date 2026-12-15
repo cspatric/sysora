@@ -379,7 +379,7 @@ Findings of the same domain are grouped into one incident. See [Incidents](obser
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `cooldown` | duration | `"2m"` | An incident is resolved when all its findings are cleared and no new finding of its domain has been raised for this long. |
+| `cooldown` | duration | `"2m"` | An incident is resolved when all its findings are cleared and no new finding of its domain has been raised for this long. A condition that returns on a schedule longer than this opens a new incident each time, so set it above the period to keep one incident and count the returns ([incidents](observers.md#incidents-and-cooldown)). |
 | `min_severity` | string | `"warning"` | The lowest severity that joins an incident: `"info"`, `"warning"` or `"critical"`. Findings below it are still written as records. |
 | `max_members` | integer | `64` | Findings held by one incident. When it is full, cleared findings are dropped to make room. If every member is still active, a new finding is not added, but it is still written as a record. |
 
@@ -481,7 +481,7 @@ A threshold rule compares the latest value with a limit.
 | `comparison` | string | required | `"above"` breaches when the value is greater than the limit. `"below"` breaches when it is smaller. |
 | `warning` | number | none | The warning limit. |
 | `critical` | number | none | The critical limit. |
-| `signal` | string | `"latest"` | `"latest"` compares the newest value. `"delta"` compares the change since the previous round, which suits counters such as `vm.oom_kills_total`. `"onset"` raises only when a reading is in a worse band than the previous one, and then lasts while the newest reading stays beyond the limit, which suits a flag such as `fs.read_only`. |
+| `signal` | string | `"latest"` | `"latest"` compares the newest value. `"delta"` compares the change since the previous round, which suits counters such as `vm.oom_kills_total`. A delta finding says `rose by 1 (above 0)`, and its evidence holds the change as `value` and the counter itself as `latest`. `"onset"` raises only when a reading is in a worse band than the previous one, and then lasts while the newest reading stays beyond the limit, which suits a flag such as `fs.read_only`. |
 
 Set `warning`, `critical` or both. With both, they must be ordered for the comparison: for `"above"`, `warning` is not above `critical`, and for `"below"`, `warning` is not below `critical`.
 

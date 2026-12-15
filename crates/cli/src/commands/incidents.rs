@@ -285,12 +285,13 @@ fn write_detail(
         incident.active_count()
     )?;
     writeln!(out, "\nmembers")?;
-    let mut table = Table::new(&["SEVERITY", "SINCE", "CLEARED", "FINDING", "SUMMARY"]);
+    let mut table = Table::new(&["SEVERITY", "SINCE", "CLEARED", "TIMES", "FINDING", "SUMMARY"]);
     for member in &incident.members {
         table.row(vec![
             member.severity.to_string(),
             render::utc(member.since),
             member.cleared_at.map_or_else(|| "-".to_owned(), render::utc),
+            member.occurrences.to_string(),
             member.finding.clone(),
             member.summary.clone(),
         ]);
@@ -511,6 +512,28 @@ mod tests {
         assert_eq!(phases.first(), Some(&"raised"));
         assert_eq!(phases.last(), Some(&"cleared"));
         assert_eq!(detail["findings_dropped"], 0);
+    }
+
+    #[test]
+    fn a_finding_that_comes_back_inside_the_cooldown_is_one_member_with_its_count() {
+        let host = Host::new();
+        let mut config = host.agent_config();
+        config.observers.incidents.cooldown = Duration::from_secs(300);
+        let config = host.run_agent_with(config, &[(95, 6), (40, 8), (95, 6), (40, 8), (95, 6)]);
+        let now = at(60);
+        let id = only_incident(&config, now);
+        let args = IncidentsArgs { id: Some(id), ..args() };
+        let detail = json(&config, &args, now);
+        let members = detail["incident"]["members"].as_array().unwrap();
+        assert_eq!(members.len(), 1, "{detail}");
+        assert_eq!(members[0]["occurrences"], 3);
+        assert!(members[0]["cleared_at"].is_null());
+        assert!(members[0]["last_raised_at"].as_u64() > members[0]["since"].as_u64());
+        let (out, _) = run(&config, &args, now).unwrap();
+        let header = out.lines().find(|line| line.contains("SEVERITY") && line.contains("TIMES"));
+        assert!(header.is_some(), "{out}");
+        let row = out.lines().find(|line| line.contains("memory.high_usage")).unwrap();
+        assert!(row.split_whitespace().any(|word| word == "3"), "{row}");
     }
 
     #[test]
