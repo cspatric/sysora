@@ -32,8 +32,9 @@ select = ["E", "W", "F", "I", "N", "UP", "B", "C4", "SIM", "RET", "PL", "RUF", "
 max-args = 8
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101", "PLR2004", "ANN401"]
+"tests/**" = ["S101", "S311", "PLR2004", "ANN401"]
 "src/sysora_ml/evaluation/metrics.py" = ["S311"]
+"src/sysora_ml/training/dataset.py" = ["S311"]
 
 [tool.mypy]
 python_version = "3.11"
