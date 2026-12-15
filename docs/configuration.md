@@ -379,7 +379,7 @@ Findings of the same domain are grouped into one incident. See [Incidents](obser
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `cooldown` | duration | `"2m"` | An incident is resolved when all its findings are cleared and no new finding of its domain has been raised for this long. |
+| `cooldown` | duration | `"2m"` | An incident is resolved when all its findings are cleared and no new finding of its domain has been raised for this long. A condition that returns on a schedule longer than this opens a new incident each time, so set it above the period to keep one incident and count the returns ([incidents](observers.md#incidents-and-cooldown)). |
 | `min_severity` | string | `"warning"` | The lowest severity that joins an incident: `"info"`, `"warning"` or `"critical"`. Findings below it are still written as records. |
 | `max_members` | integer | `64` | Findings held by one incident. When it is full, cleared findings are dropped to make room. If every member is still active, a new finding is not added, but it is still written as a record. |
 

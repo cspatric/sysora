@@ -86,7 +86,10 @@ impl Host {
     }
 
     pub(crate) fn run_agent(&self, plan: &[(u64, u64)]) -> Config {
-        let config = self.agent_config();
+        self.run_agent_with(self.agent_config(), plan)
+    }
+
+    pub(crate) fn run_agent_with(&self, config: Config, plan: &[(u64, u64)]) -> Config {
         let mut agent = Agent::new(config.clone()).unwrap();
         let mut round = 0;
         for (percent, rounds) in plan {

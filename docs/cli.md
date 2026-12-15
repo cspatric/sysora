@@ -453,7 +453,9 @@ With `--format json` the list is one array of incident objects, written with ind
         "severity": "warning",
         "summary": "Memory usage is high: mem.used_percent is 95 (above 90)",
         "since": 1797281689574,
-        "cleared_at": null
+        "cleared_at": null,
+        "occurrences": 1,
+        "last_raised_at": 1797281689574
       }
     ]
   }
@@ -473,8 +475,8 @@ incident memory-1797281689574
   members   1 seen, 0 active
 
 members
-  SEVERITY  SINCE                 CLEARED               FINDING                                       SUMMARY
-  warning   2026-12-14 20:54:49Z  2026-12-14 20:55:02Z  threshold/memory.high_usage/mem.used_percent  Memory usage is high: mem.used_percent is 95 (above 90)
+  SEVERITY  SINCE                 CLEARED               TIMES  FINDING                                       SUMMARY
+  warning   2026-12-14 20:54:49Z  2026-12-14 20:55:02Z  1      threshold/memory.high_usage/mem.used_percent  Memory usage is high: mem.used_percent is 95 (above 90)
 
 timeline
   AT                    EVENT     SEVERITY  ACTIVE
@@ -492,7 +494,7 @@ evidence
 ```
 
 - **The header.** The domain, whether the incident is open or resolved and since when, the severity now and at its worst, and how many members it has seen and how many are still active.
-- **members.** Each finding that joined the incident, with the time it joined, the time it cleared (`-` while it is active), its id and its summary.
+- **members.** Each finding that joined the incident, with the time it joined, the time it last cleared (`-` while it is active), how many times it was raised (`TIMES`), its id and its summary. A finding that clears and comes back inside the `cooldown` stays one member, and `TIMES` counts the returns.
 - **timeline.** Each `opened`, `updated` and `resolved` event that the records hold, with the severity and the number of active members after it. It shows 1,000 events at most, and then says `<N> later events are not listed`.
 - **evidence.** The findings of the members from the opening to the resolution, with the values that they carry and the windows of data that they were based on. It shows 1,000 findings at most, and then says `<N> more findings are not listed`.
 

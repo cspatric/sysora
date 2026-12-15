@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - `signal = "onset"` for threshold rules. An onset rule raises when a reading is in a worse severity band than the previous reading, and it lasts while the newest reading stays beyond the limit. A series that is beyond a limit from its first reading, or that comes back beyond it after a gap, raises nothing. The finding names the two readings in its window and carries the previous value as evidence. An onset rule needs `raise_after = 1`, and any other value is an invalid rule.
+- `occurrences` and `last_raised_at` on the members of an incident. A finding that clears and comes back while its incident is still open stays one member, and `occurrences` counts how many times it was raised, where `since` is still when it first joined and `last_raised_at` is when it came back last. A record without them reads as one occurrence raised at `since`, so files written by an earlier version still load. `sysora incidents ID` shows the count in a `TIMES` column (`sysora-observers`, `sysora-cli`).
+- A note on recurring conditions in the incident documentation: when a condition comes back on a schedule longer than `cooldown`, each return opens a new incident, and a `cooldown` above the period keeps it as one ([docs/observers.md](docs/observers.md#incidents-and-cooldown)).
 
 ### Changed
 
