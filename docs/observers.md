@@ -219,6 +219,7 @@ thresholds = { warning = 0.7, critical = 0.9 }
 
 [model.input]
 window = 12
+interval_ms = 10000
 
 [[model.input.features]]
 series = "mem.used_percent"
@@ -235,6 +236,7 @@ std = 3.0
 - The weight file is a `safetensors` file with `f32` tensors `layers.{i}.weight` of shape `[outputs, inputs]` and `layers.{i}.bias` of shape `[outputs]`, one pair per entry in `activations`. This is the layout of `torch.nn.Linear`, so a trained network exports directly.
 - The network input is the features in the order listed, each contributing its `window` most recent values from oldest to newest, normalized as `(value - mean) / std` and clipped to plus or minus 10. The input length must equal `window * features`.
 - The network output is a single risk score in `[0, 1]`. `thresholds` turn it into warning and critical findings.
+- `interval_ms` is optional. It is the time between two readings in milliseconds, which is the interval at which the model was trained. When it is set, the agent rejects the model unless `agent.interval` is the same number of milliseconds, and in a replay the interval is the one of the trace. A model without it loads at any interval. `sysora-ml train` always writes it, from the traces. An agent that does not know the key ignores it, as it does for any unknown key.
 - `file` must be a plain file name. A manifest naming a path, a parent directory or an absolute path is rejected.
 - Unknown keys are ignored so that newer packs still open on older agents. Unknown architectures are rejected per model, not per pack.
 
@@ -249,7 +251,7 @@ The manifest adds a few details that the format leaves implicit:
 
 ### What gets rejected
 
-A directory without a `manifest.toml` is not a pack. The agent logs that at info level and runs without models, `sysora models list` says there is no pack and succeeds, and `sysora doctor` reports it as information. A problem in the manifest rejects the whole pack: a manifest that cannot be read, a TOML error, a `schema` other than 1, an empty or duplicate model id, a `file` that is not a plain file name, a malformed digest, an invalid input specification, or thresholds out of range. Anything else rejects only the model concerned, with a reason, and the other models still load.
+A directory without a `manifest.toml` is not a pack. The agent logs that at info level and runs without models, `sysora models list` says there is no pack and succeeds, and `sysora doctor` reports it as information. A problem in the manifest rejects the whole pack: a manifest that cannot be read, a TOML error, a `schema` other than 1, an empty or duplicate model id, a `file` that is not a plain file name, a malformed digest, an invalid input specification, which includes an `interval_ms` of zero, or thresholds out of range. Anything else rejects only the model concerned, with a reason, and the other models still load.
 
 | Reason for rejecting one model | Meaning |
 | --- | --- |
@@ -260,6 +262,7 @@ A directory without a `manifest.toml` is not a pack. The agent logs that at info
 | the weights are invalid | The file is not valid safetensors, a tensor is missing, has another dtype than `f32` or has the wrong shape, a weight or bias is not finite, a layer has a dimension of zero or does not take as many inputs as the previous layer produces, the file holds more layers than `activations`, or the manifest lists no activations. |
 | the network takes N inputs but the manifest describes M | The first layer does not match `window * features`. |
 | the network produces N outputs | A score needs exactly one. |
+| it was trained on readings N ms apart but the agent samples every M ms | `interval_ms` is not `agent.interval`. A window of readings taken at another pace is a different input, so the model is refused and the statistical observers carry on. |
 | it needs N bytes but only M remain in the memory budget | The model does not fit. N is the size of the file when it is refused before it is read, which happens when it exceeds what remains by more than 64 KiB, and the size of the loaded network otherwise. |
 
 In every case the agent keeps running on its statistical observers. A model that the loader refuses shows in `sysora models list`, `sysora models verify`, the status file and `agent.models_rejected`, and the `agent.models_rejected` default rule raises a finding for it. A pack whose manifest is invalid loads nothing and counts nothing, so that rule stays quiet. It is `invalid` in the status file, which `sysora status` prints as `invalid pack at <dir>: <error>`. It is also a failure in `sysora doctor`, an exit 1 from `sysora models list` and `sysora models verify`, and a warning in the log.

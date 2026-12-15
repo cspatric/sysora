@@ -43,6 +43,7 @@ thresholds = { warning = 0.7, critical = 0.9 }
 
 [model.input]
 window = 12
+interval_ms = 10000
 
 [[model.input.features]]
 series = "mem.used_percent"
@@ -59,6 +60,7 @@ std = 3.0
 - The weight file is a `safetensors` file with `f32` tensors `layers.{i}.weight` of shape `[outputs, inputs]` and `layers.{i}.bias` of shape `[outputs]`, one pair per entry in `activations`. This is the layout of `torch.nn.Linear`, so a trained network exports directly.
 - The network input is the features in the order listed, each contributing its `window` most recent values from oldest to newest, normalized as `(value - mean) / std` and clipped to plus or minus 10. The input length must equal `window * features`.
 - The network output is a single risk score in `[0, 1]`. `thresholds` turn it into warning and critical findings.
+- `interval_ms` is optional: the time between two readings in milliseconds, which is the interval the model was trained at. `ModelPack::load_at` takes the interval at which the agent samples and rejects a model whose `interval_ms` differs, with the reason `it was trained on readings N ms apart but the agent samples every M ms`. `ModelPack::load` loads without that comparison, for a caller that has no interval to give. A model without the key loads at any interval, and a value of zero is an invalid input specification.
 - `file` must be a plain file name. A manifest naming a path, a parent directory or an absolute path is rejected.
 - Unknown keys are ignored so that newer packs still open on older agents. Unknown architectures are rejected per model, not per pack.
 

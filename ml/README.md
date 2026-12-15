@@ -91,7 +91,7 @@ Two test suites keep both languages honest against the same bytes:
 
 - `tests/fixtures/pack` is a committed pack produced by `sysora_ml.fixture`, together with `expected.toml`, which lists inputs, the scores Python computed for them and a few normalization checks. The network has four layers, one per supported activation.
 - The Python suite regenerates the pack and fails if a single byte differs from the committed files.
-- The Rust suite in `crates/models/tests/python_contract.rs` opens the same directory, verifies it, loads it and checks that `f32` inference and normalization agree with the Python values within `1e-5`.
+- The Rust suite in `crates/models/tests/python_contract.rs` opens the same directory, verifies it, loads it and checks that `f32` inference and normalization agree with the Python values within `1e-5`. The pack carries `interval_ms = 1000`, and the same test reads it back, so the two sides agree on the key and its unit.
 
 When the format changes, regenerate the fixture and commit both sides together:
 
