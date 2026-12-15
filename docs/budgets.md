@@ -16,7 +16,7 @@ The outer limits come from [Observability](observability.md#initial-targets-to-v
 | Application latency | p95 increase below 1% | Observability targets |
 | Hosts | 2 GB and 4 GB machines | Direction of 2026-12-11 |
 
-The agent today, from the [overhead measurement](observability.md#overhead-against-v01): 5.8 MiB resident and 0.02% of a core at the 10 s default interval, and 6.1 MiB and 0.29% to 0.53% at 1 s, with two threads between rounds and about 135 series per round. v0.1 measured 5.0 MiB to 5.1 MiB and 0.01% at 10 s, and 5.3 MiB at 1 s. That is on a 19 GiB development machine with no workload, so it says nothing yet about a 2 GB host. The release binary is 3.5 MB (3,533,744 bytes) for the glibc release build, against 3.0 MB for v0.1. The short-lived threads that a round starts are listed in [Observability](observability.md#performance-and-isolation).
+The agent today, from the [probe pool measurement](observability.md#the-probe-pool): 6.1 MiB to 6.3 MiB resident and 0.03% to 0.04% of a core at the 10 s default interval, and 6.0 MiB to 6.4 MiB and 0.35% to 0.38% at 1 s, with 10 threads on a host with 8 mounts, which are the two of the agent and one for each mount that is probed. v0.1 measured 4.9 MiB and 0.03% at 10 s, and 5.1 MiB and 0.30% to 0.32% at 1 s, in the same runs. That is on a 19 GiB development machine with no workload, so it says nothing yet about a 2 GB host. The release binary is 4.5 MB (4,479,288 bytes) for the glibc release build, against 3.0 MB for v0.1. The threads are listed in [Observability](observability.md#performance-and-isolation).
 
 ## Memory allocation
 

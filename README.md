@@ -20,7 +20,7 @@ The v0.1 observer agent is one Rust binary, `sysora`. It only reads the host. Th
 - **Is configured by one strict TOML file.** Unknown keys are errors, and every key has a default except the few that the reference marks as required, such as the `kind` of a sink and the identity of a custom rule ([docs/configuration.md](docs/configuration.md)). `sysora init` writes that file with a guided setup, for the settings that exist today ([docs/cli.md](docs/cli.md#init)).
 - **Has packaging files.** A `Dockerfile`, a hardened systemd unit and a Kubernetes DaemonSet are in the repository, with CI and release workflows. The pre-release `v0.1.0-alpha.1` has static binaries for x86_64 and aarch64 and the image `ghcr.io/cspatric/sysora:0.1.0-alpha.1`. The manifests have not been run on a cluster ([docs/deployment.md](docs/deployment.md)).
 
-The agent has not been benchmarked. A first smoke measurement on one machine, with no model pack and no workload, shows about 6 MiB of resident memory and 0.02% of one core at the default interval, which is 0.7 MiB to 0.8 MiB more than v0.1 and misses the M0 target of 0.5 MiB ([docs/observability.md](docs/observability.md#overhead-against-v01)). The targets for a 4 GB host under a real workload are still unmeasured.
+The agent has not been benchmarked. A first smoke measurement on one machine, with no model pack and no workload, shows about 6 MiB of resident memory and 0.03% of one core at the default interval. The memory is 0.9 MiB to 1.3 MiB more than v0.1 and misses the M0 target of 0.5 MiB ([docs/observability.md](docs/observability.md#the-probe-pool)). The targets for a 4 GB host under a real workload are still unmeasured.
 
 ## What does not exist yet
 
