@@ -44,6 +44,15 @@ fn weights() -> Vec<u8> {
 }
 
 pub fn write_pack(dir: &Path, tamper: bool) {
+    write_pack_for(dir, tamper, None);
+}
+
+pub fn write_paced_pack(dir: &Path, interval_ms: u64) {
+    write_pack_for(dir, false, Some(interval_ms));
+}
+
+fn write_pack_for(dir: &Path, tamper: bool, interval_ms: Option<u64>) {
+    let interval = interval_ms.map_or_else(String::new, |ms| format!("interval_ms = {ms}\n"));
     let bytes = weights();
     let digest = sha256_hex(&bytes);
     let stored = if tamper {
@@ -75,7 +84,7 @@ thresholds = {{ warning = 0.7, critical = 0.9 }}
 
 [model.input]
 window = 2
-
+{interval}
 [[model.input.features]]
 series = "mem.used_percent"
 mean = 50.0

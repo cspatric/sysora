@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use sysora_models::{LoadSummary, LoadedModel, MemoryBudget, ModelPack};
@@ -43,7 +44,7 @@ impl ModelSet {
     }
 }
 
-pub(crate) fn load(config: &ModelsConfig) -> ModelSet {
+pub(crate) fn load(config: &ModelsConfig, interval: Duration) -> ModelSet {
     if !config.enabled {
         info!("models are disabled, running with the statistical observers only");
         return ModelSet::without_models(ModelsStatus::Disabled);
@@ -62,7 +63,7 @@ pub(crate) fn load(config: &ModelsConfig) -> ModelSet {
             });
         }
     };
-    let report = pack.load(MemoryBudget::from_megabytes(config.memory_budget_mb));
+    let report = pack.load_at(MemoryBudget::from_megabytes(config.memory_budget_mb), interval);
     for rejected in &report.rejected {
         warn!(model = %rejected.id, reason = %rejected.reason, "a model was rejected");
     }
@@ -80,11 +81,14 @@ pub(crate) fn load(config: &ModelsConfig) -> ModelSet {
 mod tests {
     use std::fs;
     use std::path::Path;
+    use std::time::Duration;
 
     use sysora_models::{LoadSummary, RejectedModel, Rejection};
 
     use super::{ModelsStatus, load};
     use crate::ModelsConfig;
+
+    const INTERVAL: Duration = Duration::from_secs(10);
 
     fn config(dir: &Path) -> ModelsConfig {
         ModelsConfig { enabled: true, dir: dir.to_path_buf(), memory_budget_mb: 100 }
@@ -93,7 +97,7 @@ mod tests {
     #[test]
     fn disabled_models_are_not_looked_for() {
         let config = ModelsConfig { enabled: false, ..ModelsConfig::default() };
-        let set = load(&config);
+        let set = load(&config, INTERVAL);
         assert_eq!(set.status, ModelsStatus::Disabled);
         assert!(set.loaded.is_empty());
     }
@@ -102,7 +106,7 @@ mod tests {
     fn a_missing_pack_is_reported_without_failing() {
         let dir = tempfile::tempdir().unwrap();
         let missing = dir.path().join("nothing-here");
-        let set = load(&config(&missing));
+        let set = load(&config(&missing), INTERVAL);
         assert_eq!(set.status, ModelsStatus::Missing { dir: missing });
         assert!(set.loaded.is_empty());
     }
@@ -111,7 +115,7 @@ mod tests {
     fn a_broken_manifest_is_reported_as_invalid() {
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join("manifest.toml"), "schema = [").unwrap();
-        let set = load(&config(dir.path()));
+        let set = load(&config(dir.path()), INTERVAL);
         match set.status {
             ModelsStatus::Invalid { dir: reported, error } => {
                 assert_eq!(reported, dir.path());
@@ -129,7 +133,7 @@ mod tests {
             "schema = 1\nname = \"empty\"\nversion = \"0.0.1\"\n",
         )
         .unwrap();
-        let set = load(&config(dir.path()));
+        let set = load(&config(dir.path()), INTERVAL);
         assert_eq!(set.status.loaded_count(), 0);
         assert_eq!(set.status.rejected_count(), 0);
         assert!(matches!(set.status, ModelsStatus::Loaded(_)));
