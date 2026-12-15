@@ -183,7 +183,7 @@ Techniques to explore **only when there is a measurable hypothesis**: continued 
 
 ## Training the Reasoner
 
-Conceptual. No training code, dataset or Lab exists in the repository. `ml/` holds the Python tooling that builds and verifies model packs and defines the contract with the Rust loader ([ml/README.md](../ml/README.md)). Training builds on it in later milestones.
+Conceptual. No code trains a language model and no dataset exists in the repository. `ml/` holds the Python tooling that builds and verifies model packs, defines the contract with the Rust loader and trains the small perceptrons of the observers ([ml/README.md](../ml/README.md), [training a model](training.md)). The Lab scripts inject a few faults on one host. Training the Reasoner builds on this in later milestones.
 
 ### Base model candidates (license reviewed, see [third-party-models.md](third-party-models.md))
 
