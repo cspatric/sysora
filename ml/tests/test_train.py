@@ -334,6 +334,7 @@ class PackTests(unittest.TestCase):
         self.assertEqual(entry["architecture"], "mlp")
         self.assertEqual(entry["activations"], ["tanh", "tanh", "sigmoid"])
         self.assertEqual(entry["input"]["window"], 3)
+        self.assertEqual(entry["input"]["interval_ms"], self.trained.interval_ms)
         features = entry["input"]["features"]
         self.assertEqual([item["series"] for item in features], ["metric.0", "metric.1"])
         for item, fitted in zip(features, self.trained.features, strict=True):

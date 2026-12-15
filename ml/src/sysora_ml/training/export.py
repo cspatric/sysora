@@ -183,7 +183,11 @@ def write_outputs(
         tier=identity.tier,
         domain=identity.domain,
         network=trained.network,
-        input=InputSpec(window=trained.window, features=trained.features),
+        input=InputSpec(
+            window=trained.window,
+            features=trained.features,
+            interval_ms=trained.interval_ms,
+        ),
         thresholds=trained.thresholds,
         license=identity.license,
         source=source_of(trained, dataset, config),

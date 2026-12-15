@@ -41,6 +41,7 @@ def network() -> Network:
 def spec() -> InputSpec:
     return InputSpec(
         window=3,
+        interval_ms=1_000,
         features=(
             feature("mem.used_percent", 50.0, 20.0),
             feature("pressure.some_avg10", 1.0, 4.0, resource="memory"),
