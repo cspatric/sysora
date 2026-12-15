@@ -1,6 +1,7 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -33,6 +34,10 @@ pub enum Rejection {
     OutputMismatch(usize),
     #[error("it needs {needed} bytes but only {remaining} remain in the memory budget")]
     OverBudget { needed: usize, remaining: usize },
+    #[error(
+        "it was trained on readings {expected_ms} ms apart but the agent samples every {actual_ms} ms"
+    )]
+    IntervalMismatch { expected_ms: u64, actual_ms: u64 },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -158,9 +163,17 @@ impl ModelPack {
     }
 
     pub fn load(&self, budget: MemoryBudget) -> LoadReport {
+        self.load_checked(budget, None)
+    }
+
+    pub fn load_at(&self, budget: MemoryBudget, interval: Duration) -> LoadReport {
+        self.load_checked(budget, Some(interval))
+    }
+
+    fn load_checked(&self, budget: MemoryBudget, interval: Option<Duration>) -> LoadReport {
         let mut report = LoadReport { budget_bytes: budget.bytes(), ..LoadReport::default() };
         for entry in &self.manifest.models {
-            match self.load_entry(entry, budget.remaining_after(report.used_bytes)) {
+            match self.load_entry(entry, interval, budget.remaining_after(report.used_bytes)) {
                 Ok(network) => {
                     report.used_bytes = report.used_bytes.saturating_add(network.memory_bytes());
                     report.loaded.push(LoadedModel { entry: entry.clone(), network });
@@ -177,10 +190,16 @@ impl ModelPack {
         digest_matches(entry, &actual)
     }
 
-    fn load_entry(&self, entry: &ModelEntry, remaining: usize) -> Result<DenseNetwork, Rejection> {
+    fn load_entry(
+        &self,
+        entry: &ModelEntry,
+        interval: Option<Duration>,
+        remaining: usize,
+    ) -> Result<DenseNetwork, Rejection> {
         if entry.architecture != SUPPORTED_ARCHITECTURE {
             return Err(Rejection::UnsupportedArchitecture(entry.architecture.clone()));
         }
+        check_interval(entry, interval)?;
         let path = self.root.join(&entry.file);
         let size = fs::metadata(&path).map_err(|error| read_rejection(&error))?.len();
         let size = usize::try_from(size).unwrap_or(usize::MAX);
@@ -206,6 +225,20 @@ impl ModelPack {
     }
 }
 
+fn check_interval(entry: &ModelEntry, interval: Option<Duration>) -> Result<(), Rejection> {
+    let (Some(expected_ms), Some(interval)) = (entry.input.interval_ms, interval) else {
+        return Ok(());
+    };
+    let actual_ms = interval.as_millis();
+    if u128::from(expected_ms) == actual_ms {
+        return Ok(());
+    }
+    Err(Rejection::IntervalMismatch {
+        expected_ms,
+        actual_ms: u64::try_from(actual_ms).unwrap_or(u64::MAX),
+    })
+}
+
 fn digest_matches(entry: &ModelEntry, actual: &str) -> Result<(), Rejection> {
     if entry.sha256.eq_ignore_ascii_case(actual) {
         return Ok(());
@@ -227,8 +260,9 @@ fn read_rejection(error: &io::Error) -> Rejection {
 #[cfg(test)]
 mod tests {
     use std::fs;
+    use std::time::Duration;
 
-    use super::{ModelPack, Rejection};
+    use super::{ModelPack, RejectedModel, Rejection};
     use crate::testing::pack::{Spec, demo_weights, write_pack};
     use crate::testing::safetensors_bytes;
     use crate::{MemoryBudget, Model, ModelError, PackError, Tier};
@@ -238,6 +272,77 @@ mod tests {
         write_pack(directory.path(), 1, specs);
         let pack = ModelPack::open(directory.path()).unwrap();
         (directory, pack)
+    }
+
+    fn paced(id: &'static str, file: &'static str, interval_ms: u64) -> Spec<'static> {
+        Spec { interval_ms: Some(interval_ms), ..Spec::valid(id, file) }
+    }
+
+    #[test]
+    fn a_model_trained_at_another_interval_is_rejected_with_both_intervals() {
+        let (_directory, pack) = open(&[paced("nano-memory", "memory.safetensors", 1_000)]);
+        let report = pack.load_at(MemoryBudget::from_megabytes(1), Duration::from_secs(10));
+        assert!(report.loaded.is_empty());
+        assert_eq!(
+            report.rejected,
+            vec![RejectedModel {
+                id: "nano-memory".to_owned(),
+                reason: Rejection::IntervalMismatch { expected_ms: 1_000, actual_ms: 10_000 },
+            }]
+        );
+        assert_eq!(report.used_bytes, 0);
+    }
+
+    #[test]
+    fn a_model_trained_at_the_same_interval_loads() {
+        let (_directory, pack) = open(&[paced("nano-memory", "memory.safetensors", 10_000)]);
+        let report = pack.load_at(MemoryBudget::from_megabytes(1), Duration::from_secs(10));
+        assert_eq!(report.rejected, Vec::new());
+        assert_eq!(report.loaded.len(), 1);
+    }
+
+    #[test]
+    fn an_interval_that_differs_by_a_millisecond_is_rejected() {
+        let (_directory, pack) = open(&[paced("nano-memory", "memory.safetensors", 10_000)]);
+        let report = pack.load_at(MemoryBudget::from_megabytes(1), Duration::from_millis(10_001));
+        assert_eq!(report.loaded.len(), 0);
+        assert_eq!(report.rejected.len(), 1);
+    }
+
+    #[test]
+    fn a_model_without_an_interval_loads_at_any_interval() {
+        let (_directory, pack) = open(&[Spec::valid("nano-memory", "memory.safetensors")]);
+        let report = pack.load_at(MemoryBudget::from_megabytes(1), Duration::from_secs(3));
+        assert_eq!(report.rejected, Vec::new());
+        assert_eq!(report.loaded.len(), 1);
+    }
+
+    #[test]
+    fn loading_without_an_interval_to_compare_skips_the_check() {
+        let (_directory, pack) = open(&[paced("nano-memory", "memory.safetensors", 1_000)]);
+        let report = pack.load(MemoryBudget::from_megabytes(1));
+        assert_eq!(report.rejected, Vec::new());
+        assert_eq!(report.loaded.len(), 1);
+    }
+
+    #[test]
+    fn a_mismatched_model_does_not_use_the_budget_of_the_ones_that_load() {
+        let (_directory, pack) = open(&[
+            paced("nano-memory", "memory.safetensors", 1_000),
+            paced("nano-cpu", "cpu.safetensors", 10_000),
+        ]);
+        let report = pack.load_at(MemoryBudget::from_megabytes(1), Duration::from_secs(10));
+        assert_eq!(report.loaded.len(), 1);
+        assert_eq!(report.loaded[0].entry.id, "nano-cpu");
+        assert_eq!(report.rejected.len(), 1);
+        assert_eq!(report.used_bytes, report.loaded[0].network.memory_bytes());
+    }
+
+    #[test]
+    fn a_manifest_with_a_zero_interval_is_invalid() {
+        let directory = tempfile::tempdir().unwrap();
+        write_pack(directory.path(), 1, &[paced("nano-memory", "memory.safetensors", 0)]);
+        assert!(matches!(ModelPack::open(directory.path()), Err(PackError::Invalid(_))));
     }
 
     #[test]
