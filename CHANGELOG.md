@@ -23,6 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- The filesystem collector keeps its `statvfs` probe threads between rounds instead of starting one for each mount in every round. A round of the collector over 8 simulated mounts went from about 207 to 47 microseconds of wall time and from about 510 to 101 of CPU, the agent at an interval of one second from 0.53% to 0.57% of a core down to 0.35% to 0.38% in paired runs, and the agent now has 10 threads on a host with 8 mounts instead of 2. A mount whose call does not return still holds its thread, is reported as stuck and is not probed again until the call returns (`sysora-collectors`).
 - The Kubernetes kustomization pins the image to the pre-release `0.1.0-alpha.1` instead of a placeholder tag.
 - `sysora doctor` shows the configuration line as information when no configuration file was found, as `` built-in defaults, no file found, `sysora init` creates one ``, and as a pass only when a file was loaded. The counts in its summary change with it (`sysora-cli`).
 - A command that the user cancels exits with 130. Only the setup of `sysora init` and the menu can be cancelled, with Esc, Ctrl-C, SIGINT, SIGTERM or SIGHUP, and they write nothing (`sysora-cli`).
