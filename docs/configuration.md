@@ -530,6 +530,8 @@ raise_after = 1
 clear_after = 2
 ```
 
+The default rule `storage.read_only` is an onset rule, because the root of a container run with `--read-only` is read-only from the start, and so is `/etc/hostname`, which Docker mounts into it. To get back the level-based rule of `0.1.0-alpha.2`, in which every read-only filesystem raises a warning, replace the default by its id with a rule that leaves `signal` at `"latest"` ([Replacing a default rule](#replacing-a-default-rule)).
+
 ### Forecast rules
 
 A forecast rule fits a straight line through the newest `window` points and estimates when the series reaches `limit`. It raises a finding when that time is within the horizon.
