@@ -76,15 +76,15 @@ Installing the package never downloads heavy models and never installs a privile
 
 ## First run
 
-Installing, setting up, checking a host, and starting and stopping the agent in the background exist. While every version is a pre-release, ask npm for the `next` tag:
+In the repository, installing, setting up, checking a host, and starting and stopping the agent in the background exist. The npm package `0.1.0-alpha.1` has the install and the checks. While every version is a pre-release, ask npm for the `next` tag:
 
 ```console
 $ npm install -g sysora@next
-$ sysora init
+$ sysora version
 $ sysora doctor
 ```
 
-npm runs no install script and downloads nothing beyond the packages, so nothing is set up at install time. The setup starts on the first `sysora` run: `sysora init` asks a few questions and writes a configuration file, and `sysora` alone on a terminal, before any configuration file exists, opens a menu that offers the same setup. It offers only the settings that the agent reads today, see [cli.md](cli.md#init). `0.1.0-alpha.1`, the version that `@next` installs, has neither `init` nor the menu, and it has none of `agent start`, `agent stop`, `stop`, `incidents`, `diagnose` and `models install`. A build from source has all of them. `sysora agent start` runs the agent in the background as the current user, and `sysora stop` stops it, see [cli.md](cli.md#agent-start). Under a service manager the unit starts the agent instead, see [Deployment](deployment.md#bare-metal-or-vm-with-systemd).
+npm runs no install script and downloads nothing beyond the packages, so nothing is set up at install time. In a build of the repository the setup is a command: `sysora init` asks a few questions and writes a configuration file, and `sysora` alone on a terminal, before any configuration file exists, opens a menu that offers the same setup. It offers only the settings that the agent reads today, see [cli.md](cli.md#init). `0.1.0-alpha.1`, the version that `@next` installs, has neither `init` nor the menu, and it has none of `agent start`, `agent stop`, `stop`, `incidents`, `diagnose` and `models install`. A build from source has all of them. `sysora agent start` runs the agent in the background as the current user, and `sysora stop` stops it, see [cli.md](cli.md#agent-start). Under a service manager the unit starts the agent instead, see [Deployment](deployment.md#bare-metal-or-vm-with-systemd).
 
 Conceptual. The first run is meant to end with an agent that already has its small models, because they ship in the package:
 
