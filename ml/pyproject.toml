@@ -38,6 +38,7 @@ max-args = 8
 "tests/**" = ["S101", "S311", "PLR2004", "ANN401"]
 "src/sysora_ml/evaluation/metrics.py" = ["S311"]
 "src/sysora_ml/training/dataset.py" = ["S311"]
+"src/sysora_ml/training/command.py" = ["PLC0415"]
 
 [tool.mypy]
 python_version = "3.11"
