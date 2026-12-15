@@ -48,6 +48,7 @@ impl Default for FilesystemSettings {
                 "/var/lib/containerd",
                 "/var/lib/kubelet/pods",
                 "/var/lib/kubelet/plugins",
+                "/tmp/containerd-mount*",
             ]),
             max_mounts: 64,
             probe_deadline: Duration::from_secs(1),
@@ -84,7 +85,10 @@ fn parse_mounts(text: &str) -> Vec<MountEntry> {
 }
 
 fn is_excluded(mount_point: &str, prefixes: &[String]) -> bool {
-    prefixes.iter().any(|prefix| Path::new(mount_point).starts_with(prefix))
+    prefixes.iter().any(|prefix| match prefix.strip_suffix('*') {
+        Some(stem) => mount_point.starts_with(stem),
+        None => Path::new(mount_point).starts_with(prefix),
+    })
 }
 
 fn select(mounts: Vec<MountEntry>, settings: &FilesystemSettings) -> Vec<MountEntry> {
@@ -416,8 +420,8 @@ mod tests {
     use sysora_telemetry::{CapabilityState, Reason, ReasonCode, Sample};
 
     use super::{
-        FilesystemCollector, FilesystemSettings, FsStats, Measurement, Stat, measure, parse_mounts,
-        select, stat_filesystem,
+        FilesystemCollector, FilesystemSettings, FsStats, Measurement, Stat, is_excluded, measure,
+        parse_mounts, select, stat_filesystem,
     };
     use crate::testing::{FakeHost, assert_close, count, degradations, find, signals, value_where};
     use crate::{CollectContext, Collector, Note};
@@ -506,6 +510,35 @@ broken line
         let selected = select(mounts, &settings(64));
         assert_eq!(selected.len(), 1);
         assert_eq!(selected[0].mount_point, "/devices");
+    }
+
+    #[test]
+    fn a_trailing_star_matches_names_that_start_with_the_text_before_it() {
+        let prefixes = vec!["/tmp/containerd-mount*".to_owned()];
+        assert!(is_excluded("/tmp/containerd-mount4164821415", &prefixes));
+        assert!(is_excluded("/tmp/containerd-mount", &prefixes));
+        assert!(is_excluded("/tmp/containerd-mount4164821415/inner", &prefixes));
+        assert!(!is_excluded("/tmp/containerd", &prefixes));
+        assert!(!is_excluded("/tmp", &prefixes));
+        assert!(!is_excluded("/mnt/containerd-mount1", &prefixes));
+    }
+
+    #[test]
+    fn a_prefix_without_a_star_still_matches_whole_components() {
+        let prefixes = vec!["/tmp/containerd-mount".to_owned()];
+        assert!(!is_excluded("/tmp/containerd-mount4164821415", &prefixes));
+        assert!(is_excluded("/tmp/containerd-mount/inner", &prefixes));
+    }
+
+    #[test]
+    fn the_default_settings_skip_the_transient_mounts_of_containerd() {
+        let mounts = parse_mounts(
+            "overlay /tmp/containerd-mount4164821415 overlay ro,relatime 0 0\n\
+             /dev/sda1 /tmp ext4 rw 0 0\n",
+        );
+        let selected = select(mounts, &settings(64));
+        assert_eq!(selected.len(), 1);
+        assert_eq!(selected[0].mount_point, "/tmp");
     }
 
     #[test]
