@@ -294,7 +294,7 @@ What exists in v0.1:
 | Bound label cardinality | Implemented. The store holds at most `store.max_series` series, and each collector caps the mounts, devices, interfaces or cgroups it measures. |
 | Watchdog, graceful shutdown and a health check | Graceful shutdown and the health check are implemented. SIGINT and SIGTERM flush the sinks and write a final status, and `sysora health` reads the status file. The status file also names the process of the agent in `pid`, and `sysora stop` uses it to find the agent, see [`agent stop` and `stop`](cli.md#agent-stop-and-stop). There is no watchdog. |
 
-**Threads.** The agent has its main thread and `sysora-signals`. Two collectors add short-lived threads inside a round, so that a read that blocks cannot stop it. The filesystem collector starts `sysora-statvfs`, one thread for each mount it probes, and starts all the threads of a batch before it reads any result, so up to `collectors.filesystem.max_mounts` of them can exist at the same time. When `collectors.cgroup.names` is enabled, the cgroup collector starts `sysora-container-names` for the request to the container runtime, at most once per `retry` while a container has no name and never more than one at a time, see [`collectors.cgroup.names`](configuration.md#collectorscgroupnames). Verify: the systemd unit sets `TasksMax=64`, which is also the default of `max_mounts`, so a host with many mounts may be unable to start every probe. The mount would then be skipped and the filesystem collector reported degraded. This comes from reading the code and has not been tested on such a host.
+**Threads.** The agent has its main thread and `sysora-signals`. Two collectors do reads that can block, each on a thread of its own, so that a blocked read cannot stop a round. The filesystem collector keeps a pool of `sysora-statvfs` threads between rounds. It takes an idle thread for each mount it probes, starts a new thread only when none is idle, starts all the probes of a batch before it reads any result, and keeps at most `collectors.filesystem.max_mounts` threads idle. A thread whose `statvfs` has not returned by `probe_deadline` stays with its mount, which is reported as stuck and is not probed again until the call returns. With the 8 mounts of the development machine the agent has 10 threads from its first round and starts no other thread afterwards. When `collectors.cgroup.names` is enabled, the cgroup collector starts `sysora-container-names` for the request to the container runtime, at most once per `retry` while a container has no name and never more than one at a time, see [`collectors.cgroup.names`](configuration.md#collectorscgroupnames). Verify: the systemd unit sets `TasksMax=64`, which is also the default of `max_mounts`, so a host with many mounts may be unable to start every probe thread. The mount would then be skipped and the filesystem collector reported degraded. This comes from reading the code and has not been tested on such a host.
 
 ## Initial targets (to validate, not guarantees)
 
@@ -341,9 +341,39 @@ The M0 target is at most 0.5 MiB more resident memory and 0.05% of a core more t
 What the two builds show about the cause is partial:
 
 - **Memory.** One sample of each agent, 15 s after the start at a one second interval, split by `/proc/<pid>/status`: file-backed pages went from 4,644 kB to 5,212 kB and anonymous pages from 512 kB to 736 kB. Of the 792 kB more, 568 kB is file-backed, which is about the size of the growth of the binary, 527 KB.
-- **CPU.** A count of system calls over 12 rounds at one second, made with `strace -c -f`, shows 97 `clone3` calls in the current agent and none in v0.1. The filesystem collector starts one thread for each mount in every round, 8 on this machine, to probe it under a deadline, and each thread takes about a dozen system calls to start and to end (`mmap`, `mprotect`, `sigaltstack`, `rt_sigprocmask`, `set_robust_list`, `munmap`, `madvise` and others). The time that `strace` attributes to those extra calls adds up to a few milliseconds a second, which is the order of the difference at one second. This is the likely cause. It was not confirmed by changing the code, and a pool of probe threads that live across rounds, which would remove the cost, has not been built.
+- **CPU.** A count of system calls over 12 rounds at one second, made with `strace -c -f`, shows 97 `clone3` calls in the current agent and none in v0.1. The filesystem collector starts one thread for each mount in every round, 8 on this machine, to probe it under a deadline, and each thread takes about a dozen system calls to start and to end (`mmap`, `mprotect`, `sigaltstack`, `rt_sigprocmask`, `set_robust_list`, `munmap`, `madvise` and others). The time that `strace` attributes to those extra calls adds up to a few milliseconds a second, which is the order of the difference at one second. This was the likely cause. A pool of probe threads that live across rounds was built afterwards, and [the probe pool](#the-probe-pool) shows that it removed the difference at one second.
 
-What this does not show: other machines and kernels, a loaded model pack, a host with many mounts, where the number of probe threads in every round grows up to `collectors.filesystem.max_mounts`, and a 2 GB or 4 GB host. Five pairs give no interval for the difference.
+What this does not show: other machines and kernels, a loaded model pack, a host with many mounts, where the number of probe threads started in every round grew up to `collectors.filesystem.max_mounts`, and a 2 GB or 4 GB host. Five pairs give no interval for the difference.
+
+### The probe pool
+
+The filesystem collector now keeps its `statvfs` threads between rounds, see [Performance and isolation](#performance-and-isolation). Two comparisons were made on the development machine, with the method of the section above: the agent before the change against the agent after it, and v0.1 against the agent after it. The agent before the change is `main` at commit `a34c0fc` (4,313,400 bytes), the agent after it is commit `708af26` (4,479,288 bytes, which also holds the `completions` command), and v0.1 is commit `dbd0b58` (3,006,696 bytes). The models and the status file were off, the machine had 8 mounts and was in use, and the two agents of a pair ran at the same time.
+
+Before and after the change:
+
+| Interval | Run | Before, CPU | After, CPU | Before, resident | After, resident | Threads |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 s | 120 s | 0.53% | 0.38% | 6.4 MiB | 6.4 MiB | 2, then 10 |
+| 1 s | 120 s | 0.56% | 0.38% | 6.3 MiB | 6.4 MiB | 2, then 10 |
+| 1 s | 120 s | 0.57% | 0.35% | 6.4 MiB | 6.4 MiB | 2, then 10 |
+| 10 s | 300 s | 0.06% | 0.03% | 6.3 MiB | 6.1 MiB | 2, then 10 |
+| 10 s | 300 s | 0.05% | 0.04% | 6.1 MiB | 6.3 MiB | 2, then 10 |
+
+v0.1 and after the change:
+
+| Interval | Run | v0.1, CPU | After, CPU | v0.1, resident | After, resident |
+| --- | --- | --- | --- | --- | --- |
+| 1 s | 120 s | 0.32% | 0.35% | 5.1 MiB | 6.0 MiB |
+| 1 s | 120 s | 0.30% | 0.35% | 5.1 MiB | 6.4 MiB |
+| 1 s | 120 s | 0.31% | 0.35% | 5.1 MiB | 6.3 MiB |
+| 10 s | 300 s | 0.03% | 0.03% | 4.9 MiB | 6.2 MiB |
+| 10 s | 300 s | 0.03% | 0.04% | 4.9 MiB | 6.2 MiB |
+
+- **CPU.** At one second the change cut 0.15 to 0.22 points of a core in the three pairs, and the agent after it uses 0.03 to 0.05 points more than v0.1. At the 10 s default the difference from v0.1 is 0.00 to 0.01 points. The M0 target of 0.05 points is met in all five pairs, and in one of them at the limit, because the figures have a resolution of 0.01 points. This supports the earlier reading that starting a thread for each mount in every round was the cause. `strace -c -f` over about 12 rounds at one second counted 9 `clone3` calls, the 8 probe threads and `sysora-signals`, in place of 97.
+- **Memory.** The change did not move it: the two agents differ by at most 0.2 MiB, in both directions. Against v0.1 the agent uses 0.9 MiB to 1.3 MiB more, so **the memory target is still not met**. The gap is larger than the 0.7 MiB to 0.8 MiB of the earlier measurement, and the binary is 0.9 MB larger than it was then, but the growth was not split by kind for this build, so its cause is not known.
+- **The collector alone.** A throwaway benchmark test that is not in the repository ran the collector over 8 simulated mounts for 20,000 rounds in a release build. A round took 207 to 212 microseconds of wall time and 510 to 526 microseconds of CPU before the change, and 47 microseconds and about 101 microseconds after it.
+
+What this does not show: other machines and kernels, a loaded model pack, a host with many mounts, where the pool holds up to `collectors.filesystem.max_mounts` threads for as long as the agent runs, and a 2 GB or 4 GB host. Five pairs give no interval for the differences.
 
 ### Cross-checking the values
 

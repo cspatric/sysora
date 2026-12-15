@@ -17,6 +17,7 @@ pub mod metric;
 mod network;
 mod parse;
 mod pressure;
+mod probe;
 mod process;
 mod rate;
 mod set;

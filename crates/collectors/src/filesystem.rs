@@ -3,8 +3,6 @@ use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
-use std::thread;
 use std::time::{Duration, Instant};
 
 use rustix::fs::{StatVfs, statvfs};
@@ -17,6 +15,7 @@ use crate::metric::{
     FS_AVAIL_BYTES, FS_INODES_USED_PERCENT, FS_READ_ONLY, FS_SIZE_BYTES, FS_USED_PERCENT,
 };
 use crate::parse::{decode_octal_escapes, owned, read_text};
+use crate::probe::{Pending, Pool, Reply, Task};
 use crate::{CollectContext, CollectError, Collector};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -155,15 +154,10 @@ fn is_negative(printed_unsigned: u64) -> bool {
     printed_unsigned > i64::MAX.unsigned_abs()
 }
 
-type Stat = Arc<dyn Fn(&Path) -> io::Result<FsStats> + Send + Sync>;
-
-struct Probe {
-    receiver: Receiver<io::Result<FsStats>>,
-    started: Instant,
-}
+type Stat = Task<FsStats>;
 
 enum Launch {
-    Started(Receiver<io::Result<FsStats>>),
+    Started(Pending<FsStats>),
     Stuck(Duration),
     Failed(io::Error),
 }
@@ -195,8 +189,8 @@ fn is_inaccessible_overlay(mount: &MountEntry, error: &io::Error) -> bool {
 
 pub struct FilesystemCollector {
     settings: FilesystemSettings,
-    stat: Stat,
-    stuck: HashMap<String, Probe>,
+    pool: Pool<FsStats>,
+    stuck: HashMap<String, Pending<FsStats>>,
 }
 
 impl fmt::Debug for FilesystemCollector {
@@ -270,25 +264,19 @@ impl FilesystemCollector {
     }
 
     fn with_stat(settings: FilesystemSettings, stat: Stat) -> Self {
-        Self { settings, stat, stuck: HashMap::new() }
+        let pool = Pool::new("sysora-statvfs", stat, settings.max_mounts);
+        Self { settings, pool, stuck: HashMap::new() }
     }
 
     fn launch(&mut self, mount_point: &str, path: PathBuf) -> Launch {
-        if let Some(probe) = self.stuck.get(mount_point) {
-            match probe.receiver.try_recv() {
-                Err(TryRecvError::Empty) => return Launch::Stuck(probe.started.elapsed()),
-                Ok(_) | Err(TryRecvError::Disconnected) => {
-                    self.stuck.remove(mount_point);
-                }
-            }
+        let earlier = self.stuck.remove(mount_point);
+        if let Some(pending) = earlier.and_then(|pending| pending.poll(&mut self.pool)) {
+            let elapsed = pending.elapsed();
+            self.stuck.insert(mount_point.to_owned(), pending);
+            return Launch::Stuck(elapsed);
         }
-        let (sender, receiver) = mpsc::channel();
-        let stat = Arc::clone(&self.stat);
-        let spawned = thread::Builder::new().name("sysora-statvfs".to_owned()).spawn(move || {
-            let _ = sender.send(stat(&path));
-        });
-        match spawned {
-            Ok(_) => Launch::Started(receiver),
+        match self.pool.launch(path) {
+            Ok(pending) => Launch::Started(pending),
             Err(error) => Launch::Failed(error),
         }
     }
@@ -305,7 +293,7 @@ impl FilesystemCollector {
         for mount in batch {
             let path = context.paths.host_path(&mount.mount_point);
             match self.launch(&mount.mount_point, path) {
-                Launch::Started(receiver) => started.push((mount, receiver, Instant::now())),
+                Launch::Started(pending) => started.push((mount, pending)),
                 Launch::Stuck(elapsed) => {
                     let detail = format!(
                         "statvfs on {} has not returned for {} s",
@@ -323,11 +311,11 @@ impl FilesystemCollector {
                 }
             }
         }
-        for (mount, receiver, began) in started {
+        for (mount, pending) in started {
             let wait = deadline.saturating_duration_since(Instant::now());
-            match receiver.recv_timeout(wait) {
-                Ok(Ok(stats)) => emit(&mount, stats, buffer, outcome),
-                Ok(Err(error)) => {
+            match pending.wait(wait, &mut self.pool) {
+                Reply::Done(Ok(stats)) => emit(&mount, stats, buffer, outcome),
+                Reply::Done(Err(error)) => {
                     let (state, code) = classify(&error);
                     let detail = format!("statvfs on {}: {error}", mount.mount_point);
                     let reason = Reason::new(code, detail);
@@ -338,7 +326,7 @@ impl FilesystemCollector {
                         outcome.skip(&reason);
                     }
                 }
-                Err(RecvTimeoutError::Timeout) => {
+                Reply::TimedOut(pending) => {
                     let detail = format!(
                         "statvfs on {} did not return within {} ms",
                         mount.mount_point,
@@ -347,9 +335,9 @@ impl FilesystemCollector {
                     let reason = Reason::new(ReasonCode::DeadlineExceeded, detail);
                     note_mount(context, &mount_labels(&mount), CapabilityState::Stuck, &reason);
                     outcome.skip(&reason);
-                    self.stuck.insert(mount.mount_point, Probe { receiver, started: began });
+                    self.stuck.insert(mount.mount_point, pending);
                 }
-                Err(RecvTimeoutError::Disconnected) => {
+                Reply::Lost => {
                     let detail = format!(
                         "the statvfs probe of {} ended without a result",
                         mount.mount_point
@@ -411,6 +399,7 @@ impl Collector for FilesystemCollector {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
     use std::io;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Condvar, Mutex};
@@ -755,6 +744,83 @@ broken line
         }
         assert!(recovered, "the mount was never measured again");
         assert_eq!(hung_probes.load(Ordering::SeqCst), 2);
+    }
+
+    fn recording_threads(threads: &Arc<Mutex<HashSet<thread::ThreadId>>>) -> Stat {
+        let threads = Arc::clone(threads);
+        Arc::new(move |path| {
+            threads.lock().unwrap().insert(thread::current().id());
+            stat_filesystem(path)
+        })
+    }
+
+    #[test]
+    fn the_probe_threads_live_across_rounds() {
+        let host = FakeHost::new();
+        host.proc(
+            "self/mounts",
+            "/dev/sda1 /a ext4 rw 0 0\n/dev/sdb1 /b ext4 rw 0 0\n/dev/sdc1 /c ext4 rw 0 0\n",
+        )
+        .root_dir("a")
+        .root_dir("b")
+        .root_dir("c");
+        let threads = Arc::new(Mutex::new(HashSet::new()));
+        let mut collector = FilesystemCollector::with_stat(quick(8), recording_threads(&threads));
+
+        for round in 0..20 {
+            let samples = collector.collect(&host.context(round)).unwrap();
+            assert_eq!(mounts_measured(&samples), ["/a", "/b", "/c"]);
+        }
+
+        let used = threads.lock().unwrap().len();
+        assert!(used <= 3, "60 probes used {used} threads");
+    }
+
+    #[test]
+    fn a_hung_mount_holds_one_thread_and_the_others_keep_theirs() {
+        let host = FakeHost::new();
+        host.proc(
+            "self/mounts",
+            "/dev/sda1 /a ext4 rw 0 0\n/dev/sdb1 /b ext4 rw 0 0\n/dev/sdc1 /hung ext4 rw 0 0\n",
+        )
+        .root_dir("a")
+        .root_dir("b")
+        .root_dir("hung");
+        let gate = Gate::closed();
+        let threads = Arc::new(Mutex::new(HashSet::new()));
+        let stat: Stat = {
+            let gate = Arc::clone(&gate);
+            let recording = recording_threads(&threads);
+            Arc::new(move |path| {
+                if path.ends_with("hung") {
+                    gate.wait();
+                }
+                recording(path)
+            })
+        };
+        let mut collector = FilesystemCollector::with_stat(quick(8), stat);
+
+        for round in 0..10 {
+            let samples = collector.collect(&host.context(round)).unwrap();
+            assert_eq!(mounts_measured(&samples), ["/a", "/b"], "round {round}");
+        }
+        gate.release();
+        let mut recovered = false;
+        for round in 10..200 {
+            thread::sleep(Duration::from_millis(20));
+            let samples = collector.collect(&host.context(round)).unwrap();
+            if mounts_measured(&samples) == ["/a", "/b", "/hung"] {
+                recovered = true;
+                break;
+            }
+        }
+        assert!(recovered, "the mount was never measured again");
+        for round in 200..210 {
+            collector.collect(&host.context(round)).unwrap();
+        }
+
+        let used = threads.lock().unwrap().len();
+        assert!(used <= 3, "three mounts used {used} threads");
     }
 
     #[test]
