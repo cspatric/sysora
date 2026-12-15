@@ -8,7 +8,7 @@ use sysora_telemetry::Timestamp;
 
 use super::{InstallError, install};
 use crate::args::InstallArgs;
-use crate::testing::write_pack;
+use crate::testing::{write_paced_pack, write_pack};
 use crate::{CliError, Outcome};
 
 fn now() -> Timestamp {
@@ -72,6 +72,19 @@ fn a_verified_pack_is_installed_into_a_directory_that_does_not_exist_yet() {
     assert_eq!(names(target.parent().unwrap()), ["models"]);
     let installed = ModelPack::open(&target).unwrap();
     assert!(installed.verify().iter().all(Verification::is_verified));
+}
+
+#[test]
+fn a_pack_for_another_interval_is_installed_and_the_listing_says_it_will_not_load() {
+    let root = tempfile::tempdir().unwrap();
+    let source = root.path().join("source");
+    fs::create_dir_all(&source).unwrap();
+    write_paced_pack(&source, 1_000);
+    let target = root.path().join("models");
+    let (outcome, printed) = run(&config(&target), &source, false);
+    assert_eq!(outcome.unwrap(), Outcome::Success);
+    assert!(printed.contains("rejected: it was trained on readings 1000 ms apart"), "{printed}");
+    assert_eq!(names(&target), ["manifest.toml", "nano-memory.safetensors"]);
 }
 
 #[test]
