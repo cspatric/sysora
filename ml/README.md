@@ -100,6 +100,10 @@ $ cd ml
 $ PYTHONPATH=src python3 -m sysora_ml fixture --out tests/fixtures/pack
 ```
 
+### Windows
+
+The windows that a model sees have a second fixture. `tests/fixtures/windows/cases.json` is written by hand. Each case lists the interval, the window, the features with their normalization, and the rounds, with the readings and the interruptions of each round and the input that the model must get, or `null` when it must stay silent. `tests/test_windows_contract.py` replays the cases with `replay_windows` and `normalize`, and `crates/agent/tests/windows_contract.rs` replays them through `Agent::replay` with a model that records its input. Nothing generates the file, so a change that alters a window on either side fails until the expectation is changed on purpose, on both sides, in the same commit.
+
 ## Development
 
 The tooling needs Python 3.11 or newer and uses [uv](https://docs.astral.sh/uv/) for the development environment. `uv.lock` pins the linters and the type checker.
