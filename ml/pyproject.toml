@@ -11,11 +11,14 @@ requires-python = ">=3.11"
 license = "Apache-2.0"
 dependencies = []
 
+[project.optional-dependencies]
+train = ["numpy>=1.26"]
+
 [project.scripts]
 sysora-ml = "sysora_ml.cli:main"
 
 [dependency-groups]
-dev = ["mypy>=1.10", "ruff>=0.5"]
+dev = ["mypy>=1.10", "ruff>=0.5", "numpy>=1.26"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/sysora_ml"]
