@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.1.0-alpha.2] - 2026-12-15
+
 ### Added
 
 - `sysora-ml train`, which trains a small perceptron on recorded runs and writes a model pack and a report. It replays each trace into the windows that the agent builds, labels them by a level that a series reaches within a horizon or by a fault timeline, splits whole runs into training, validation and test, fits the network with numpy (the optional `train` extra), chooses the thresholds from the validation windows that are not positive, replays the alarm rule of the agent, and scores the model against two baselines. A figure that cannot be computed is `n/a`, and the report warns about few runs, few hosts and few events, a model that does not beat a baseline, and the interval of the data. No trained model ships ([training a model](docs/training.md), `sysora-ml`).
@@ -114,5 +116,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The npm launcher installed its signal handlers after it started the binary, so a signal that arrived first ended the launcher and left the binary running. It installs them first, and a binary that ends with SIGUSR1 gives the status 138 and no longer starts the Node inspector in the launcher.
 - `scripts/lab-run.sh` read `SYSORA_LAB_CONDITIONS` only when it wrote the timeline, after the whole run, so an unreadable file lost the run. It now refuses that value with exit code 2 before it starts anything.
 
-[Unreleased]: https://github.com/cspatric/sysora/compare/v0.1.0-alpha.1...HEAD
+[Unreleased]: https://github.com/cspatric/sysora/compare/v0.1.0-alpha.2...HEAD
+[0.1.0-alpha.2]: https://github.com/cspatric/sysora/compare/v0.1.0-alpha.1...v0.1.0-alpha.2
 [0.1.0-alpha.1]: https://github.com/cspatric/sysora/releases/tag/v0.1.0-alpha.1
