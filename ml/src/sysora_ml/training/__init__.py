@@ -1,3 +1,4 @@
+from .runs import Run, RunError, discover_runs, load_run
 from .windows import (
     CLOCK_STEP_TOLERANCE_MS,
     DEFAULT_CAPACITY,
@@ -12,6 +13,10 @@ __all__ = [
     "DEFAULT_CAPACITY",
     "FeatureKey",
     "Observation",
+    "Run",
+    "RunError",
     "WindowError",
+    "discover_runs",
+    "load_run",
     "replay_windows",
 ]
