@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - `signal = "onset"` for threshold rules. An onset rule raises when a reading is in a worse severity band than the previous reading, and it lasts while the newest reading stays beyond the limit. A series that is beyond a limit from its first reading, or that comes back beyond it after a gap, raises nothing. The finding names the two readings in its window and carries the previous value as evidence. An onset rule needs `raise_after = 1`, and any other value is an invalid rule.
 
+### Changed
+
+- `storage.read_only` raises when a filesystem turns read-only while the agent is watching it, and no longer for a filesystem that is read-only when the agent first sees it. In `0.1.0-alpha.2`, a container run read-only as in the deployment guide opened a warning and a storage incident within its first minute, for its root and for `/etc/hostname`, which Docker mounts into it. `fs.read_only` still reports the state. The rule is now an onset rule with raise 1 and clear 3, and its description is "A filesystem turned read-only". To get the old rule back, replace it by its id ([docs/configuration.md](docs/configuration.md#threshold-rules)).
+
 ## [0.1.0-alpha.2] - 2026-12-15
 
 ### Added

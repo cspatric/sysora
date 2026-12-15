@@ -70,6 +70,8 @@ fn pairs(notes: &str) -> (BTreeMap<String, String>, Signal, (u32, u32)) {
     for part in notes.split(';').map(str::trim).filter(|part| !part.is_empty()) {
         if part == "increase per round" {
             signal = Signal::Delta;
+        } else if part == "at onset" {
+            signal = Signal::Onset;
         } else if let Some(rest) = part.strip_prefix("labels ") {
             for pair in rest.split(',') {
                 let (key, value) = unquote(pair).split_once('=').expect("a label is key=value");
