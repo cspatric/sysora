@@ -478,7 +478,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-agent"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "safetensors",
  "serde",
@@ -499,7 +499,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-cli"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "clap",
  "clap_complete",
@@ -526,7 +526,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-cloud"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -537,7 +537,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-collectors"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "rustix",
  "serde",
@@ -551,7 +551,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-event-engine"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -560,7 +560,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-host"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "serde",
  "toml",
@@ -568,7 +568,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-models"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "safetensors",
  "serde",
@@ -580,7 +580,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-observers"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -593,7 +593,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-prompt"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "rustix",
  "thiserror",
@@ -601,7 +601,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-telemetry"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "serde",
  "serde_json",
