@@ -481,7 +481,7 @@ A threshold rule compares the latest value with a limit.
 | `comparison` | string | required | `"above"` breaches when the value is greater than the limit. `"below"` breaches when it is smaller. |
 | `warning` | number | none | The warning limit. |
 | `critical` | number | none | The critical limit. |
-| `signal` | string | `"latest"` | `"latest"` compares the newest value. `"delta"` compares the change since the previous round, which suits counters such as `vm.oom_kills_total`. `"onset"` raises only when a reading is in a worse band than the previous one, and then lasts while the newest reading stays beyond the limit, which suits a flag such as `fs.read_only`. |
+| `signal` | string | `"latest"` | `"latest"` compares the newest value. `"delta"` compares the change since the previous round, which suits counters such as `vm.oom_kills_total`. A delta finding says `rose by 1 (above 0)`, and its evidence holds the change as `value` and the counter itself as `latest`. `"onset"` raises only when a reading is in a worse band than the previous one, and then lasts while the newest reading stays beyond the limit, which suits a flag such as `fs.read_only`. |
 
 Set `warning`, `critical` or both. With both, they must be ordered for the comparison: for `"above"`, `warning` is not above `critical`, and for `"below"`, `warning` is not below `critical`.
 

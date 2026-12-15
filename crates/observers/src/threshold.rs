@@ -23,6 +23,7 @@ pub enum Signal {
 struct Observation {
     value: f64,
     previous: Option<f64>,
+    latest: Option<f64>,
     span: Option<Span>,
 }
 
@@ -36,11 +37,16 @@ impl Signal {
         match (self, active) {
             (Self::Delta, _) => {
                 let (previous, latest, span) = last_two(series, freshness)?;
-                Ok(Observation { value: latest - previous, previous: None, span })
+                Ok(Observation {
+                    value: latest - previous,
+                    previous: None,
+                    latest: Some(latest),
+                    span,
+                })
             }
             (Self::Onset, false) => {
                 let (previous, latest, span) = last_two(series, freshness)?;
-                Ok(Observation { value: latest, previous: Some(previous), span })
+                Ok(Observation { value: latest, previous: Some(previous), latest: None, span })
             }
             (Self::Latest | Self::Onset, _) => newest(series, freshness),
         }
@@ -50,7 +56,22 @@ impl Signal {
 fn newest(series: &Series, freshness: Freshness) -> Result<Observation, Skip> {
     let window = observe_window(series, 1, 1, freshness)?;
     let latest = window.last().ok_or(Skip::Insufficient)?;
-    Ok(Observation { value: latest.value, previous: None, span: Span::observed(series, &window) })
+    Ok(Observation {
+        value: latest.value,
+        previous: None,
+        latest: None,
+        span: Span::observed(series, &window),
+    })
+}
+
+fn change_of(value: f64) -> String {
+    if value > 0.0 {
+        format!("rose by {}", number(value))
+    } else if value < 0.0 {
+        format!("fell by {}", number(-value))
+    } else {
+        "did not change".to_owned()
+    }
 }
 
 fn last_two(series: &Series, freshness: Freshness) -> Result<(f64, f64, Option<Span>), Skip> {
@@ -196,15 +217,22 @@ impl ThresholdRule {
         });
         let limit = severity.and_then(|severity| self.limit_for(severity));
         let mut evidence = vec![("value", value)];
+        let reading = match observation.latest {
+            Some(_) => change_of(value),
+            None => format!("is {}", number(value)),
+        };
         let detail = match limit {
             Some(limit) => {
                 evidence.push(("threshold", limit));
-                format!("is {} ({} {})", number(value), self.comparison.word(), number(limit))
+                format!("{reading} ({} {})", self.comparison.word(), number(limit))
             }
-            None => format!("is {}", number(value)),
+            None => reading,
         };
         if let Some(previous) = observation.previous {
             evidence.push(("previous", previous));
+        }
+        if let Some(latest) = observation.latest {
+            evidence.push(("latest", latest));
         }
         Evaluation::new(severity, detail, &evidence).within(observation.span)
     }
@@ -437,6 +465,71 @@ mod tests {
         let phases: Vec<Phase> = findings.iter().map(|finding| finding.phase).collect();
         assert_eq!(phases, [Phase::Raised, Phase::Cleared]);
         assert!((findings[0].evidence["value"] - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_delta_finding_names_the_change_and_keeps_the_counter_as_evidence() {
+        let rule = ThresholdRule::new(
+            "memory.oom_kill",
+            "The kernel killed a process",
+            "vm.oom_kills_total",
+            Domain::Memory,
+            Comparison::Above,
+        )
+        .crit(0.0)
+        .on_delta()
+        .sustain(1, 2);
+        let mut harness = Harness::new();
+        let mut observer = observer(rule);
+        let findings = harness.series(
+            &mut observer,
+            "vm.oom_kills_total",
+            &[310.0, 310.0, 311.0, 311.0, 311.0],
+        );
+        assert_eq!(
+            findings[0].summary,
+            "The kernel killed a process: vm.oom_kills_total rose by 1 (above 0)"
+        );
+        assert!((findings[0].evidence["value"] - 1.0).abs() < 1e-9);
+        assert!((findings[0].evidence["latest"] - 311.0).abs() < 1e-9);
+        assert!((findings[0].evidence["threshold"] - 0.0).abs() < 1e-9);
+        assert_eq!(
+            findings[1].summary,
+            "The kernel killed a process: vm.oom_kills_total is back within limits"
+        );
+        assert!((findings[1].evidence["latest"] - 311.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_delta_that_falls_is_worded_as_a_fall() {
+        let rule = ThresholdRule::new(
+            "storage.shrinking",
+            "Free space is shrinking",
+            "fs.avail_bytes",
+            Domain::Storage,
+            Comparison::Below,
+        )
+        .crit(-1_000.0)
+        .on_delta()
+        .sustain(1, 1);
+        let mut harness = Harness::new();
+        let mut observer = observer(rule);
+        let findings =
+            harness.series(&mut observer, "fs.avail_bytes", &[9_000.0, 9_000.0, 5_000.0]);
+        assert_eq!(findings.len(), 1);
+        assert_eq!(
+            findings[0].summary,
+            "Free space is shrinking: fs.avail_bytes fell by 4000 (below -1000)"
+        );
+    }
+
+    #[test]
+    fn a_latest_rule_still_reads_as_a_value_and_has_no_latest_evidence() {
+        let mut harness = Harness::new();
+        let mut observer = observer(memory_rule());
+        let findings = harness.series(&mut observer, "mem.used_percent", &[91.0, 92.0]);
+        assert_eq!(findings[0].summary, "Memory usage is high: mem.used_percent is 92 (above 90)");
+        assert!(!findings[0].evidence.contains_key("latest"));
     }
 
     #[test]

@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- A finding of a `delta` threshold rule names the change and not the counter. `memory.oom_kill` used to say `vm.oom_kills_total is 1 (above 0)` while the counter stood at 311, which reads as a count of kills. It now says `vm.oom_kills_total rose by 1 (above 0)`, a fall reads `fell by`, and the evidence keeps the counter as `latest` next to `value` (`sysora-observers`).
 - `storage.read_only` raises when a filesystem turns read-only while the agent is watching it, and no longer for a filesystem that is read-only when the agent first sees it. In `0.1.0-alpha.2`, a container run read-only as in the deployment guide opened a warning and a storage incident within its first minute, for its root and for `/etc/hostname`, which Docker mounts into it. `fs.read_only` still reports the state. The rule is now an onset rule with raise 1 and clear 3, and its description is "A filesystem turned read-only". To get the old rule back, replace it by its id ([docs/configuration.md](docs/configuration.md#threshold-rules)).
 
 ## [0.1.0-alpha.2] - 2026-12-15
