@@ -81,6 +81,8 @@ def arguments() -> argparse.ArgumentParser:
     train.add_argument("--patience", type=int, default=20)
     train.add_argument("--warning-rate", type=float, default=0.01)
     train.add_argument("--critical-rate", type=float, default=0.001)
+    train.add_argument("--warning-floor", type=float, default=0.5)
+    train.add_argument("--critical-floor", type=float, default=0.9)
     train.add_argument("--baseline-feature", type=int, default=0)
     train.add_argument(
         "--teacher-weight",
@@ -171,6 +173,8 @@ def run(options: argparse.Namespace) -> int:
             ),
             warning_rate=options.warning_rate,
             critical_rate=options.critical_rate,
+            warning_floor=options.warning_floor,
+            critical_floor=options.critical_floor,
             baseline_feature=options.baseline_feature,
             teacher_weight=options.teacher_weight,
         )

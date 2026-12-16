@@ -109,12 +109,19 @@ def cutoff(negative_scores: Sequence[float], rate: float) -> float:
 
 
 def choose_thresholds(
-    negative_scores: Sequence[float], warning_rate: float = 0.01, critical_rate: float = 0.001
+    negative_scores: Sequence[float],
+    warning_rate: float = 0.01,
+    critical_rate: float = 0.001,
+    *,
+    warning_floor: float = 0.0,
+    critical_floor: float = 0.0,
 ) -> Thresholds:
     if critical_rate > warning_rate:
         raise MetricError("the critical rate cannot be higher than the warning rate")
-    warning = cutoff(negative_scores, warning_rate)
-    critical = max(cutoff(negative_scores, critical_rate), warning)
+    if not (0.0 <= warning_floor <= 1.0 and 0.0 <= critical_floor <= 1.0):
+        raise MetricError("a threshold floor must be between 0 and 1")
+    warning = max(cutoff(negative_scores, warning_rate), warning_floor)
+    critical = max(cutoff(negative_scores, critical_rate), warning, critical_floor)
     thresholds = Thresholds(warning=warning, critical=critical)
     thresholds.validate()
     return thresholds

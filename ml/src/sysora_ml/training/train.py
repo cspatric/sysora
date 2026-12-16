@@ -30,6 +30,8 @@ class TrainConfig:
     mlp: MlpConfig = field(default_factory=MlpConfig)
     warning_rate: float = 0.01
     critical_rate: float = 0.001
+    warning_floor: float = 0.5
+    critical_floor: float = 0.9
     baseline_feature: int = 0
     teacher_weight: float = 0.0
 
@@ -248,7 +250,13 @@ def train(
         for score, label in zip(validation_scores, validation_labels, strict=True)
         if not label
     ]
-    thresholds = choose_thresholds(negatives, config.warning_rate, config.critical_rate)
+    thresholds = choose_thresholds(
+        negatives,
+        config.warning_rate,
+        config.critical_rate,
+        warning_floor=config.warning_floor,
+        critical_floor=config.critical_floor,
+    )
     train_labels = [example.positive for example in parts["train"]]
     directions = {}
     for label, values in _baseline_scores(train_raw, config.baseline_feature).items():

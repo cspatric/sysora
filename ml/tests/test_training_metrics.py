@@ -110,6 +110,23 @@ class ThresholdTests(unittest.TestCase):
         thresholds = choose_thresholds([0.1, 0.2, 0.3, 0.4], 0.25, 0.25)
         self.assertEqual(thresholds.warning, thresholds.critical)
 
+    def test_floors_keep_thresholds_off_a_tight_negative_tail(self) -> None:
+        negatives = [index / 1_000_000 for index in range(1_000)]
+        bare = choose_thresholds(negatives)
+        self.assertLess(bare.critical, 0.01)
+        floored = choose_thresholds(negatives, warning_floor=0.5, critical_floor=0.9)
+        self.assertEqual((floored.warning, floored.critical), (0.5, 0.9))
+        high = choose_thresholds([0.95, 0.97, 0.99], 0.4, 0.4, warning_floor=0.5)
+        self.assertGreater(high.warning, 0.95)
+
+    def test_floors_are_scores(self) -> None:
+        low = choose_thresholds([0.1, 0.2], 0.5, 0.5, warning_floor=0.9, critical_floor=0.5)
+        self.assertEqual((low.warning, low.critical), (0.9, 0.9))
+        with self.assertRaises(MetricError):
+            choose_thresholds([0.1, 0.2], critical_floor=1.5)
+        with self.assertRaises(MetricError):
+            choose_thresholds([0.1, 0.2], warning_floor=-0.1)
+
     def test_the_critical_rate_cannot_exceed_the_warning_rate(self) -> None:
         with self.assertRaises(MetricError):
             choose_thresholds([0.1, 0.2], 0.01, 0.1)

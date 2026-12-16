@@ -44,6 +44,7 @@ $ uv run sysora-ml train --runs runs --out model \
 | `--activation` | `relu` | `relu` or `tanh`. |
 | `--learning-rate`, `--weight-decay`, `--batch-size`, `--max-epochs`, `--patience` | `0.001`, `0.0001`, 64, 300, 20 | The optimizer. |
 | `--warning-rate`, `--critical-rate` | `0.01`, `0.001` | The share of validation windows that are not positive which may reach each threshold. |
+| `--warning-floor`, `--critical-floor` | `0.5`, `0.9` | The lowest each threshold may be, whatever the rates give. |
 | `--baseline-feature` | 0 | The position of the feature that the baselines use. |
 
 ## Windows
@@ -116,7 +117,7 @@ The score is a ranking of windows. It is not a probability, and it is not calibr
 
 ## Thresholds
 
-The warning and critical thresholds come from the scores that the trained model gives to the validation windows that are not positive. A threshold is the lowest score, rounded up to six decimals, that at most `floor(rate × N)` of those `N` windows reach. `--warning-rate` and `--critical-rate` set the rates, 1% and 0.1% by default, and the critical threshold is never below the warning threshold.
+The warning and critical thresholds come from the scores that the trained model gives to the validation windows that are not positive. A threshold is the lowest score, rounded up to six decimals, that at most `floor(rate × N)` of those `N` windows reach. `--warning-rate` and `--critical-rate` set the rates, 1% and 0.1% by default, and the critical threshold is never below the warning threshold. A threshold is also never below its floor, `--warning-floor` and `--critical-floor`, 0.5 and 0.9 by default. The class weights make the loss balanced, so 0.5 is the score where the network leans to neither class. When a model separates the validation windows almost perfectly, the windows that are not positive score near zero, the rates put the thresholds inside that noise, and a new run or a new host crosses them for no reason; the floor keeps a threshold where the network has to lean to a fault.
 
 This turns a tolerance for false windows into a number. It does not turn it into a false alarm rate for the agent, because the agent raises a finding only after consecutive rounds. The [report](#the-report) replays that rule to estimate the false alarms per hour. The validation runs also decide when training stops, so their figures flatter the model, and the test split is the one to read.
 

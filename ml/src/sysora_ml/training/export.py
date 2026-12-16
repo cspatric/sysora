@@ -124,6 +124,8 @@ def build_report(
                 "critical": trained.thresholds.critical,
                 "warning_rate": config.warning_rate,
                 "critical_rate": config.critical_rate,
+                "warning_floor": config.warning_floor,
+                "critical_floor": config.critical_floor,
             },
         },
         "label_rule": rule.describe(),
