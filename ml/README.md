@@ -27,6 +27,8 @@ The manifest declares each model's tier, domain, input window, per-feature norma
 | `sysora_ml.evaluation` | Reads traces, alerts and fault timelines, scores alerts per event with bootstrap intervals, runs the baseline B1 and compares two detectors on the same runs ([evaluating a detector](../docs/evaluation.md)) |
 | `sysora_ml.teacher` | Scores every round of recorded runs with a forecasting model, `amazon/chronos-bolt-tiny`, and writes the teacher file that training mixes into its labels ([distillation](../docs/training.md#distillation-from-a-forecasting-model)) |
 | `sysora_ml.training` | Replays traces into the windows the agent sees, labels them, splits the runs, trains a perceptron with numpy, scores it against two baselines and writes a pack and a report ([training a model](../docs/training.md)) |
+| `sysora_ml.augment` | Writes copies of recorded runs with the level and the rise of `mem.used_percent` changed, and benign rises added ([a second run](../docs/training.md#a-second-run)) |
+| `sysora_ml.sweep` | Scores runs with a model of a pack and counts the alarms of the agent's rule at each threshold |
 | `sysora_ml.cli` | The `sysora-ml` command |
 
 ## Building a pack
@@ -82,6 +84,8 @@ every model verified
 | `compare` | Compares the alerts of a detector with a baseline, or with other alerts, on the same runs |
 | `teach` | Scores every round of recorded runs with a forecasting model, for distillation. It needs the `teacher` extra |
 | `train` | Trains a small model on recorded runs and writes it as a model pack. It needs the `train` extra |
+| `augment` | Writes level-shifted and scaled copies of recorded runs, with benign memory rises, for a memory model |
+| `sweep` | Compares thresholds of a model by the alarms they raise on runs. It needs the `train` extra |
 
 ## Training a model
 
