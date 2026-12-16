@@ -2,7 +2,7 @@
 
 `sysora-ml train` turns recorded runs into a model pack and a report. It is the training half of the path that [Observers](observers.md#how-a-model-is-trained-and-exported) describes. The [recorder](recording.md) provides the data, this page says how a model is made from it, and [evaluating a detector](evaluation.md) judges a detector on runs it has not seen. The code lives in `ml/src/sysora_ml/training/` and its one dependency is numpy.
 
-No dataset is published. The pipeline is tested on synthetic runs, and [A first run](#a-first-run) used it once on recordings from one host, where it showed that the pipeline works from a trace to a pack the agent loads and that a CPU model was no better than a threshold. A second run, on Lab recordings at the default interval of ten seconds, made the pack in [`models/sysora-trained`](../models/sysora-trained/README.md). Its card gives the data, the selection and the results, with Lab evidence only. The report is built so that it says so when a model does not beat a simple baseline.
+No dataset is published. The pipeline is tested on synthetic runs, and [A first run](#a-first-run) used it once on recordings from one host, where it showed that the pipeline works from a trace to a pack the agent loads and that a CPU model was no better than a threshold. A second run, on 80 runs recorded at the default interval of ten seconds in four Lab virtual machines, trained the pack that ships, `sysora-trained`, and [its card](../models/sysora-trained/README.md) gives the data, the selection and the results, with Lab evidence only. The report is built so that it says so when a model does not beat a simple baseline, and only a replay against the default rules, in [evaluating a detector](evaluation.md), shows whether a model finds anything that the statistical observers miss.
 
 ## What you need
 
@@ -31,6 +31,7 @@ $ uv run sysora-ml train --runs runs --out model \
 | `--out DIR` | required | Receives `DIR/pack` and `DIR/report.json`. |
 | `--id`, `--domain`, `--license` | required | The model id, the domain of the findings it raises, and the license of the weights. The domain is one of those of the agent: `memory`, `cpu`, `storage`, `network`, `kernel`, `container`, `agent` or `other`. |
 | `--tier` | `nano` | The tier written in the manifest. |
+| `--pack-name`, `--pack-version` | the `--id`, `0.1.0` | The name and the version of the pack in its manifest, which `sysora models list` prints. |
 | `--feature SERIES` | required | An input series, such as `mem.used_percent` or `pressure.some_avg10{resource="memory"}`. Repeatable. The first one is the one the baselines look at. |
 | `--window N` | 30 | Points of each series that the model sees. |
 | `--label` | required | `future-level` or `faults`. See [Labels](#labels). |
@@ -85,10 +86,11 @@ This labels the state of the fault, which is detection and not prediction. A win
 A pretrained forecasting model cannot run in the agent, which runs only multilayer perceptrons. It can still teach one. `sysora-ml teach` replays each run, asks the model to forecast every point of every feature from the points before it, and writes `teacher.json` next to the trace: for each round, how far the actual value fell from the forecast median, in units of the spread between the 10% and 90% quantiles, the worst over the features. A point that the model did not expect scores high.
 
 ```console
-$ pip install 'sysora-ml[teacher]'
-$ sysora-ml teach --runs runs --feature mem.used_percent \
+$ cd ml
+$ uv sync --extra teacher
+$ uv run sysora-ml teach --runs runs --feature mem.used_percent \
     --feature 'pressure.some_stall_percent{resource="memory"}' --context 64
-$ sysora-ml train --runs runs ... --teacher-weight 0.3
+$ uv run sysora-ml train --runs runs ... --teacher-weight 0.3
 ```
 
 `--name` writes another file than `teacher.json`, so that each model of a pack can learn from a teacher of its own features, and `train --teacher-file` reads it. The default model is `amazon/chronos-bolt-tiny` at the revision pinned in [third-party models](third-party-models.md#pinned-revisions), under Apache-2.0, and `--model` and `--revision` choose another. The extra `teacher` installs torch and `chronos-forecasting`, which the agent never loads. `--context` is the most history a forecast sees: a round gets a score once its feature has two points without an interruption, and the context grows from there up to that length.
@@ -151,7 +153,7 @@ The command adds a warning in these cases:
 - **Behavior in the agent.** The model is trained in `f64` and stored in `f32`, and the agent computes in `f32`. A contract test makes the Rust loader and the Python side agree within `1e-5` on a fixed pack. How the windows are built has its own contract test, described under [Windows](#windows). Neither test runs on each trained pack. To check one, replay a held-out trace through the agent with the pack installed, as in [A first run](#a-first-run), and compare.
 - **The alarm replay is an estimate.** It applies the hysteresis of the agent and nothing else. It leaves out the other observers, the rules and the grouping of findings into incidents.
 - **Few runs and one host.** A split of a few runs gives figures without an interval, and one host says nothing about another. `sysora-ml evaluate` computes bootstrap intervals for a detector over runs, and the training report does not.
-- **Injected faults.** The Lab scripts inject a saturated CPU and a memory limit on a cgroup. A model trained on them recognizes those, and nothing here says how it behaves on a real leak, a noisy neighbor or a failing disk.
+- **Injected faults.** The Lab scripts inject four faults: a saturated CPU, a memory limit on a cgroup, a memory leak and a saturated disk. A model trained on them recognizes those, and nothing here says how it behaves on a real leak, a noisy neighbor or a failing disk.
 - **No comparison with the statistical observers of the agent.** The baselines of the report are a threshold and a trend on one series. The [experiment E0](research-plan.md#e0-recorder-replay-and-baselines) baselines run the agent's own detectors, and a model has to beat those before it ships.
 
 ## A first run
@@ -206,4 +208,4 @@ dir = "model/pack"
 $ sysora replay runs/cpu-burn-4/trace.jsonl --config replay.toml --format json | grep '"observer":"model"'
 ```
 
-Keep the report with the pack. Nothing in the repository holds weights, and a pack that you train is yours to license and publish.
+Keep the report with the pack. A pack that you train is yours to license and publish. The only weights in the repository are those of `sysora-trained`, in `models/`.

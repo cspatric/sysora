@@ -2,9 +2,9 @@
 
 The `sysora` binary comes from the `sysora-cli` crate. It is a thin shell over the `sysora-agent` library: most commands load the configuration, call the library, and print the result. This page is the command reference. The configuration keys are in [configuration.md](configuration.md).
 
-The version is `0.1.0-alpha.1`, a pre-release. Install it with `npm install -g sysora@next`, or download a static binary from the [release](https://github.com/cspatric/sysora/releases/tag/v0.1.0-alpha.1), or build one from source with `cargo build --release -p sysora-cli`, or run it with `cargo run -p sysora-cli -- <command>`. [Deployment](deployment.md) covers the other ways to install it.
+The version is `0.1.0-alpha.3`, a pre-release. Install it with `npm install -g sysora@next`, or download a static binary from the [release](https://github.com/cspatric/sysora/releases/tag/v0.1.0-alpha.3), or build one from source with `cargo build --release -p sysora-cli`, or run it with `cargo run -p sysora-cli -- <command>`. [Deployment](deployment.md) covers the other ways to install it.
 
-This page describes the repository. These are not in the `0.1.0-alpha.1` binaries: the commands `init`, `agent start`, `agent stop`, `stop`, `incidents`, `diagnose`, `models install` and `completions`, the first-run menu, the user configuration file, exit code 130, the `pid` field of the status file, and the `[info]` line that `doctor` prints when no configuration file exists. They need a build from source, or a pre-release newer than `0.1.0-alpha.1`.
+This page describes the repository. These came in `0.1.0-alpha.2`, and the `0.1.0-alpha.1` binaries do not have them: the commands `init`, `agent start`, `agent stop`, `stop`, `incidents`, `diagnose`, `models install` and `completions`, the first-run menu, the user configuration file, exit code 130, the `pid` field of the status file, and the `[info]` line that `doctor` prints when no configuration file exists.
 
 ## Conventions
 
@@ -61,7 +61,7 @@ Creates a configuration file with a guided setup. On a terminal it shows a banne
 
 It asks only for settings that the agent reads today: the interval, the collectors, the container groups, the sinks, the status file, the recorder, the logs and the memory for models. Providers, credentials, a language model, remediation and operator authority are not offered, because nothing reads them yet. They are Conceptual and wait for [milestone I0](roadmap.md#i0-providers-credentials-and-sysora-init) and [ADR 0018](adr/0018-operator-authority-in-a-policy-file.md). [ADR 0019](adr/0019-interactive-setup-in-the-cli.md) records why the setup is a command of the binary and not an install script.
 
-`init` does not load the current configuration, so it works when the file that exists is broken. To look at the host it runs every collector once, detects the environment, looks for the model pack and checks that the Docker socket exists, all with the built-in paths. It makes no network call and never opens the socket.
+`init` does not load the current configuration, so it works when the file that exists is broken. To look at the host it runs every collector once, detects the environment, looks for the model pack and checks that the Docker socket exists, all with the built-in paths. Like the other commands, it uses the model pack next to its own executable when the built-in model directory does not exist ([ADR 0021](adr/0021-model-pack-next-to-the-binary.md)). It makes no network call and never opens the socket.
 
 ### Options
 
@@ -319,7 +319,7 @@ There is no pid file. The agent records its process id in the status file, in `p
 ```console
 $ sysora status --format json --config /home/me/sysora.toml | head -8
 {
-  "version": "0.1.0-alpha.1",
+  "version": "0.1.0-alpha.3",
   "running": true,
   "pid": 1550857,
   "started_at": 1797285069164,
@@ -801,7 +801,7 @@ The values here are examples.
 | Tag | Meaning |
 | --- | --- |
 | `[ ok ]` | The check passed. |
-| `[info]` | A fact, not a problem. For example, a collector whose data source does not exist here, such as `cgroup` on a host without cgroup v2, shows its reason as `info`. So does a missing model pack: no pack has been published yet, and the agent runs on its statistical observers alone. So does the `configuration` line when no configuration file exists: the agent then runs on its built-in defaults, and the line points to [`sysora init`](#init). |
+| `[info]` | A fact, not a problem. For example, a collector whose data source does not exist here, such as `cgroup` on a host without cgroup v2, shows its reason as `info`. So does a missing model pack, as in a build from source before `models install`: the agent then runs on its statistical observers alone. So does the `configuration` line when no configuration file exists: the agent then runs on its built-in defaults, and the line points to [`sysora init`](#init). |
 | `[warn]` | Something to look at: a degraded collector, a model that the loader rejected, a stale or unreadable status file, no sink configured. |
 | `[FAIL]` | The agent cannot do its job: no collector has a data source (usually `/proc` is not mounted where `paths.proc` points), or the model pack is present but its manifest is invalid. |
 
@@ -843,7 +843,7 @@ nano-io      nano  storage  2113        8.5 KiB   loaded
 69.0 KiB of 100.0 MiB in use
 ```
 
-Without a pack in `models.dir` or next to the binary, both commands report that there is no pack, as the release tarball and the container image do. [observers.md](observers.md#the-model-pack) describes the format and the reasons a model is rejected.
+An install from npm or from the container image carries the pack `sysora-trained` from `0.1.0-alpha.3`, and both commands show its three models. A release tarball carries it in `share/sysora/models` and a checkout of the repository in `models/sysora-trained`, and until [`models install`](#models-install) copies it into the model directory both commands report that there is no pack. [observers.md](observers.md#the-model-pack) describes the format and the reasons a model is rejected.
 
 ### `models install`
 
@@ -940,7 +940,7 @@ An unknown or missing `SHELL` is a usage error and exits 2, with the list of she
 
 ```console
 $ sysora version
-sysora 0.1.0-alpha.1 (x86_64-linux)
+sysora 0.1.0-alpha.3 (x86_64-linux)
 ```
 
 Prints the version and the build target. `sysora --version` prints the version only. `version` does not read the configuration.

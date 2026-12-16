@@ -1,5 +1,13 @@
 pub(crate) fn number(value: f64) -> String {
-    let fixed = format!("{value:.2}");
+    rounded(value, 2)
+}
+
+pub(crate) fn score(value: f64) -> String {
+    rounded(value, 3)
+}
+
+fn rounded(value: f64, places: usize) -> String {
+    let fixed = format!("{value:.places$}");
     let trimmed = if fixed.contains('.') {
         fixed.trim_end_matches('0').trim_end_matches('.')
     } else {
@@ -39,7 +47,7 @@ fn whole_seconds(seconds: f64) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{duration, number};
+    use super::{duration, number, score};
 
     #[test]
     fn numbers_drop_insignificant_zeros() {
@@ -48,6 +56,17 @@ mod tests {
         assert_eq!(number(8_589_934_592.0), "8589934592");
         assert_eq!(number(0.126), "0.13");
         assert_eq!(number(-0.001), "0");
+    }
+
+    #[test]
+    fn scores_keep_three_decimals() {
+        assert_eq!(score(0.99), "0.99");
+        assert_eq!(score(0.995), "0.995");
+        assert_eq!(score(0.9972), "0.997");
+        assert_eq!(score(0.9996), "1");
+        assert_eq!(score(0.0026), "0.003");
+        assert_eq!(score(0.0004), "0");
+        assert_eq!(score(-0.0001), "0");
     }
 
     #[test]

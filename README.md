@@ -2,7 +2,7 @@
 
 **Autonomous infrastructure intelligence for Linux servers.**
 
-> **Status: a proposal with one part built.** The per-host observer agent, version `0.1.0-alpha.1`, exists and runs, and its pre-release is on GitHub, on `ghcr.io` and on npm. Nothing else does: there is no Hub, no LLM and no remediation, no release carries a trained model yet although a first pack is in the repository, and nothing is published to crates.io. Every performance figure in this repository is an experimental *target*, not a result. See [What works today](#what-works-today) and [docs/roadmap.md](docs/roadmap.md) for what is built, what is planned and in what order.
+> **Status: a proposal with one part built.** The per-host observer agent, version `0.1.0-alpha.3`, exists and runs, and its pre-release is on GitHub, on `ghcr.io` and on npm. Nothing else does: there is no Hub, no LLM and no remediation, the only trained models are the three small ones of the `sysora-trained` pack, with Lab evidence only, and nothing is published to crates.io. Every performance figure in this repository is an experimental *target*, not a result. See [What works today](#what-works-today) and [docs/roadmap.md](docs/roadmap.md) for what is built, what is planned and in what order.
 
 Sysora is a planned open-source, local-first, cloud-independent platform that turns Linux servers into a network of distributed intelligence. It aims to continuously observe hosts, predict failures, diagnose root causes, propose and (when explicitly authorized) execute remediations, verify the outcome, and communicate incidents — while connecting infrastructure signals to source code without ever changing production arbitrarily.
 
@@ -14,17 +14,17 @@ The v0.1 observer agent is one Rust binary, `sysora`. It only reads the host. Th
 
 - **Collects.** 13 collectors read procfs, sysfs and cgroup v2, every 10 seconds by default: memory, vmstat, pressure, load, uptime, CPU, filesystems, disks, network interfaces, TCP, kernel limits, cgroups and the agent's own process. They produce 82 metrics, listed in [docs/observability.md](docs/observability.md#what-the-v01-agent-collects).
 - **Detects.** Threshold, forecast, anomaly and shift detectors, with 47 default rules, hysteresis and incidents grouped by domain. The rules are in [docs/configuration.md](docs/configuration.md#default-rules) and can be changed in the configuration file.
-- **Runs small models as observers.** A model pack format, a loader that checks a SHA-256 digest and a memory budget, a pure Rust inference and the model observer exist and are tested with synthetic weights. A first pack of three trained models, `nano-memory`, `nano-cpu` and `nano-io`, is in [`models/sysora-trained`](models/sysora-trained/README.md), with Lab evidence only: nothing shows yet that the models carry over to production hosts. The npm packages carry the pack when they are built with `--models`, and `0.1.0-alpha.1` and `0.1.0-alpha.2` were not. A missing or tampered model is rejected and the agent keeps running ([docs/observers.md](docs/observers.md)).
+- **Runs small models as observers.** A model pack format, a loader that checks a SHA-256 digest and a memory budget, a pure Rust inference and the model observer exist. The pack `sysora-trained` holds three small perceptrons, 69 KiB in all, trained on Lab runs, and the npm packages, the release tarballs and the container image carry it from `0.1.0-alpha.3`. On a held-out Lab host `nano-memory` finds memory leaks that the default rules miss, and `nano-cpu` and `nano-io` find the same faults as the rules, sooner. Nothing yet shows how they do on production hosts ([the model card](models/sysora-trained/README.md)). A missing or tampered model is rejected and the agent keeps running ([docs/observers.md](docs/observers.md)).
 - **Reports.** Findings and incidents are JSON lines on stdout and, optionally, in a rotating file. Logs go to stderr. A status file and `sysora health` serve as a container probe.
 - **Knows where it runs.** It detects the cloud provider, the orchestrator, the container runtime and virtualization offline, with no call to a metadata service. A container can observe its node through host mounts.
 - **Is configured by one strict TOML file.** Unknown keys are errors, and every key has a default except the few that the reference marks as required, such as the `kind` of a sink and the identity of a custom rule ([docs/configuration.md](docs/configuration.md)). `sysora init` writes that file with a guided setup, for the settings that exist today ([docs/cli.md](docs/cli.md#init)).
-- **Has packaging files.** A `Dockerfile`, a hardened systemd unit and a Kubernetes DaemonSet are in the repository, with CI and release workflows. The pre-release `v0.1.0-alpha.1` has static binaries for x86_64 and aarch64 and the image `ghcr.io/cspatric/sysora:0.1.0-alpha.1`. The manifests have not been run on a cluster ([docs/deployment.md](docs/deployment.md)).
+- **Has packaging files.** A `Dockerfile`, a hardened systemd unit and a Kubernetes DaemonSet are in the repository, with CI and release workflows. The pre-release `v0.1.0-alpha.3` has static binaries for x86_64 and aarch64 and the image `ghcr.io/cspatric/sysora:0.1.0-alpha.3`, each with the model pack. The manifests have not been run on a cluster ([docs/deployment.md](docs/deployment.md)).
 
 The agent has not been benchmarked. A first smoke measurement on one machine, with no model pack and no workload, shows about 6 MiB of resident memory and 0.03% of one core at the default interval. The memory is 0.9 MiB to 1.3 MiB more than v0.1 and misses the M0 target of 0.5 MiB ([docs/observability.md](docs/observability.md#the-probe-pool)). The targets for a 4 GB host under a real workload are still unmeasured.
 
 ## What does not exist yet
 
-All of this is Conceptual: the Hub, the gRPC and mTLS transport, the Reasoner and any LLM, remediation, the policy engine and the executor, eBPF and journald collection, configuration reload on SIGHUP, trained model weights, signed releases, the Console and SDK, and the Lab. The agent does not handle SIGHUP: the signal ends it at once, so restart the agent to apply a change to its configuration. [docs/roadmap.md](docs/roadmap.md) has the v0.1 checklist and the milestones after it.
+All of this is Conceptual: the Hub, the gRPC and mTLS transport, the Reasoner and any LLM, remediation, the policy engine and the executor, eBPF and journald collection, configuration reload on SIGHUP, signed releases, the Console and SDK, and a Lab runner for the whole fault catalog. The agent does not handle SIGHUP: the signal ends it at once, so restart the agent to apply a change to its configuration. [docs/roadmap.md](docs/roadmap.md) has the v0.1 checklist and the milestones after it.
 
 ## Quick start
 
@@ -36,9 +36,9 @@ $ sysora version
 $ sysora doctor
 ```
 
-This is a pre-release, and `@next` installs `0.1.0-alpha.1`. npm runs no install script, so nothing is configured when the package is installed, and `sysora doctor` makes no network call. That version has `sysora doctor`, `snapshot`, `run`, `status`, `health`, `config`, `models list`, `models verify`, `replay`, `trace` and `version`. It does not have `sysora init`, the first-run menu, `sysora agent start`, `sysora stop`, `sysora incidents`, `sysora diagnose`, `sysora models install` or `sysora completions`: they are in the repository, so they need a build from source or a pre-release newer than `0.1.0-alpha.1`. With `0.1.0-alpha.1` the agent runs on its built-in defaults, or on a file that you write by hand ([docs/configuration.md](docs/configuration.md)).
+This is a pre-release, and `@next` installs `0.1.0-alpha.3`. npm runs no install script, so nothing is configured when the package is installed, and `sysora doctor` makes no network call. The package carries the model pack `sysora-trained`, and the agent loads it with no configuration. `0.1.0-alpha.1`, which `@next` installed before, has neither the pack nor `sysora init`, the first-run menu, `sysora agent start`, `sysora stop`, `sysora incidents`, `sysora diagnose`, `sysora models install` and `sysora completions`.
 
-To use every command that the repository has today, build from source. You need Linux and a Rust toolchain of version 1.88 or newer. `sysora init` asks a few questions about the host and writes a configuration file, and it offers only the settings that the agent reads today. Run `sysora` alone on a terminal before any configuration file exists, and it opens a menu with the same setup, a host check and the list of commands.
+`sysora init` asks a few questions about the host and writes a configuration file, and it offers only the settings that the agent reads today. Run `sysora` alone on a terminal before any configuration file exists, and it opens a menu with the same setup, a host check and the list of commands. To build from source instead, you need Linux and a Rust toolchain of version 1.88 or newer. A build from source carries no model pack: `sudo target/release/sysora models install models/sysora-trained` puts the one in the repository in `/usr/share/sysora/models`.
 
 ```console
 $ git clone https://github.com/cspatric/sysora
@@ -66,11 +66,11 @@ path = "/tmp/sysora-status.json"
 
 Then run `sysora run --config sysora.toml` in one terminal, and `sysora status --config sysora.toml` in another. [docs/cli.md](docs/cli.md) is the command reference.
 
-**Pre-release binary.** The [release](https://github.com/cspatric/sysora/releases/tag/v0.1.0-alpha.1) has a static binary for x86_64 and one for aarch64. Download the tarball and its `.sha256` file, check it with `sha256sum --check`, unpack it and run `./sysora doctor` in that directory. [docs/deployment.md](docs/deployment.md#bare-metal-or-vm-with-systemd) covers the systemd install.
+**Pre-release binary.** The [release](https://github.com/cspatric/sysora/releases/tag/v0.1.0-alpha.3) has a static binary for x86_64 and one for aarch64, each in a tarball with the model pack in `share/sysora/models`. Download the tarball and its `.sha256` file, check it with `sha256sum --check`, unpack it and run `./sysora doctor` in that directory. `sudo ./sysora models install share/sysora/models` puts the pack in `/usr/share/sysora/models`, where the agent looks for it. [docs/deployment.md](docs/deployment.md#bare-metal-or-vm-with-systemd) covers the systemd install.
 
 **npm.** `npm install -g sysora@next` installs a Node launcher and the static binary for the CPU of the host, x86_64 or aarch64, and needs Node 20 or newer. Use `@next` while every version is a pre-release. It runs no install script, so nothing is configured by the install. The launcher stays resident next to the binary, so run the native binary as a service ([docs/distribution.md](docs/distribution.md#binaries-and-npm)).
 
-**Docker.** `docker pull ghcr.io/cspatric/sysora:0.1.0-alpha.1` pulls the pre-release image, and `make docker` builds `ghcr.io/cspatric/sysora:dev`. [docs/deployment.md](docs/deployment.md#containers-with-docker) shows how to run it read only, and how to observe the host from a container.
+**Docker.** `docker pull ghcr.io/cspatric/sysora:0.1.0-alpha.3` pulls the pre-release image, which carries the model pack, and `make docker` builds `ghcr.io/cspatric/sysora:dev`. [docs/deployment.md](docs/deployment.md#containers-with-docker) shows how to run it read only, and how to observe the host from a container.
 
 **Kubernetes.** `deploy/kubernetes/` holds a DaemonSet that observes each node, with a kustomization that points to the pre-release image. Run `kubectl apply -k deploy/kubernetes`. Read [the security trade-offs of host mounts](docs/deployment.md#security-trade-offs-of-host-mounts) first.
 
@@ -82,7 +82,7 @@ Then run `sysora run --config sysora.toml` in one terminal, and `sysora status -
 - **Self-contained.** No Grafana, Prometheus, OpenTelemetry Collector, Loki, Kafka or cloud service is required. Sysora collects, stores, detects and shows incidents on its own ([ADR 0003](docs/adr/0003-self-contained-observability-stack.md)).
 - **OpenTelemetry is optional.** Installing Sysora must produce value without instrumenting applications.
 - **No mandatory LLM per host.** A single shared central model (for example a quantized ~4B model), a self-hosted endpoint, or an optional external API. Sysora also works with no LLM at all.
-- **Small models included.** The install ships every small model and works offline from the first start. The only model-related setup is connecting the optional large model ([ADR 0006](docs/adr/0006-ship-small-models-with-the-install.md)). The first trained pack is in the repository and in the npm packages that are built with it ([ADR 0021](docs/adr/0021-model-pack-next-to-the-binary.md)), and the release tarball and the container image carry no pack yet.
+- **Small models included.** The install ships every small model and works offline from the first start. The only model-related setup is connecting the optional large model ([ADR 0006](docs/adr/0006-ship-small-models-with-the-install.md)). The models that exist are the three of `sysora-trained`, which the npm packages, the release tarballs and the container image carry.
 - **Lightweight local agent**, including Ubuntu hosts with 4 GB RAM. Applications never depend on the agent to function. The footprint targets are validated only by a first smoke measurement so far ([docs/observability.md](docs/observability.md#first-measurement)).
 - **Models are observers.** A model implements the same `Observer` trait as the statistical detectors and runs in the same pipeline, so a failing model cannot take the agent down ([ADR 0007](docs/adr/0007-models-and-detectors-as-observers.md)).
 - **No external data upload by default.** The v0.1 agent makes no network call.
@@ -133,7 +133,7 @@ These commands exist. [docs/cli.md](docs/cli.md) has the options, the output and
 | `sysora completions` | Print the completion script of bash, elvish, fish, PowerShell or zsh |
 | `sysora version` | Print the version and the build target |
 
-`sysora agent start`, `sysora stop`, `sysora status` and `sysora health` find the agent through the status file, so they need `[status] enabled = true`, which is the default. `sysora init`, the menu, `sysora agent start`, `sysora stop`, `sysora incidents`, `sysora diagnose`, `sysora models install` and `sysora completions` are not in the `0.1.0-alpha.1` binaries.
+`sysora agent start`, `sysora stop`, `sysora status` and `sysora health` find the agent through the status file, so they need `[status] enabled = true`, which is the default. `sysora init`, the menu, `sysora agent start`, `sysora stop`, `sysora incidents`, `sysora diagnose`, `sysora models install` and `sysora completions` came in `0.1.0-alpha.2`, and the `0.1.0-alpha.1` binaries do not have them.
 
 ### Planned CLI (conceptual — does not exist yet)
 
@@ -161,9 +161,9 @@ sysora predict
 | `sysora-agent` | [crates/agent](crates/agent/README.md) | The loop, the configuration, the sinks and the status file |
 | `sysora-prompt` | [crates/prompt](crates/prompt/README.md) | Terminal prompts, a spinner and a virtual screen for tests |
 | `sysora-cli` | [crates/cli](crates/cli/README.md) | The `sysora` binary |
-| `sysora-ml` | [ml](ml/README.md) | Python tooling that builds and verifies model packs, evaluates detectors on recorded runs and trains small models. It made the pack in [`models/sysora-trained`](models/sysora-trained/README.md) |
+| `sysora-ml` | [ml](ml/README.md) | Python tooling that builds and verifies model packs, evaluates detectors on recorded runs and trains small models. It trained the pack in [`models/sysora-trained`](models/sysora-trained/README.md) |
 
-`deploy/` holds the systemd unit, the example configurations and the Kubernetes manifests. `packages/npm/` holds the npm launcher and the scripts that stage and publish the npm packages ([packages/npm](packages/npm/README.md)).
+`deploy/` holds the systemd unit, the example configurations and the Kubernetes manifests. `models/` holds the model pack `sysora-trained` and its card, and `scripts/` the Lab scripts and the measurement scripts. `packages/npm/` holds the npm launcher and the scripts that stage and publish the npm packages ([packages/npm](packages/npm/README.md)).
 
 ## Documentation
 
@@ -178,10 +178,14 @@ sysora predict
 | [docs/configuration.md](docs/configuration.md) | Every key of `sysora.toml`, the default rules and custom rules |
 | [docs/recording.md](docs/recording.md) | The recorder, the trace format and `sysora replay` |
 | [docs/evaluation.md](docs/evaluation.md) | Scoring a detector on a recorded run, with the baseline B1 |
+| [docs/training.md](docs/training.md) | Training a small model on recorded runs with `sysora-ml` |
+| [docs/model-training-plan.md](docs/model-training-plan.md) | The plan for the first host models and how it was carried out |
+| [models/sysora-trained](models/sysora-trained/README.md) | The card of the model pack that ships: data, results and limits |
 | [docs/cli.md](docs/cli.md) | The `sysora` commands, their output and exit codes |
 | [docs/deployment.md](docs/deployment.md) | systemd, Docker and Kubernetes, probes, sizing and host-mount trade-offs |
 | [docs/security.md](docs/security.md) | Autonomy levels, remediation safety, threat model and privacy |
 | [docs/distribution.md](docs/distribution.md) | Release channels, packaging, license proposal and install safety |
+| [docs/releasing.md](docs/releasing.md) | How a version is released: the pull request, the tag, the workflow, npm and the checks |
 | [docs/roadmap.md](docs/roadmap.md) | Two tracks of milestones with experiments, acceptance criteria and budgets, and the v0.1 checklist |
 | [docs/gap-analysis.md](docs/gap-analysis.md) | What v0.1 has and lacks against the autonomy and agent runtime direction, and a metric correctness audit |
 | [docs/autonomy.md](docs/autonomy.md) | Perception, entities and the knowledge graph, host agents and active perception |
@@ -202,6 +206,6 @@ The original (Portuguese) specification that these documents are derived from is
 
 ## Open items
 
-- The name **Sysora** was looked up on registries, GitHub and domains on 2026-12-11 ([naming](docs/naming.md)). The registry names are free, the GitHub account name and the common domains are taken, other products use the name, and no trademark search has been made.
-- Sysora's own code and documentation are licensed under Apache-2.0 ([LICENSE](LICENSE), [ADR 0005](docs/adr/0005-single-monorepo-under-apache-2-0.md)). Dependency, model and dataset licenses are **not** reviewed yet and must be before a release. `deny.toml` checks the licenses of the Rust dependencies in CI.
+- The name **Sysora** was looked up on registries, GitHub and domains on 2026-12-11 ([naming](docs/naming.md)). The registry names were free then, and the project now publishes the npm packages `sysora`, `@sysora/cli-linux-x64` and `@sysora/cli-linux-arm64` and the image `ghcr.io/cspatric/sysora`. The GitHub account name and the common domains are taken, other products use the name, and no trademark search has been made.
+- Sysora's own code and documentation are licensed under Apache-2.0 ([LICENSE](LICENSE), [ADR 0005](docs/adr/0005-single-monorepo-under-apache-2-0.md)). The weights of `sysora-trained` are Apache-2.0 too. `deny.toml` checks the licenses of the Rust dependencies in CI, the npm packages depend only on each other, and the direct dependencies of the training tools are recorded in [third-party models](docs/third-party-models.md#used-for-training). Datasets and the dependencies of those dependencies are not reviewed.
 - Model candidates and external datasets must have their licenses and current revisions verified before use. A first metadata check is in [third-party models](docs/third-party-models.md#additions-of-2026-12-11) and the [research plan](docs/research-plan.md#datasets-and-reference-models).

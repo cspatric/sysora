@@ -57,10 +57,11 @@ Without that setup, publish by hand from the release tarballs, as the first vers
 ```console
 $ sha256sum --check sysora-v<version>-x86_64-unknown-linux-musl.tar.gz.sha256
 $ docker run --rm ghcr.io/cspatric/sysora:<version> version
+$ docker run --rm ghcr.io/cspatric/sysora:<version> models list
 $ npm view sysora@<version> version
 ```
 
-Then install the launcher into an empty directory with `npm install sysora@next`, and run `./node_modules/.bin/sysora doctor` there.
+Then install the launcher into an empty directory with `npm install sysora@next`, and run `./node_modules/.bin/sysora doctor` and `./node_modules/.bin/sysora models list` there. From `0.1.0-alpha.3` both `models list` show the three models of `sysora-trained`, and a list that says there is no pack means that the pack was left out of the image or of the platform packages.
 
 ### 6. Record it
 

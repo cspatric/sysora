@@ -37,17 +37,18 @@ The v0.1 release line builds the per-host part of the first diagram, up to the s
 | Collection from procfs, sysfs, cgroups v2 and PSI | Implemented: 13 collectors | `crates/collectors` |
 | Normalization, bounded windows, trends | Implemented | `crates/telemetry`, `crates/event-engine` |
 | Detectors on the host | Implemented as observers: threshold, forecast, anomaly and shift, with 47 default rules | `crates/observers` |
-| Compact models on the host | The model pack format, the loader, the checks and the inference are implemented and tested with synthetic weights. A first pack of three trained models, with Lab evidence only, is in `models/sysora-trained` | `crates/models`, `ml/`, `models/` |
+| Compact models on the host | The model pack format, the loader, the checks and the inference are implemented and tested with synthetic weights. A first pack of three Nano models, `sysora-trained`, ships, with Lab evidence only | `crates/models`, `ml/`, `models/` |
 | Structured incident | Implemented as records | `crates/observers`, `crates/agent` |
 | Offline detection of the environment | Implemented | `crates/cloud`, `crates/host` |
-| The `sysora` command line | `init`, `agent`, `stop`, `run`, `snapshot`, `status`, `incidents`, `diagnose`, `health`, `doctor`, `config`, `models`, `replay`, `trace` and `version`, and a menu on a first run. `init` asks only for the settings that the agent reads today. `agent start` and `stop` run and stop a background agent, which they find through the status file. `incidents` reads what the agent wrote, and `diagnose` runs a short check of the host | `crates/cli`, `crates/prompt` |
+| The `sysora` command line | `init`, `agent`, `stop`, `run`, `snapshot`, `status`, `incidents`, `diagnose`, `health`, `doctor`, `config`, `models`, `replay`, `trace`, `completions` and `version`, and a menu on a first run. `init` asks only for the settings that the agent reads today. `agent start` and `stop` run and stop a background agent, which they find through the status file. `incidents` reads what the agent wrote, and `diagnose` runs a short check of the host | `crates/cli`, `crates/prompt` |
 | eBPF, journald, systemd and runtime collectors | Conceptual | |
 | Redaction, log fingerprints, adaptive sampling | Conceptual | |
 | Hub, gRPC over mTLS, bounded spool, embedded store | Conceptual | |
 | Investigation orchestrator, Reasoner, Verifier | Conceptual | |
 | Policy engine, restricted executor, remediation | Conceptual | |
 | Console, SDK, notifications | Conceptual | |
-| Lab, Bench, trained models | Conceptual | |
+| Lab | Two scripts inject four faults on the machine they run on, record the run and write its fault timeline. The isolated environment and the rest of the fault catalog are Conceptual | `scripts` |
+| Bench, trained models beyond the first pack | Conceptual | |
 
 The [roadmap](roadmap.md) tracks each item against a milestone.
 
@@ -169,12 +170,12 @@ Where the policy engine is enforced (Hub only, host only, or both) is an **open 
 | Component | Role | In v0.1 |
 |---|---|---|
 | **Sysora Core (Agent)** | Per-host daemon: collection, normalization, redaction, windows, local detection, evidence packaging. | Implemented as `sysora-agent` and the `sysora` binary, without redaction and without eBPF. |
-| **Sysora Nano** | Compact micro-agents (memory, storage, network, process, application) running inside the agent. | The runtime exists. A Nano model is an observer loaded from a model pack. Three trained Nano models exist, with Lab evidence only. |
+| **Sysora Nano** | Compact micro-agents (memory, storage, network, process, application) running inside the agent. | The runtime exists. A Nano model is an observer loaded from a model pack. Three trained Nano models, for memory, CPU and storage, ship in `sysora-trained`, with Lab evidence only. |
 | **Sysora Predictor** | Temporal model for failure and time-to-event prediction. | Conceptual as a model. The forecast detector gives a statistical time-to-limit estimate today. |
 | **Sysora Reasoner / Cortex** | Specialized LLM (1.5B–4B) for diagnosis and tool calling. Has no authority of its own. | Conceptual. |
 | **Sysora Verifier** | Classifier estimating the success chance or risk of a proposed action. Does not replace deterministic policy, tests or approval. | Conceptual. |
 | **Sysora Hub** | Gateway, cross-host correlation, investigation orchestration. | Conceptual. |
-| **Sysora Lab** | Isolated, reproducible fault-injection environment that produces labeled data. | Conceptual. |
+| **Sysora Lab** | Isolated, reproducible fault-injection environment that produces labeled data. | Partly built: two scripts inject four faults and record labeled runs on the machine they run on. The isolated environment is Conceptual. |
 | **Sysora Bench** | Benchmark suite and methodology. | Conceptual. |
 | **Sysora SDK / Console** | Subscribe to predictions and incidents; inspect evidence, risk, action and before/after history. | Conceptual. |
 
@@ -375,8 +376,13 @@ sysora/
     telemetry/ event-engine/ host/ cloud/ collectors/
     models/ observers/ agent/ prompt/ cli/
   ml/
+  models/
+    sysora-trained/
   deploy/
     config/ kubernetes/ systemd/
+  packages/
+    npm/
+  scripts/
   docs/
   .github/workflows/
   Dockerfile
@@ -396,8 +402,10 @@ sysora/
 | `crates/prompt` | Terminal prompts, a spinner and a virtual screen for tests. |
 | `crates/cli` | The `sysora` binary. |
 | `ml/` | Python tooling that builds and verifies model packs, evaluates detectors on recorded runs and trains small perceptrons. |
+| `models/` | The model pack `sysora-trained`, its card and its `NOTICE`. |
 | `deploy/` | The systemd unit, the example configurations and the Kubernetes manifests. |
 | `packages/npm` | The npm launcher, the scripts that stage and publish the npm packages, and their tests. |
+| `scripts/` | The Lab scripts, which inject faults and record runs, and the scripts that measure the footprint and cross-check the agent. |
 
 Still proposed, and not created:
 
@@ -417,4 +425,4 @@ sysora/
   tests/
 ```
 
-Models and inference are in `crates/models` and `crates/observers` today, so whether `nano/` and `inference/` become separate crates is open. The rest of this list is a proposal.
+Models and inference are in `crates/models` and `crates/observers` today, so whether `nano/` and `inference/` become separate crates is open. The Lab scripts are in `scripts/` until `lab/` exists. The rest of this list is a proposal.

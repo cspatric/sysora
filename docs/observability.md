@@ -223,7 +223,7 @@ What exists in v0.1:
 | Rates and per-round deltas | Implemented: the `*_per_second` metrics, and the `delta` signal of threshold rules. |
 | Median and MAD, change-point detection | Implemented: the anomaly detector uses the median and the MAD, and the shift detector is a CUSUM. |
 | Trend | Implemented: the forecast detector fits a least-squares line and estimates when a limit is reached. |
-| Compact models | Implemented as a loader and an observer. A first pack of three trained models is in `models/sysora-trained`, with Lab evidence only. |
+| Compact models | Implemented as a loader and an observer. The `sysora-trained` pack ships three Nano models, with Lab evidence only. |
 | Approximate histograms and quantiles, EWMA | Conceptual. |
 
 History is a ring buffer per series, 360 points by default. At the default interval that is one hour (`store.capacity_per_series`). References to evidence and event priority are Conceptual. Loss is counted in `agent.samples_rejected_total` and `agent.sink_errors_total`.

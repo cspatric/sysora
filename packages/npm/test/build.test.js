@@ -315,6 +315,8 @@ test('a model pack is staged in every platform package and its digests recorded'
       'nano-memory.safetensors',
     ]);
     assert.deepEqual(readJson(directory, 'package.json').files, ['bin', 'share']);
+    const readme = fs.readFileSync(path.join(directory, 'README.md'), 'utf8');
+    assert.match(readme, /model pack in `share\/sysora\/models`/);
     const entry = manifest.packages.find((item) => item.directory.endsWith(`cli-${key}`));
     assert.equal(entry.models.length, 3);
     for (const model of entry.models) {
@@ -329,6 +331,10 @@ test('without a model pack the platform packages hold only the binary', (t) => {
   makeArtifacts(artifacts, VERSION);
   const manifest = build({ version: VERSION, artifacts, out });
   assert.ok(manifest.packages.every((entry) => entry.models === undefined));
+  for (const key of Object.keys(PLATFORMS)) {
+    const readme = fs.readFileSync(path.join(out, 'packages', `cli-${key}`, 'README.md'), 'utf8');
+    assert.doesNotMatch(readme, /model pack/);
+  }
 });
 
 test('a model pack that does not match its manifest is refused before anything is staged', (t) => {

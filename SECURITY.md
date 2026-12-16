@@ -32,7 +32,7 @@ Report it privately with GitHub private vulnerability reporting:
 
 Helpful details:
 
-- the version or commit (`sysora version`) and how it runs: release binary, systemd service, container or Kubernetes DaemonSet
+- the version or commit (`sysora version`) and how it runs: npm package, release binary, systemd service, container or Kubernetes DaemonSet
 - the steps or the proof of concept that reproduce the problem
 - the impact as you understand it, and a suggested fix if you have one
 
@@ -44,6 +44,7 @@ In scope:
 
 - the `sysora` binary and the crates in this repository: agent, collectors, observers, event engine, models, cloud and host detection, and the command line
 - the model pack integrity checks: any way to load a model file that fails its SHA-256 digest check, to bypass the memory budget, or to make the parser of a manifest or a weights file misbehave
+- the npm launcher and the scripts that stage and publish the npm packages
 - the container image, the Kubernetes manifests and the systemd unit, including hardening that does not take effect or settings that grant more access than they need
 - the workflows in `.github`, for example script injection, token permissions that are too broad, or anything that could tamper with a release artifact
 
@@ -59,7 +60,7 @@ Out of scope:
 
 ## Release integrity
 
-Nothing has been released yet. The release workflow publishes each archive with a SHA-256 file and does not sign anything, so the checksum would detect a corrupted download but would not prove who published the file.
+Pre-releases are published on GitHub, on `ghcr.io` and on npm. The release workflow publishes each archive with a SHA-256 file and does not sign anything, so the checksum would detect a corrupted download but would not prove who published the file.
 
 ## Response targets
 

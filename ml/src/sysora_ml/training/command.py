@@ -13,7 +13,10 @@ from .spec import parse_duration, parse_feature
 
 USAGE_ERROR = 2
 DEFAULT_WINDOW = 30
-NUMPY_MISSING = "training needs numpy: install it with  pip install 'sysora-ml[train]'"
+NUMPY_MISSING = (
+    "training needs numpy: "
+    "install it with  uv sync --extra train  in the ml directory of the repository"
+)
 
 
 DOMAINS = ("memory", "cpu", "storage", "network", "kernel", "container", "agent", "other")
@@ -45,6 +48,10 @@ def arguments() -> argparse.ArgumentParser:
     )
     train.add_argument("--tier", choices=TIERS, default="nano")
     train.add_argument("--license", required=True, help="the license you grant on the weights")
+    train.add_argument("--pack-name", help="the name of the pack in its manifest (default: --id)")
+    train.add_argument(
+        "--pack-version", default="0.1.0", help="the version of the pack in its manifest"
+    )
     train.add_argument(
         "--feature",
         action="append",
@@ -182,7 +189,12 @@ def run(options: argparse.Namespace) -> int:
             raise CommandError("--teacher-weight must be at least 0 and below 1")
         trained = train(dataset, assignment, config)
         identity = ModelIdentity(
-            id=options.id, domain=options.domain, tier=options.tier, license=options.license
+            id=options.id,
+            domain=options.domain,
+            tier=options.tier,
+            license=options.license,
+            pack_name=options.pack_name,
+            pack_version=options.pack_version,
         )
         report = build_report(trained, dataset, assignment, rule, identity, config)
         write_outputs(options.out, trained, dataset, report, identity, config)

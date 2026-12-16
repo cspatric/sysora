@@ -32,7 +32,7 @@ class ModelIdentity:
     domain: str
     tier: str
     license: str
-    pack_name: str = "sysora-trained"
+    pack_name: str | None = None
     pack_version: str = "0.1.0"
 
 
@@ -186,7 +186,7 @@ def write_outputs(
     identity: ModelIdentity,
     config: TrainConfig,
 ) -> Manifest:
-    builder = PackBuilder(identity.pack_name, identity.pack_version)
+    builder = PackBuilder(identity.pack_name or identity.id, identity.pack_version)
     builder.add(
         id=identity.id,
         tier=identity.tier,

@@ -268,8 +268,11 @@ function platformManifest({ entry, version, template, withModels }) {
   };
 }
 
-function platformReadme(entry) {
-  return `# ${entry.packageName}\n\nThe native sysora binary for ${entry.os}-${entry.cpu}, statically linked. It is installed by the \`sysora\` package and is not meant to be installed on its own.\n`;
+function platformReadme(entry, withModels) {
+  const pack = withModels
+    ? ' It also carries a model pack in `share/sysora/models`, which the binary loads when its configuration leaves `models.dir` at a default that does not exist.'
+    : '';
+  return `# ${entry.packageName}\n\nThe native sysora binary for ${entry.os}-${entry.cpu}, statically linked.${pack} It is installed by the \`sysora\` package and is not meant to be installed on its own.\n`;
 }
 
 function stagePlatform({ key, version, artifacts, workDir, outDir, template, pack }) {
@@ -297,7 +300,7 @@ function stagePlatform({ key, version, artifacts, workDir, outDir, template, pac
   fs.chmodSync(staged, EXECUTABLE_MODE);
   copyLicense(directory);
   const models = pack === null ? null : stagePack(pack, directory);
-  fs.writeFileSync(path.join(directory, 'README.md'), platformReadme(entry));
+  fs.writeFileSync(path.join(directory, 'README.md'), platformReadme(entry, models !== null));
   writeJson(
     path.join(directory, 'package.json'),
     platformManifest({ entry, version, template, withModels: models !== null }),

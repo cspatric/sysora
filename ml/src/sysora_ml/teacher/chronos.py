@@ -7,7 +7,7 @@ DEFAULT_MODEL = "amazon/chronos-bolt-tiny"
 DEFAULT_REVISION = "a0e552de83495b5c28c14c71c374f3e33280b340"
 MISSING = (
     "the teacher needs torch and chronos-forecasting: "
-    "install them with  pip install 'sysora-ml[teacher]'"
+    "install them with  uv sync --extra teacher  in the ml directory of the repository"
 )
 
 
