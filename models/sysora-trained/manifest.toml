@@ -1,0 +1,104 @@
+schema = 1
+name = "sysora-trained"
+version = "0.1.0"
+
+[[model]]
+id = "nano-memory"
+tier = "nano"
+domain = "memory"
+file = "nano-memory.safetensors"
+sha256 = "187f7120e3664f7bf6a318162160a33d20c8dca0a1d706e2303323039910ed6c"
+architecture = "mlp"
+activations = ["relu", "relu", "sigmoid"]
+license = "Apache-2.0"
+source = "sysora-ml 0.1.0, 80 Lab runs at 10 s augmented to 1200, window 12, seed 2"
+thresholds = { warning = 0.99, critical = 0.995 }
+
+[model.input]
+window = 12
+interval_ms = 10000
+
+[[model.input.features]]
+series = "mem.used_percent"
+mean = 52.505719987373
+std = 24.469213526336343
+
+[[model]]
+id = "nano-cpu"
+tier = "nano"
+domain = "cpu"
+file = "nano-cpu.safetensors"
+sha256 = "f4cd290d76f60e1fba1e3af1aab3c9038f819c1dd5fb7ab8f98515feeb81a0ff"
+architecture = "mlp"
+activations = ["relu", "relu", "sigmoid"]
+license = "Apache-2.0"
+source = "sysora-ml 0.1.0, 80 runs at 10 s, window 30, seed 0"
+thresholds = { warning = 0.5, critical = 0.9 }
+
+[model.input]
+window = 30
+interval_ms = 10000
+
+[[model.input.features]]
+series = "cpu.usage_percent"
+mean = 11.770968613153764
+std = 28.535235076639026
+
+[[model.input.features]]
+series = "cpu.user_percent"
+mean = 9.061492984377004
+std = 28.485161545377604
+
+[[model.input.features]]
+series = "cpu.system_percent"
+mean = 2.7009576053874866
+std = 6.846044842465636
+
+[[model.input.features]]
+series = "load.per_core_1m"
+mean = 0.46311180068357616
+std = 0.8777816489204391
+
+[[model.input.features]]
+series = "pressure.some_stall_percent"
+labels = { resource = "cpu" }
+mean = 9.97732925428311
+std = 28.29435554031949
+
+[[model]]
+id = "nano-io"
+tier = "nano"
+domain = "storage"
+file = "nano-io.safetensors"
+sha256 = "ad8818044b01efaceea2e6bdf9cee1e322184632c51952bf545093fc9eb4d77b"
+architecture = "mlp"
+activations = ["relu", "relu", "sigmoid"]
+license = "Apache-2.0"
+source = "sysora-ml 0.1.0, 80 runs at 10 s, window 12, seed 0"
+thresholds = { warning = 0.5, critical = 0.9 }
+
+[model.input]
+window = 12
+interval_ms = 10000
+
+[[model.input.features]]
+series = "pressure.some_stall_percent"
+labels = { resource = "io" }
+mean = 8.226315644677179
+std = 26.460666372135428
+
+[[model.input.features]]
+series = "pressure.full_stall_percent"
+labels = { resource = "io" }
+mean = 6.618580782946987
+std = 21.289639656604912
+
+[[model.input.features]]
+series = "cpu.iowait_percent"
+mean = 6.976269774047243
+std = 22.44134279347992
+
+[[model.input.features]]
+series = "cpu.procs_blocked"
+mean = 0.34219645475143273
+std = 1.1441726681547117
