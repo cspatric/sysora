@@ -50,7 +50,7 @@ This is random mutation testing of the parsers. It is not coverage-guided fuzzin
 
 Unless you give a first seed, the nightly run starts at the number of days since 1970-01-01 times the number of seeds. Each night then takes a new range of seeds, and two nights overlap only if the count changes between them. That explores new damage from night to night, with the same kinds of mutation. It is still seeded random mutation, and it is not the coverage-guided fuzzing that the roadmap asks for.
 
-The default count is sized to take about 30 minutes on a 2-core runner. That is an estimate and not a measurement of a runner. In release mode on a development machine, 150,000 seeds took 661 seconds, and the runner is assumed to be 2.5 times slower, which makes about 28 minutes. More than four fifths of that time was system time, so the disk and the file system of the runner will matter. The workflow has not run on GitHub yet, so the real time and the time to build are Verify.
+The default count was sized to take about 30 minutes on a 2-core runner. In release mode on a development machine, 150,000 seeds took 661 seconds, and the runner is assumed to be 2.5 times slower, which makes about 28 minutes. More than four fifths of that time was system time, so the disk and the file system of the runner will matter. The first scheduled run on GitHub, on 2026-12-16, passed, and its test step took 47 minutes, the build in release mode included, against the 28 minutes estimated.
 
 ### Reproducing a failing seed
 
