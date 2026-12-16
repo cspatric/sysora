@@ -112,7 +112,7 @@ jobs:
             latest=auto
           labels: |
             org.opencontainers.image.title=Sysora
-            org.opencontainers.image.description=Read-only Linux host observer that watches procfs and cgroup v2 and writes anomaly records as JSON lines. No model weights are bundled.
+            org.opencontainers.image.description=Read-only Linux host observer that watches procfs and cgroup v2 and writes anomaly records as JSON lines. Ships the sysora-trained model pack.
             org.opencontainers.image.licenses=Apache-2.0
       - uses: docker/build-push-action@v6
         with:

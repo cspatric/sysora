@@ -150,7 +150,7 @@ It was run this way on one Ubuntu 24.04 virtual machine on AWS with two vCPUs an
 
 ## Containers with Docker
 
-The `Dockerfile` builds a static musl binary and puts it in a distroless image that runs as user 65532. The image holds `/usr/local/bin/sysora`, an empty `/usr/share/sysora/models`, and a `/run/sysora` owned by that user. It contains no model weights and no shell. Its entrypoint is `sysora` with the command `run`, so a bare `docker run` uses the built-in defaults. Its `HEALTHCHECK` runs `sysora health`.
+The `Dockerfile` builds a static musl binary and puts it in a distroless image that runs as user 65532. The image holds `/usr/local/bin/sysora`, the model pack `sysora-trained` in `/usr/share/sysora/models`, and a `/run/sysora` owned by that user. The build checks the digests of the pack with the binary it has just compiled, and fails when one does not match. The image contains no shell. Its entrypoint is `sysora` with the command `run`, so a bare `docker run` uses the built-in defaults. Its `HEALTHCHECK` runs `sysora health`.
 
 The pre-release image is on `ghcr.io` for `linux/amd64` and `linux/arm64`. Pull it, or build one:
 
@@ -358,7 +358,7 @@ No trained model exists yet, so no pack ships with v0.1. The image and the insta
 
 `sysora doctor` and the `models` line of `sysora status` show the result. A pack that fails a check is rejected and the agent keeps running.
 
-In a container, mount the pack read-only at `models.dir`. A ConfigMap holds at most 1 MiB, so it suits a manifest and not weights: deliver the pack as a volume that your platform fills. Nothing downloads a pack for you. A `sysora models pull` command is Conceptual.
+The container image carries `sysora-trained` in `/usr/share/sysora/models`. To run another pack in a container, mount it read-only over that directory, which hides the pack of the image, or at the `models.dir` of your configuration. A ConfigMap holds at most 1 MiB, so it suits a manifest and not weights: deliver the pack as a volume that your platform fills. Nothing downloads a pack for you. A `sysora models pull` command is Conceptual.
 
 ## Cloud notes
 
