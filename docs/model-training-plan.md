@@ -1,6 +1,6 @@
 # Plan: training the first host models
 
-> Proposal. Nothing on this page is built. It is the plan for a second training run, written before any script, Rust or Python code changes, and it waits for approval. No trained model ships today, and this plan does not promise that one will: a model ships only if it passes the [success criterion](#success-criterion), and a negative result is recorded like a positive one.
+> Status. Carried out, and kept as it was written. Its work items are built, the campaign ran, and the first pack is in [`models/sysora-trained`](../models/sysora-trained/README.md), whose card records what was done and found. Where the card differs from the plan, for example in where the campaign ran, how the runs were split and which windows and sizes were tried, the card is right. The plan promised no model: a model ships only if it passes the [success criterion](#success-criterion), and a negative result is recorded like a positive one.
 
 ## Why a plan and not a bigger model
 

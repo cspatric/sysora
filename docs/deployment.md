@@ -340,7 +340,7 @@ The user-level install can use names too. Your user must be allowed to open the 
 
 ## Installing a model pack
 
-No trained model exists yet, so no pack ships with v0.1. The image and the install carry an empty `/usr/share/sysora/models`, and the agent runs on its statistical observers. When a pack exists, it is a directory with `manifest.toml` and one `.safetensors` file per model. See [The model pack](observers.md#the-model-pack).
+The release tarball and the image carry no pack, and the image has an empty `/usr/share/sysora/models`, so they run on the statistical observers. The first trained pack is in [`models/sysora-trained`](../models/sysora-trained/README.md), with Lab evidence only, and the npm packages carry it when they are built with it. A pack is a directory with `manifest.toml` and one `.safetensors` file per model, and `sysora models install models/sysora-trained`, run in a clone of the repository, copies the first pack into `models.dir`. See [The model pack](observers.md#the-model-pack).
 
 1. Put the directory where `models.dir` points, `/usr/share/sysora/models` by default. `sysora models install <dir>` does it: it verifies the pack, copies the manifest and the files it lists, and checks the copy. It needs a `models.dir` that the user can write, so a regular user sets `models.dir` to a directory of their own. With `--force` it replaces a pack that is there and keeps the old directory as `<models.dir>.bak-YYYYMMDD-HHMMSS`.
 2. Check it: `sysora models verify` compares every digest, and `sysora models list` shows which models load within `models.memory_budget_mb`. `models install` prints the same table.

@@ -391,7 +391,7 @@ Findings of the same domain are grouped into one incident. See [Incidents](obser
 | `dir` | path | `"/usr/share/sysora/models"` | The directory with `manifest.toml` and the `.safetensors` weight files. When this key is left at its default and that directory does not exist, the command line uses `share/sysora/models` under the prefix of its own executable, such as the directory of an npm platform package, if it holds a `manifest.toml` ([ADR 0021](adr/0021-model-pack-next-to-the-binary.md)). `sysora config show` and `sysora doctor` print the directory in use. A missing directory is not an error: the agent runs on its statistical observers and `sysora doctor` reports it as information. A pack that is present but invalid is reported in the status file, and the agent keeps running. |
 | `memory_budget_mb` | integer, above 0 | `100` | Memory that the loaded models may use together, in MiB (1 MiB is 1,048,576 bytes). Models load in manifest order until the budget is used up, and one that does not fit is rejected whole. Must be above 0 while models are enabled. |
 
-No trained model exists yet, and the install ships an empty pack directory. The format and the loader are described in [observers.md](observers.md#the-model-pack).
+The first trained pack is in [`models/sysora-trained`](../models/sysora-trained/README.md), and the container image carries an empty pack directory. The format and the loader are described in [observers.md](observers.md#the-model-pack).
 
 [ADR 0004](adr/0004-host-model-memory-budget.md) calls this key `models.host_budget_mb`. The implemented name is `memory_budget_mb`.
 

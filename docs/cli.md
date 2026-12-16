@@ -832,16 +832,18 @@ A model whose `interval_ms` is not `agent.interval` shows as `rejected: it was t
 
 `models verify` checks the SHA-256 digest of every model file against the manifest, and prints `ok <id>` or `rejected <id>: <reason>` for each. It does not judge the interval. It exits 1 when any model is rejected, and when the pack is missing.
 
-The values here are examples.
+The values here are those of the pack in [`models/sysora-trained`](../models/sysora-trained/README.md), as `models install` puts it in `/usr/share/sysora/models`.
 
 ```text
-sysora-nano 0.1.0 (/usr/share/sysora/models)
-ID           TIER  DOMAIN  PARAMETERS  MEMORY   STATE
-nano-memory  nano  memory  241         1.2 KiB  loaded
-1.2 KiB of 100.0 MiB in use
+sysora-trained 0.1.0 (/usr/share/sysora/models)
+ID           TIER  DOMAIN   PARAMETERS  MEMORY    STATE
+nano-memory  nano  memory   9985        39.2 KiB  loaded
+nano-cpu     nano  cpu      5377        21.2 KiB  loaded
+nano-io      nano  storage  2113        8.5 KiB   loaded
+69.0 KiB of 100.0 MiB in use
 ```
 
-No trained model exists yet, so the install ships an empty pack directory and both commands report that there is no pack. [observers.md](observers.md#the-model-pack) describes the format and the reasons a model is rejected.
+Without a pack in `models.dir` or next to the binary, both commands report that there is no pack, as the release tarball and the container image do. [observers.md](observers.md#the-model-pack) describes the format and the reasons a model is rejected.
 
 ### `models install`
 

@@ -37,7 +37,7 @@ The v0.1 release line builds the per-host part of the first diagram, up to the s
 | Collection from procfs, sysfs, cgroups v2 and PSI | Implemented: 13 collectors | `crates/collectors` |
 | Normalization, bounded windows, trends | Implemented | `crates/telemetry`, `crates/event-engine` |
 | Detectors on the host | Implemented as observers: threshold, forecast, anomaly and shift, with 47 default rules | `crates/observers` |
-| Compact models on the host | The model pack format, the loader, the checks and the inference are implemented and tested with synthetic weights. No trained model exists | `crates/models`, `ml/` |
+| Compact models on the host | The model pack format, the loader, the checks and the inference are implemented and tested with synthetic weights. A first pack of three trained models, with Lab evidence only, is in `models/sysora-trained` | `crates/models`, `ml/`, `models/` |
 | Structured incident | Implemented as records | `crates/observers`, `crates/agent` |
 | Offline detection of the environment | Implemented | `crates/cloud`, `crates/host` |
 | The `sysora` command line | `init`, `agent`, `stop`, `run`, `snapshot`, `status`, `incidents`, `diagnose`, `health`, `doctor`, `config`, `models`, `replay`, `trace` and `version`, and a menu on a first run. `init` asks only for the settings that the agent reads today. `agent start` and `stop` run and stop a background agent, which they find through the status file. `incidents` reads what the agent wrote, and `diagnose` runs a short check of the host | `crates/cli`, `crates/prompt` |
@@ -169,7 +169,7 @@ Where the policy engine is enforced (Hub only, host only, or both) is an **open 
 | Component | Role | In v0.1 |
 |---|---|---|
 | **Sysora Core (Agent)** | Per-host daemon: collection, normalization, redaction, windows, local detection, evidence packaging. | Implemented as `sysora-agent` and the `sysora` binary, without redaction and without eBPF. |
-| **Sysora Nano** | Compact micro-agents (memory, storage, network, process, application) running inside the agent. | The runtime exists. A Nano model is an observer loaded from a model pack. No trained model exists. |
+| **Sysora Nano** | Compact micro-agents (memory, storage, network, process, application) running inside the agent. | The runtime exists. A Nano model is an observer loaded from a model pack. Three trained Nano models exist, with Lab evidence only. |
 | **Sysora Predictor** | Temporal model for failure and time-to-event prediction. | Conceptual as a model. The forecast detector gives a statistical time-to-limit estimate today. |
 | **Sysora Reasoner / Cortex** | Specialized LLM (1.5B–4B) for diagnosis and tool calling. Has no authority of its own. | Conceptual. |
 | **Sysora Verifier** | Classifier estimating the success chance or risk of a proposed action. Does not replace deterministic policy, tests or approval. | Conceptual. |
