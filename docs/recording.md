@@ -139,7 +139,7 @@ The decision and the alternatives are in [ADR 0016](adr/0016-traces-as-the-input
 The recorder and the replay are the first part of M8a. These are still missing:
 
 - the baseline B2 of [experiment E0](research-plan.md#e0-recorder-replay-and-baselines). B0 is `sysora replay`, and B1 and the metrics code are in `sysora-ml` ([evaluating a detector](evaluation.md));
-- the Lab runner for the fault catalog, of which two faults have scripts, and the report generator;
+- the Lab runner for the fault catalog, of which four faults have scripts, and the report generator;
 - entity events in the trace, which wait for the entity layer;
 - compression of rotated files, and the signing or hashing of a trace;
 - a measurement of replay speed on a trace of several days, and of the recorder's memory with a tool that can see a few hundred kilobytes.

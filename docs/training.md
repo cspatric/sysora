@@ -2,7 +2,7 @@
 
 `sysora-ml train` turns recorded runs into a model pack and a report. It is the training half of the path that [Observers](observers.md#how-a-model-is-trained-and-exported) describes. The [recorder](recording.md) provides the data, this page says how a model is made from it, and [evaluating a detector](evaluation.md) judges a detector on runs it has not seen. The code lives in `ml/src/sysora_ml/training/` and its one dependency is numpy.
 
-No trained model ships and no dataset is published. What exists is the pipeline. It is tested on synthetic runs, and [A first run](#a-first-run) used it once on recordings from one host. That shows that the pipeline works from a trace to a pack the agent loads. It does not show that a model finds anything that the statistical observers miss, and the report is built so that it says so when the model does not beat a simple baseline.
+No dataset is published. The pipeline is tested on synthetic runs, and [A first run](#a-first-run) used it once on recordings from one host, where it showed that the pipeline works from a trace to a pack the agent loads and that a CPU model was no better than a threshold. A second run, on Lab recordings at the default interval of ten seconds, made the pack in [`models/sysora-trained`](../models/sysora-trained/README.md). Its card gives the data, the selection and the results, with Lab evidence only. The report is built so that it says so when a model does not beat a simple baseline.
 
 ## What you need
 
