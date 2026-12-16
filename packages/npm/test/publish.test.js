@@ -605,3 +605,33 @@ test('registry errors other than not found are not mistaken for an unpublished p
     PublishError,
   );
 });
+
+test('a model file that differs from the staged one is refused', async (t) => {
+  await assertRefused(
+    t,
+    ({ root, file }) => {
+      const directory = path.join(root, PACKAGES[0].directory);
+      const model = path.join(directory, 'share', 'sysora', 'models', 'manifest.toml');
+      fs.mkdirSync(path.dirname(model), { recursive: true });
+      fs.writeFileSync(model, 'changed\n');
+      rewriteManifest(file, (manifest) => {
+        entryOf(manifest, FIRST).models = [
+          { path: 'share/sysora/models/manifest.toml', sha256: sha256(Buffer.from('original\n')) },
+        ];
+      });
+    },
+    /is not the one that was staged/,
+  );
+});
+
+test('a model file outside its package is refused', async (t) => {
+  await assertRefused(
+    t,
+    ({ file }) => {
+      rewriteManifest(file, (manifest) => {
+        entryOf(manifest, FIRST).models = [{ path: '../../npm-manifest.json', sha256: 'x' }];
+      });
+    },
+    /outside its package/,
+  );
+});

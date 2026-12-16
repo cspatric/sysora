@@ -8,12 +8,13 @@ const test = require('node:test');
 
 const {
   BuildError,
+  MODELS_PATH,
   TARGETS,
   build,
   checkElf,
   parseArguments,
 } = require('../scripts/build');
-const { sha256Of } = require('../scripts/lib/digest');
+const { sha256, sha256Of } = require('../scripts/lib/digest');
 const { PLATFORMS } = require('../sysora/lib/platform');
 const { fakeBinary, makeArtifacts, makeTempDir, packDirectory, removeDir } = require('./support');
 
@@ -284,4 +285,82 @@ test('the script lists the packages it staged', (t) => {
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /@sysora\/cli-linux-x64@0\.1\.0-alpha\.1 -> packages\/cli-linux-x64\n/);
   assert.match(result.stdout, /sysora@0\.1\.0-alpha\.1 -> packages\/sysora\n$/);
+});
+
+function writePack(root, { weights = Buffer.from('weights'), recorded, name = 'nano-memory.safetensors' } = {}) {
+  const directory = path.join(root, 'pack');
+  fs.mkdirSync(directory, { recursive: true });
+  fs.writeFileSync(path.join(directory, 'nano-memory.safetensors'), weights);
+  const digest = recorded ?? sha256(weights);
+  fs.writeFileSync(
+    path.join(directory, 'manifest.toml'),
+    `schema = 1\nname = "test"\nversion = "0.1.0"\n\n[[model]]\nid = "nano-memory"\nfile = "${name}"\nsha256 = "${digest}"\n\n[model.input]\nwindow = 3\n`,
+  );
+  return directory;
+}
+
+test('a model pack is staged in every platform package and its digests recorded', (t) => {
+  const { root, artifacts, out } = workspace(t);
+  makeArtifacts(artifacts, VERSION);
+  const models = writePack(root);
+  fs.writeFileSync(path.join(models, 'NOTICE'), 'notice\n');
+  fs.writeFileSync(path.join(models, 'stray.bin'), 'not listed\n');
+  const manifest = build({ version: VERSION, artifacts, out, models });
+  for (const key of Object.keys(PLATFORMS)) {
+    const directory = path.join(out, 'packages', `cli-${key}`);
+    const staged = path.join(directory, MODELS_PATH);
+    assert.deepEqual(fs.readdirSync(staged).sort(), [
+      'NOTICE',
+      'manifest.toml',
+      'nano-memory.safetensors',
+    ]);
+    assert.deepEqual(readJson(directory, 'package.json').files, ['bin', 'share']);
+    const entry = manifest.packages.find((item) => item.directory.endsWith(`cli-${key}`));
+    assert.equal(entry.models.length, 3);
+    for (const model of entry.models) {
+      assert.equal(sha256Of(path.join(directory, model.path)), model.sha256);
+    }
+  }
+  assert.equal(manifest.packages.at(-1).models, undefined);
+});
+
+test('without a model pack the platform packages hold only the binary', (t) => {
+  const { artifacts, out } = workspace(t);
+  makeArtifacts(artifacts, VERSION);
+  const manifest = build({ version: VERSION, artifacts, out });
+  assert.ok(manifest.packages.every((entry) => entry.models === undefined));
+});
+
+test('a model pack that does not match its manifest is refused before anything is staged', (t) => {
+  const cases = [
+    [{ recorded: 'a'.repeat(64) }, /does not match the digest/],
+    [{ name: '../escape.safetensors' }, /plain file name/],
+    [{ name: 'missing.safetensors' }, /no weight file missing.safetensors/],
+  ];
+  for (const [options, pattern] of cases) {
+    const { root, artifacts, out } = workspace(t);
+    makeArtifacts(artifacts, VERSION);
+    const models = writePack(root, options);
+    buildFails({ version: VERSION, artifacts, out, models }, pattern);
+    assert.equal(fs.existsSync(out), false);
+  }
+});
+
+test('a model pack whose weights are a link or that lists no model is refused', (t) => {
+  const { root, artifacts, out } = workspace(t);
+  makeArtifacts(artifacts, VERSION);
+  const models = writePack(root);
+  const weights = path.join(models, 'nano-memory.safetensors');
+  fs.renameSync(weights, path.join(root, 'elsewhere'));
+  fs.symlinkSync(path.join(root, 'elsewhere'), weights);
+  buildFails({ version: VERSION, artifacts, out, models }, /not a regular file/);
+  fs.writeFileSync(path.join(models, 'manifest.toml'), 'schema = 1\n');
+  buildFails({ version: VERSION, artifacts, out, models }, /lists no model/);
+});
+
+test('the models option is optional and given once', () => {
+  const base = ['--version', VERSION, '--artifacts', 'a', '--out', 'o'];
+  assert.equal(parseArguments(base).models, undefined);
+  assert.equal(parseArguments([...base, '--models', 'm']).models, 'm');
+  assert.throws(() => parseArguments([...base, '--models', 'm', '--models', 'n']), BuildError);
 });
