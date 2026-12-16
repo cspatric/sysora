@@ -5,7 +5,7 @@ use sysora_telemetry::{Labels, Metric, Sample, SeriesKey, Unit};
 use thiserror::Error;
 
 use crate::episodes::{Episodes, Hysteresis};
-use crate::format::number;
+use crate::format;
 use crate::rule::{Evaluation, Origin, Skip, Span, observe_window};
 use crate::{Domain, Observer, Outcome, Output, Severity, Subject, Update};
 
@@ -169,9 +169,9 @@ impl Observer for ModelObserver {
             severity,
             format!(
                 "scored {} (warning at {}, critical at {})",
-                number(score),
-                number(self.thresholds.warning),
-                number(self.thresholds.critical)
+                format::score(score),
+                format::score(self.thresholds.warning),
+                format::score(self.thresholds.critical)
             ),
             &[
                 ("score", score),
@@ -432,6 +432,31 @@ mod tests {
         assert_eq!(finding.subject.labels["model"], "nano-memory");
         assert!((finding.evidence["score"] - 1.0).abs() < 1e-6);
         assert!(finding.summary.starts_with("Model nano-memory flags abnormal memory behavior"));
+    }
+
+    #[test]
+    fn summaries_tell_close_thresholds_apart() {
+        let mut harness = Harness::new();
+        let mut observer = ModelObserver::new(
+            "nano-memory",
+            Domain::Memory,
+            Box::new(MeanModel { inputs: 3 }),
+            input_spec(),
+            Thresholds { warning: 0.99, critical: 0.995 },
+        )
+        .unwrap()
+        .with_hysteresis(Hysteresis::new(1, 1));
+        let mut raised = None;
+        for value in [0.9972, 0.9972, 0.9972] {
+            raised = feed(&mut harness, &mut observer, value).into_parts().0.pop().or(raised);
+        }
+        let finding = raised.unwrap();
+        assert_eq!(finding.severity, Severity::Critical);
+        assert!(
+            finding.summary.ends_with("scored 0.997 (warning at 0.99, critical at 0.995)"),
+            "{}",
+            finding.summary
+        );
     }
 
     #[test]
