@@ -189,6 +189,70 @@ The seven warnings of the report followed: one host, splits of three runs, one e
 - **The model is no better than a threshold.** The last CPU value alone ranks the test windows with an AUC of 1.000, as the model does. A saturated CPU is easy to see, so this pack is a demonstration of the pipeline and not a candidate to ship.
 - **The thresholds did not transfer.** They come from three validation runs in which the CPU was quiet, so the warning threshold is 0.04. On the test split the replay counts 21.5 false episodes an hour, four episodes in 0.19 hours of windows that are not positive, all in `memory-cgroup-1`, a run where the host CPU reached 75% with no CPU fault injected. A 1% rate of validation windows is not a rate of false alarms on a host that is busy for other reasons, and splits of three runs cannot say more than that.
 
+## A second run
+
+The [training plan](model-training-plan.md) was carried out on 2026-12-16 and made the pack that ships, `sysora-trained`. [Its card](../models/sysora-trained/README.md) has the data, the results and the verdict. This section is the procedure, with the commands that remake the three weight files.
+
+**The runs.** 80 runs were recorded at 10 seconds in four multipass virtual machines, two with 2 cores and 4 GiB and two with 4 cores and 6 GiB, by the script that became `scripts/lab-vms.sh`. In each of the 4 slots of a round every machine runs a different fault of `memory-leak`, `io-saturation`, `cpu-burn` and `none`, so only one machine at a time saturates the shared disk, and 5 rounds make 20 runs per machine:
+
+```console
+$ cargo build --release --locked -p sysora-cli --target x86_64-unknown-linux-musl
+$ scripts/lab-vms.sh target/x86_64-unknown-linux-musl/release/sysora runs 5
+```
+
+A run is named after its machine, its fault and its round, such as `sysora-lab-2-memory-leak-4`. The split is by machine and round: every run of machine 4 is a test run, rounds 4 and 5 of machines 1 to 3 are validation runs, and the rest train. Each validation and test run is named on the command line with `--validation-run` and `--test-run`; `SPLIT` below stands for those 44 options.
+
+**`nano-cpu` and `nano-io`** train on the recorded runs:
+
+```console
+$ sysora-ml train --runs runs --out cpu --id nano-cpu --domain cpu --license Apache-2.0 \
+    --feature cpu.usage_percent --feature cpu.user_percent --feature cpu.system_percent \
+    --feature load.per_core_1m --feature 'pressure.some_stall_percent{resource="cpu"}' \
+    --label faults --window 30 --hidden 32,16 --seed 0 --max-epochs 200 --patience 15 SPLIT
+$ sysora-ml train --runs runs --out io --id nano-io --domain storage --license Apache-2.0 \
+    --feature 'pressure.some_stall_percent{resource="io"}' \
+    --feature 'pressure.full_stall_percent{resource="io"}' \
+    --feature cpu.iowait_percent --feature cpu.procs_blocked \
+    --label faults --window 12 --hidden 32,16 --seed 0 --max-epochs 200 --patience 15 SPLIT
+```
+
+**`nano-memory`** trains on copies of the runs. The recorded leaks all start from 5 to 15% of memory in use, and nothing in the runs makes memory grow for a benign reason, so a model trained on them alone learned a rise from a low level. `sysora-ml augment` writes, for each run, 9 copies with the rise of `mem.used_percent` scaled by 1, 0.5 or 0.25 around its baseline and the whole series shifted by an amount drawn from the name of the copy, and, for each run without a memory fault, 8 more copies with a step or a 60-second ramp of 5 or 12 points added at a random time. It keeps `mem.available_bytes` consistent with the new values, copies every other line of the trace unchanged, and skips a copy that would pass 98%. A copy keeps the round of its run at the end of its name, so the split above still applies, with `SPLIT` naming the copies of the validation and test runs:
+
+```console
+$ sysora-ml augment --runs runs --out runs-augmented
+wrote 1200 runs to runs-augmented, skipped 0 that would pass 98%
+$ sysora-ml train --runs runs-augmented --out memory --id nano-memory --domain memory \
+    --license Apache-2.0 --feature mem.used_percent --label faults --window 12 \
+    --hidden 128,64 --seed 2 --max-epochs 200 --patience 15 \
+    --warning-floor 0.99 --critical-floor 0.995 SPLIT
+```
+
+**How the configurations were chosen.** For `nano-cpu` and `nano-io`, every combination of hidden layers of 32 × 16, 128 × 64, 512 × 256 and 2048 × 1024, windows of 12 and 30, teacher weights of 0 and 0.3 ([distillation](#distillation-from-a-forecasting-model)) and seeds 0, 1 and 2 was trained, 48 trainings each; for `nano-memory`, the first three sizes and both windows without a teacher, 18 trainings. The configuration with the highest validation AUC averaged over its seeds, rounded to three decimals, won, the one with fewer parameters and then the one without a teacher on a tie, and then its seed with the highest validation AUC, the lowest seed on a tie. Every validation AUC was between 0.990 and 1.000. For `nano-cpu`, seven configurations with a window of 30 tied at 0.999 and 32 × 16 without a teacher won. For `nano-io`, every training reached 1.000 and 32 × 16 with a window of 12 won. For `nano-memory`, 128 × 64 with a window of 12 averaged 0.9935 and 32 × 16 0.9934, which the rounding made 0.994 and 0.993. A teacher weight of 0.3 raised the average of some configurations, such as `nano-cpu` with 512 × 256 and a window of 12, but never above the best configuration without one, so the chosen models use no teacher and the commands above need neither `sysora-ml teach` nor its dependencies.
+
+**The thresholds of `nano-memory`.** The rates of `sysora-ml train` put them inside the noise of the negative windows, so they were chosen on the validation copies with `sysora-ml sweep`, which scores the runs with a model of a pack and applies the alarm rule of the agent at each threshold:
+
+```console
+$ sysora-ml sweep --pack memory/pack --model nano-memory --runs runs-augmented VALIDATION
+```
+
+```text
+model nano-memory  window 12  360 runs  25884 windows  1638 positive
+alarm rule: raised after 2 windows at or above the threshold, cleared after 3 below
+
+threshold     events  median delay s  episodes  false  false/h
+     0.97      54/54              50        69     15     0.22
+     0.98      54/54              70        60      6     0.09
+     0.99      54/54              80        55      1     0.01
+    0.995      52/54              90        53      0     0.00
+    0.998      36/54             100        36      0     0.00
+```
+
+`VALIDATION` stands for a `--run` option for each validation copy, and the table shows five of the ten default thresholds. 0.99 is the highest threshold that found every validation leak, and 0.995 the lowest with no false episode. `--warning-floor 0.99 --critical-floor 0.995` above gives the model those thresholds, because its own cutoffs fall below them. `nano-cpu` and `nano-io` keep the default floors, 0.5 and 0.9.
+
+**The pack.** The three packs became one: the header of the first manifest, then the `[[model]]` table of each, in the order memory, CPU, I/O, with the weight files next to it and a `NOTICE`. The `source` of `nano-memory` was then rewritten by hand to say that its 1,200 runs are copies of the 80, which is the only part of the manifest that the commands above do not write.
+
+**Verify.** On 2026-12-16 the commands above, run on the 80 recorded runs with the code of this repository, wrote weight files with the digests in the manifest of `sysora-trained`: `187f7120…` for `nano-memory`, `f4cd290d…` for `nano-cpu` and `ad881804…` for `nano-io`, and the same normalization and thresholds. `sysora-ml augment` wrote the same 1,200 copies, tick for tick, as the script that made the training data. The runs are not published, because their traces carry the identity of the machines that recorded them, so only the holder of the runs can repeat this check; a new campaign gives new runs and new weights.
+
 ## After training
 
 ```console
