@@ -31,6 +31,7 @@ $ uv run sysora-ml train --runs runs --out model \
 | `--out DIR` | required | Receives `DIR/pack` and `DIR/report.json`. |
 | `--id`, `--domain`, `--license` | required | The model id, the domain of the findings it raises, and the license of the weights. The domain is one of those of the agent: `memory`, `cpu`, `storage`, `network`, `kernel`, `container`, `agent` or `other`. |
 | `--tier` | `nano` | The tier written in the manifest. |
+| `--pack-name`, `--pack-version` | the `--id`, `0.1.0` | The name and the version of the pack in its manifest, which `sysora models list` prints. |
 | `--feature SERIES` | required | An input series, such as `mem.used_percent` or `pressure.some_avg10{resource="memory"}`. Repeatable. The first one is the one the baselines look at. |
 | `--window N` | 30 | Points of each series that the model sees. |
 | `--label` | required | `future-level` or `faults`. See [Labels](#labels). |

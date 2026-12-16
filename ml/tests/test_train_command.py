@@ -109,6 +109,16 @@ class TrainCommandTests(unittest.TestCase):
         self.assertEqual(report["model"]["id"], "nano-memory-ramp")
         self.assertEqual(report["model"]["window"], 10)
         self.assertEqual(len(report["data"]["runs"]), 6)
+        manifest = (self.out / "pack" / "manifest.toml").read_text(encoding="utf-8")
+        self.assertIn('name = "nano-memory-ramp"\nversion = "0.1.0"\n', manifest)
+
+    def test_the_pack_can_be_named(self) -> None:
+        arguments = [*self.future_level(), "--pack-name", "lab-pack", "--pack-version", "2.0.1"]
+        code, _, err = invoke(arguments)
+        self.assertEqual((code, err), (0, ""))
+        manifest = (self.out / "pack" / "manifest.toml").read_text(encoding="utf-8")
+        self.assertIn('name = "lab-pack"\nversion = "2.0.1"\n', manifest)
+        self.assertEqual(verify(self.out / "pack"), [])
 
     def test_a_fault_timeline_can_label_the_windows(self) -> None:
         arguments = [*self.common(), "--label", "faults"]
