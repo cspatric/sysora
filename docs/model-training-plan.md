@@ -3,6 +3,7 @@
 > Implemented, with departures. The plan was carried out on 2026-12-16 and made the pack `sysora-trained`. [Its card](../models/sysora-trained/README.md) has the data, the selection, the results and the verdict: the three models pass the [success criterion](#success-criterion) below, and `nano-memory` alone also meets E6 of the research plan. The run departed from this page in these points:
 >
 > - The campaign ran in four Ubuntu 24.04 virtual machines on the development machine, not on the machine itself, which recorded only a 30-minute replay check of false alarms.
+> - The campaign was 80 runs, 20 of each of the three faults and 20 without a fault, in place of the 55 runs of one night below. The four machines ran at the same time.
 > - The splits are by machine and round, not chosen run by run: every run of the fourth machine is a test run.
 > - The ladder used windows of 12 and 30 points, hidden layers up to 2048 × 1024 for `nano-cpu` and `nano-io`, and distillation from a forecasting model, which did not help ([distillation](training.md#distillation-from-a-forecasting-model)).
 > - `nano-memory` reads `mem.used_percent` alone, was trained on copies of the runs shifted in level and scaled, with synthetic benign rises, and has thresholds chosen by hand from a sweep on the validation runs.

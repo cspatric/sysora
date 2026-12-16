@@ -44,7 +44,7 @@ The thresholds of `nano-cpu` and `nano-io` are the floors of `--warning-floor` a
 
 ## Results on the test host
 
-`sysora replay` ran the agent over each test trace twice, with the 47 default rules alone and with the rules and the pack, and `sysora-ml compare` paired the two by run. Intervals are 95% bootstrap intervals over runs.
+`sysora replay` ran the agent over each test trace twice, with the 47 default rules alone and with the rules and the pack, and `sysora-ml compare` paired the two by run. Each model is scored on the runs of its own fault and the runs without a fault, and the row `all` on every run. Intervals are 95% bootstrap intervals over runs.
 
 Recorded runs, 20:
 
@@ -55,7 +55,7 @@ Recorded runs, 20:
 | `nano-io` | 5 of 5 | 5 of 5 | 20 s | 30 s (−10 s, [−10, −10]) | 0 |
 | all | 15 of 15 | 10 of 15 | 20 s | 45 s | 0 |
 
-Augmented runs of the test host, 300, for `nano-memory`: 130 runs, 45 of them leaks.
+Augmented runs of the test host, 300. `nano-memory` is scored on the copies of the leak runs and of the runs without a fault: 130 runs, 45 of them leaks.
 
 | | Pack | Rules | Difference |
 | --- | --- | --- | --- |
