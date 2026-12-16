@@ -12,3 +12,6 @@ revision a0e552de83495b5c28c14c71c374f3e33280b340, licensed under the
 Apache License, Version 2.0, as a teacher for distillation. The models in this
 pack were chosen with a teacher weight of zero, so none of them was fitted to
 that teacher's scores, and no part of that model is included here.
+
+The model card, with the data, the results and the limits of these models, is
+models/sysora-trained/README.md in https://github.com/cspatric/sysora.
