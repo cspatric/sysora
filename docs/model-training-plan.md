@@ -1,6 +1,6 @@
 # Plan: training the first host models
 
-> Implemented, with departures. The plan was carried out on 2026-12-16 and made the pack `sysora-trained`. [Its card](../models/sysora-trained/README.md) has the data, the selection, the results and the verdict: the three models pass the [success criterion](#success-criterion) below, and `nano-memory` alone also meets E6 of the research plan. The run departed from this page in these points:
+> Implemented, with departures. The plan was carried out on 2026-12-16 and made the pack `sysora-trained`. [Its card](../models/sysora-trained/README.md) has the data, the selection, the results and the verdict: the three models pass the [success criterion](#success-criterion) below, and `nano-memory` alone also meets E6 of the research plan. [A second run](training.md#a-second-run) has the commands that remake its weights. The run departed from this page in these points:
 >
 > - The campaign ran in four Ubuntu 24.04 virtual machines on the development machine, not on the machine itself, which recorded only a 30-minute replay check of false alarms.
 > - The campaign was 80 runs, 20 of each of the three faults and 20 without a fault, in place of the 55 runs of one night below. The four machines ran at the same time.

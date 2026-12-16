@@ -75,6 +75,10 @@ The recorded test runs had 2.8 hours without a fault, so zero false alarms bound
 - The benign rises of `nano-memory` are synthetic. It flags used memory that grows for about 90 seconds or more, whatever the cause: a process that allocates 12% of memory over 2 minutes and then stops raises a finding. On synthetic series it found leaks of 2.4 and 4.8 points a minute after 40 to 90 s at every level from 10 to 85% in use, and missed one of 1.2 points a minute above 50%.
 - The pack adds findings and replaces none: the rules still run.
 
+## Reproduce
+
+[A second run](../../docs/training.md#a-second-run) has the commands that remake the three weight files from the 80 runs: `scripts/lab-vms.sh` for the campaign, `sysora-ml augment` for the 1,200 copies that `nano-memory` trained on, `sysora-ml train`, and `sysora-ml sweep` for the thresholds of `nano-memory`. Run on the same runs, they write the same digests. The runs are not published, because their traces carry the identity of the machines that recorded them.
+
 ## Verify
 
 ```sh
