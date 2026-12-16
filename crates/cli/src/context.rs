@@ -1,11 +1,13 @@
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use sysora_agent::{Config, ConfigError};
+use sysora_agent::{Config, ConfigError, ModelsConfig};
 
 use crate::locations::Locations;
 
 pub const DEFAULT_CONFIG_PATH: &str = "/etc/sysora/sysora.toml";
+const BUNDLED_MODELS: [&str; 3] = ["share", "sysora", "models"];
+const PACK_MANIFEST: &str = "manifest.toml";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ConfigSource {
@@ -30,7 +32,24 @@ pub struct Context {
 
 impl Context {
     pub fn load(explicit: Option<&Path>) -> Result<Self, ConfigError> {
-        Self::load_with_candidates(explicit, &Locations::from_process().config_candidates())
+        let context =
+            Self::load_with_candidates(explicit, &Locations::from_process().config_candidates())?;
+        Ok(context.with_bundled_models(std::env::current_exe().ok().as_deref()))
+    }
+
+    #[must_use]
+    pub fn with_bundled_models(mut self, executable: Option<&Path>) -> Self {
+        let default = ModelsConfig::default().dir;
+        if self.config.models.dir != default || default.exists() {
+            return self;
+        }
+        if let Some(bundled) = executable
+            .and_then(bundled_models_dir)
+            .filter(|bundled| bundled.join(PACK_MANIFEST).is_file())
+        {
+            self.config.models.dir = bundled;
+        }
+        self
     }
 
     pub fn load_with_fallback(
@@ -59,14 +78,68 @@ impl Context {
     }
 }
 
+pub fn bundled_models_dir(executable: &Path) -> Option<PathBuf> {
+    let prefix = executable.parent()?.parent()?;
+    Some(BUNDLED_MODELS.iter().fold(prefix.to_path_buf(), |path, part| path.join(part)))
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs;
     use std::path::Path;
 
-    use sysora_agent::{Config, ConfigError};
+    use sysora_agent::{Config, ConfigError, ModelsConfig};
 
-    use super::{ConfigSource, Context};
+    use super::{ConfigSource, Context, bundled_models_dir};
+
+    fn packaged(root: &Path) -> std::path::PathBuf {
+        let models = root.join("share/sysora/models");
+        fs::create_dir_all(&models).unwrap();
+        fs::write(models.join("manifest.toml"), "schema = 1\n").unwrap();
+        fs::create_dir_all(root.join("bin")).unwrap();
+        root.join("bin/sysora")
+    }
+
+    #[test]
+    fn the_bundled_pack_sits_under_the_prefix_of_the_executable() {
+        assert_eq!(
+            bundled_models_dir(Path::new("/opt/pkg/bin/sysora")).unwrap(),
+            Path::new("/opt/pkg/share/sysora/models")
+        );
+        assert!(bundled_models_dir(Path::new("/sysora")).is_none());
+    }
+
+    #[test]
+    fn a_pack_next_to_the_executable_replaces_a_missing_default() {
+        if ModelsConfig::default().dir.exists() {
+            return;
+        }
+        let root = tempfile::tempdir().unwrap();
+        let executable = packaged(root.path());
+        let context = Context::load_with_candidates(None, &[]).unwrap();
+        let resolved = context.with_bundled_models(Some(&executable));
+        assert_eq!(resolved.config.models.dir, root.path().join("share/sysora/models"));
+    }
+
+    #[test]
+    fn a_configured_directory_is_never_replaced() {
+        let root = tempfile::tempdir().unwrap();
+        let executable = packaged(root.path());
+        let path = root.path().join("sysora.toml");
+        fs::write(&path, "[models]\ndir = \"/srv/models\"\n").unwrap();
+        let context = Context::load_with_candidates(Some(&path), &[]).unwrap();
+        let resolved = context.with_bundled_models(Some(&executable));
+        assert_eq!(resolved.config.models.dir, Path::new("/srv/models"));
+    }
+
+    #[test]
+    fn a_prefix_without_a_manifest_keeps_the_default() {
+        let root = tempfile::tempdir().unwrap();
+        fs::create_dir_all(root.path().join("share/sysora/models")).unwrap();
+        let context = Context::load_with_candidates(None, &[]).unwrap();
+        let resolved = context.with_bundled_models(Some(&root.path().join("bin/sysora")));
+        assert_eq!(resolved.config.models.dir, ModelsConfig::default().dir);
+    }
 
     #[test]
     fn without_any_file_the_defaults_apply() {
