@@ -1,6 +1,6 @@
 # Sysora documentation
 
-> Sysora is a **proposal** with one part built: the v0.1 observer agent. These documents describe the intended design and constraints, and mark what exists. Wherever a document says "will" or "should", read it as a design intent to be validated. Only that agent is published, as the pre-release `0.1.0-alpha.1`.
+> Sysora is a **proposal** with one part built: the v0.1 observer agent. These documents describe the intended design and constraints, and mark what exists. Wherever a document says "will" or "should", read it as a design intent to be validated. Only that agent is published, as pre-releases on GitHub, `ghcr.io` and npm.
 
 ## Reading order
 
