@@ -1,9 +1,9 @@
 import argparse
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from . import fixture
+from . import augment, fixture
 from .evaluation import (
     AlertError,
     EvaluationError,
@@ -71,6 +71,11 @@ def _parser() -> argparse.ArgumentParser:
     compare.add_argument("--baseline", choices=sorted(BASELINES))
     compare.add_argument("--format", choices=("text", "json"), default="text")
     compare.add_argument("--seed", type=int, default=0)
+    commands.add_parser(
+        "augment",
+        parents=[augment.arguments()],
+        help="copy runs with mem.used_percent shifted, scaled and given benign rises",
+    )
     commands.add_parser(
         "teach",
         parents=[teacher.arguments()],
@@ -157,23 +162,30 @@ def _compare(options: argparse.Namespace) -> int:
     return 0
 
 
-def main(arguments: Sequence[str] | None = None) -> int:
-    options = _parser().parse_args(arguments)
-    if options.command == "fixture":
-        fixture.write(options.out)
-        sys.stdout.write(f"wrote {options.out}\n")
-        return 0
-    if options.command == "evaluate":
-        return _evaluate(options)
-    if options.command == "compare":
-        return _compare(options)
-    if options.command == "train":
-        return training.run(options)
-    if options.command == "teach":
-        return teacher.teach(options)
+def _fixture(options: argparse.Namespace) -> int:
+    fixture.write(options.out)
+    sys.stdout.write(f"wrote {options.out}\n")
+    return 0
+
+
+def _verify(options: argparse.Namespace) -> int:
     problems = verify(options.pack)
     for problem in problems:
         sys.stdout.write(f"rejected {problem.model or '-'}: {problem.message}\n")
     if not problems:
         sys.stdout.write("every model verified\n")
     return 1 if problems else 0
+
+
+def main(arguments: Sequence[str] | None = None) -> int:
+    options = _parser().parse_args(arguments)
+    commands: dict[str, Callable[[argparse.Namespace], int]] = {
+        "fixture": _fixture,
+        "verify": _verify,
+        "evaluate": _evaluate,
+        "compare": _compare,
+        "train": training.run,
+        "teach": teacher.teach,
+        "augment": augment.run,
+    }
+    return commands[options.command](options)
