@@ -15,7 +15,12 @@ const REPOSITORY_ROOT = path.join(__dirname, '..', '..', '..');
 const MAIN_NAME = 'sysora';
 const BINARY_NAME = 'sysora';
 const MANIFEST_NAME = 'npm-manifest.json';
-const USAGE = 'usage: build.js --version <semver> --artifacts <directory> --out <directory>';
+const USAGE =
+  'usage: build.js --version <semver> --artifacts <directory> --out <directory> [--models <directory>]';
+const MODELS_PATH = path.join('share', 'sysora', 'models');
+const PACK_MANIFEST = 'manifest.toml';
+const PACK_NOTICE = 'NOTICE';
+const PACK_FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const ELF_MAGIC = Buffer.from([0x7f, 0x45, 0x4c, 0x46]);
 const ELF_HEADER_BYTES = 64;
 const ELF_CLASS_OFFSET = 4;
@@ -175,7 +180,81 @@ function copyLicense(directory) {
   fs.copyFileSync(path.join(REPOSITORY_ROOT, 'LICENSE'), path.join(directory, 'LICENSE'));
 }
 
-function platformManifest({ entry, version, template }) {
+function regularFile(file, what) {
+  const info = fs.lstatSync(file, { throwIfNoEntry: false });
+  if (info === undefined) {
+    throw new BuildError(`the model pack has no ${what} at ${file}`);
+  }
+  if (!info.isFile()) {
+    throw new BuildError(`${what} of the model pack is not a regular file: ${file}`);
+  }
+}
+
+function packEntries(text, manifestFile) {
+  const entries = [];
+  let current = null;
+  for (const raw of text.split('\n')) {
+    const line = raw.trim();
+    if (line === '[[model]]') {
+      current = {};
+      entries.push(current);
+      continue;
+    }
+    if (line.startsWith('[')) {
+      current = line.startsWith('[model.') ? current : null;
+      continue;
+    }
+    const match = /^(file|sha256)\s*=\s*"([^"]*)"$/.exec(line);
+    if (current !== null && match !== null && !line.startsWith('[')) {
+      current[match[1]] = match[2];
+    }
+  }
+  if (entries.length === 0) {
+    throw new BuildError(`${manifestFile} lists no model`);
+  }
+  for (const entry of entries) {
+    if (!PACK_FILE_NAME.test(entry.file ?? '') || !/^[0-9a-f]{64}$/.test(entry.sha256 ?? '')) {
+      throw new BuildError(
+        `${manifestFile} has a model without a plain file name and a SHA-256 digest`,
+      );
+    }
+  }
+  return entries;
+}
+
+function readPack(directory) {
+  const source = path.resolve(directory);
+  const manifestFile = path.join(source, PACK_MANIFEST);
+  regularFile(manifestFile, 'manifest');
+  const entries = packEntries(fs.readFileSync(manifestFile, 'utf8'), manifestFile);
+  const files = [PACK_MANIFEST];
+  for (const entry of entries) {
+    const file = path.join(source, entry.file);
+    regularFile(file, `weight file ${entry.file}`);
+    if (sha256Of(file) !== entry.sha256) {
+      throw new BuildError(`${entry.file} does not match the digest in ${manifestFile}`);
+    }
+    files.push(entry.file);
+  }
+  if (fs.existsSync(path.join(source, PACK_NOTICE))) {
+    regularFile(path.join(source, PACK_NOTICE), 'notice');
+    files.push(PACK_NOTICE);
+  }
+  return { source, files: [...new Set(files)] };
+}
+
+function stagePack(pack, directory) {
+  const target = path.join(directory, MODELS_PATH);
+  fs.mkdirSync(target, { recursive: true });
+  return pack.files.map((name) => {
+    const staged = path.join(target, name);
+    fs.copyFileSync(path.join(pack.source, name), staged);
+    fs.chmodSync(staged, 0o644);
+    return { path: path.join(MODELS_PATH, name), sha256: sha256Of(staged) };
+  });
+}
+
+function platformManifest({ entry, version, template, withModels }) {
   return {
     name: entry.packageName,
     version,
@@ -183,7 +262,7 @@ function platformManifest({ entry, version, template }) {
     ...sharedMetadata(template),
     os: [entry.os],
     cpu: [entry.cpu],
-    files: ['bin'],
+    files: withModels ? ['bin', 'share'] : ['bin'],
     preferUnplugged: true,
     publishConfig: { access: 'public' },
   };
@@ -193,7 +272,7 @@ function platformReadme(entry) {
   return `# ${entry.packageName}\n\nThe native sysora binary for ${entry.os}-${entry.cpu}, statically linked. It is installed by the \`sysora\` package and is not meant to be installed on its own.\n`;
 }
 
-function stagePlatform({ key, version, artifacts, workDir, outDir, template }) {
+function stagePlatform({ key, version, artifacts, workDir, outDir, template, pack }) {
   const entry = PLATFORMS[key];
   const target = TARGETS[key];
   const name = `sysora-v${version}-${target.rustTarget}`;
@@ -217,14 +296,19 @@ function stagePlatform({ key, version, artifacts, workDir, outDir, template }) {
   fs.copyFileSync(binary, staged);
   fs.chmodSync(staged, EXECUTABLE_MODE);
   copyLicense(directory);
+  const models = pack === null ? null : stagePack(pack, directory);
   fs.writeFileSync(path.join(directory, 'README.md'), platformReadme(entry));
-  writeJson(path.join(directory, 'package.json'), platformManifest({ entry, version, template }));
+  writeJson(
+    path.join(directory, 'package.json'),
+    platformManifest({ entry, version, template, withModels: models !== null }),
+  );
   return {
     name: entry.packageName,
     version,
     directory: path.relative(outDir, directory),
     binarySha256: sha256Of(staged),
     tarballSha256,
+    ...(models === null ? {} : { models }),
   };
 }
 
@@ -258,18 +342,19 @@ function prepareOutput(outDir) {
   fs.mkdirSync(outDir, { recursive: true });
 }
 
-function build({ version, artifacts, out }) {
+function build({ version, artifacts, out, models }) {
   if (!isValidVersion(version)) {
     throw new BuildError(`${version} is not a semantic version without build metadata`);
   }
   const outDir = path.resolve(out);
   const artifactDir = path.resolve(artifacts);
+  const pack = models === undefined ? null : readPack(models);
   prepareOutput(outDir);
   const template = readJson(path.join(SOURCE_PACKAGE, 'package.json'));
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sysora-npm-build-'));
   try {
     const platforms = Object.keys(PLATFORMS).map((key) =>
-      stagePlatform({ key, version, artifacts: artifactDir, workDir, outDir, template }),
+      stagePlatform({ key, version, artifacts: artifactDir, workDir, outDir, template, pack }),
     );
     const main = stageMain({ version, outDir, template });
     const manifest = { version, packages: [...platforms, main] };
@@ -281,7 +366,8 @@ function build({ version, artifacts, out }) {
 }
 
 function parseArguments(argv) {
-  const accepted = new Set(['--version', '--artifacts', '--out']);
+  const required = ['--version', '--artifacts', '--out'];
+  const accepted = new Set([...required, '--models']);
   const values = {};
   for (let index = 0; index < argv.length; index += 2) {
     const flag = argv[index];
@@ -291,7 +377,7 @@ function parseArguments(argv) {
     }
     values[flag.slice(2)] = value;
   }
-  if (![...accepted].every((flag) => Object.hasOwn(values, flag.slice(2)))) {
+  if (!required.every((flag) => Object.hasOwn(values, flag.slice(2)))) {
     throw new BuildError(USAGE);
   }
   return values;
@@ -317,4 +403,14 @@ if (require.main === module) {
   process.exitCode = main(process.argv.slice(2));
 }
 
-module.exports = { BuildError, MANIFEST_NAME, TARGETS, build, checkElf, main, parseArguments };
+module.exports = {
+  BuildError,
+  MANIFEST_NAME,
+  MODELS_PATH,
+  TARGETS,
+  build,
+  checkElf,
+  main,
+  parseArguments,
+  readPack,
+};

@@ -151,6 +151,31 @@ function verifyBinary(entry, directory) {
   }
 }
 
+function verifyModels(entry, directory) {
+  if (entry.models === undefined) {
+    return;
+  }
+  if (!Array.isArray(entry.models) || entry.models.length === 0) {
+    throw new PublishError(`the manifest lists no model file for ${entry.name}`);
+  }
+  for (const model of entry.models) {
+    const file = path.resolve(directory, String(model.path));
+    const relative = path.relative(directory, file);
+    if (relative.startsWith('..') || path.isAbsolute(relative)) {
+      throw new PublishError(`a model file of ${entry.name} is outside its package: ${model.path}`);
+    }
+    const stats = fs.lstatSync(file, { throwIfNoEntry: false });
+    if (stats === undefined || !stats.isFile()) {
+      throw new PublishError(`${entry.name} has no regular model file at ${model.path}`);
+    }
+    if (sha256Of(file) !== model.sha256) {
+      throw new PublishError(
+        `the model file ${model.path} of ${entry.name} is not the one that was staged`,
+      );
+    }
+  }
+}
+
 function verifyStaged(manifest, base) {
   return manifest.packages.map((entry) => {
     const directory = stagedDirectory(base, entry);
@@ -162,6 +187,7 @@ function verifyStaged(manifest, base) {
     }
     if (entry.name !== MAIN_NAME) {
       verifyBinary(entry, directory);
+      verifyModels(entry, directory);
     }
     return { entry, directory };
   });
