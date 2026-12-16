@@ -13,7 +13,10 @@ from .spec import parse_duration, parse_feature
 
 USAGE_ERROR = 2
 DEFAULT_WINDOW = 30
-NUMPY_MISSING = "training needs numpy: install it with  pip install 'sysora-ml[train]'"
+NUMPY_MISSING = (
+    "training needs numpy: "
+    "install it with  uv sync --extra train  in the ml directory of the repository"
+)
 
 
 DOMAINS = ("memory", "cpu", "storage", "network", "kernel", "container", "agent", "other")

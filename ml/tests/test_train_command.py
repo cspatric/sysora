@@ -196,7 +196,7 @@ class TrainCommandTests(unittest.TestCase):
             code, out, err = invoke(self.future_level())
         self.assertEqual(code, 2)
         self.assertEqual(out, "")
-        self.assertIn("pip install 'sysora-ml[train]'", err)
+        self.assertIn("uv sync --extra train", err)
         self.assertFalse(self.out.exists())
 
     def test_the_other_commands_do_not_need_numpy(self) -> None:
