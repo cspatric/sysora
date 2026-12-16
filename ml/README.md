@@ -2,7 +2,7 @@
 
 Python tooling for the models that ship with Sysora. It builds, serializes and verifies the **model packs** the Rust agent loads at start-up, trains a small model on recorded runs, and is the only place in the repository where model code is written in Python.
 
-The pack tooling and the evaluation have no runtime dependencies. They own the *contract* between the Python side and the Rust runtime: the manifest schema, the tensor layout, the input normalization and the digests. Training adds one optional dependency, numpy, as the `train` extra. Datasets, exporters from deep-learning frameworks and the training of the language models arrive with the later milestones.
+The pack tooling and the evaluation have no runtime dependencies. They own the *contract* between the Python side and the Rust runtime: the manifest schema, the tensor layout, the input normalization and the digests. Training adds numpy as the `train` extra, and distillation adds torch and `chronos-forecasting` as the `teacher` extra. Datasets, exporters from deep-learning frameworks and the training of the language models arrive with the later milestones.
 
 ## What a pack is
 
@@ -24,7 +24,8 @@ The manifest declares each model's tier, domain, input window, per-feature norma
 | `sysora_ml.manifest` | Manifest dataclasses, validation and TOML rendering |
 | `sysora_ml.pack` | `PackBuilder` to write a pack and `verify` to check one |
 | `sysora_ml.fixture` | The deterministic pack used by the cross-language contract test |
-| `sysora_ml.evaluation` | Reads traces, alerts and fault timelines, scores alerts per event with bootstrap intervals, and runs the baseline B1 ([evaluating a detector](../docs/evaluation.md)) |
+| `sysora_ml.evaluation` | Reads traces, alerts and fault timelines, scores alerts per event with bootstrap intervals, runs the baseline B1 and compares two detectors on the same runs ([evaluating a detector](../docs/evaluation.md)) |
+| `sysora_ml.teacher` | Scores every round of recorded runs with a forecasting model, `amazon/chronos-bolt-tiny`, and writes the teacher file that training mixes into its labels ([distillation](../docs/training.md#distillation-from-a-forecasting-model)) |
 | `sysora_ml.training` | Replays traces into the windows the agent sees, labels them, splits the runs, trains a perceptron with numpy, scores it against two baselines and writes a pack and a report ([training a model](../docs/training.md)) |
 | `sysora_ml.cli` | The `sysora-ml` command |
 
@@ -124,4 +125,4 @@ $ PYTHONPATH=src python3 -m unittest discover -s tests
 
 ## Status
 
-The package covers the pack format, the evaluation of detectors on recorded runs and a training pipeline for small perceptrons. No dataset and no trained weights are published, and the pipeline has been run only on synthetic runs and on a few runs from one host: the agent falls back to its statistical observers until a pack is installed. The roadmap in [docs/roadmap.md](../docs/roadmap.md) tracks when datasets and the training of the other models arrive.
+The package covers the pack format, the evaluation of detectors on recorded runs, distillation from a forecasting model and a training pipeline for small perceptrons. It trained `sysora-trained`, the pack that ships with the agent, on 80 runs recorded in four virtual machines ([its card](../models/sysora-trained/README.md)). The runs are not published, because their traces carry the identity of the machines that recorded them. The roadmap in [docs/roadmap.md](../docs/roadmap.md) tracks when datasets and the training of the other models arrive.
