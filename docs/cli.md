@@ -61,7 +61,7 @@ Creates a configuration file with a guided setup. On a terminal it shows a banne
 
 It asks only for settings that the agent reads today: the interval, the collectors, the container groups, the sinks, the status file, the recorder, the logs and the memory for models. Providers, credentials, a language model, remediation and operator authority are not offered, because nothing reads them yet. They are Conceptual and wait for [milestone I0](roadmap.md#i0-providers-credentials-and-sysora-init) and [ADR 0018](adr/0018-operator-authority-in-a-policy-file.md). [ADR 0019](adr/0019-interactive-setup-in-the-cli.md) records why the setup is a command of the binary and not an install script.
 
-`init` does not load the current configuration, so it works when the file that exists is broken. To look at the host it runs every collector once, detects the environment, looks for the model pack and checks that the Docker socket exists, all with the built-in paths. It makes no network call and never opens the socket.
+`init` does not load the current configuration, so it works when the file that exists is broken. To look at the host it runs every collector once, detects the environment, looks for the model pack and checks that the Docker socket exists, all with the built-in paths. Like the other commands, it uses the model pack next to its own executable when the built-in model directory does not exist ([ADR 0021](adr/0021-model-pack-next-to-the-binary.md)). It makes no network call and never opens the socket.
 
 ### Options
 
@@ -843,7 +843,7 @@ nano-io      nano  storage  2113        8.5 KiB   loaded
 69.0 KiB of 100.0 MiB in use
 ```
 
-An install from npm, from a release tarball or from the container image carries the pack `sysora-trained` from `0.1.0-alpha.3`, and both commands show its three models. A build from source has no pack until one is installed, and both commands then report that there is no pack. [observers.md](observers.md#the-model-pack) describes the format and the reasons a model is rejected.
+An install from npm or from the container image carries the pack `sysora-trained` from `0.1.0-alpha.3`, and both commands show its three models. A release tarball carries it in `share/sysora/models` and a checkout of the repository in `models/sysora-trained`, and until [`models install`](#models-install) copies it into the model directory both commands report that there is no pack. [observers.md](observers.md#the-model-pack) describes the format and the reasons a model is rejected.
 
 ### `models install`
 

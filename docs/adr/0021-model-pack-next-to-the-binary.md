@@ -26,6 +26,6 @@ We will ship the pack as files in `share/sysora/models` under the prefix of the 
 
 ## Consequences
 
-- **Positive:** an npm install, a release tarball unpacked with its `share` directory, and a prefix install under `/usr/local` all load their pack with no configuration. The digest check and the budget apply as for any other pack. The rule is in the command line, so `run`, `doctor`, `diagnose`, `models list` and `config show` all report the same directory.
+- **Positive:** an npm install and a prefix install under `/usr/local`, with the binary in `bin` and the pack in `share`, load their pack with no configuration. A release tarball holds the binary at its top level, so its pack is installed with `sysora models install share/sysora/models`. The digest check and the budget apply as for any other pack. The rule is in the command line, so `init`, `run`, `replay`, `doctor`, `diagnose`, `models list` and `config show` all see the same directory.
 - **Negative:** where the pack comes from depends on where the binary is, which a reader of the configuration alone cannot see. `config show` and `doctor` print the directory in use. A pack in `/usr/share/sysora/models` hides the bundled one, which is the intent but can surprise.
 - **Follow-ups:** the npm build copies a pack into each platform package, the release tarball and the container image carry the same directory, and a signature on the manifest is still open, as in ADR 0006.

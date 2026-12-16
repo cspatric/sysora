@@ -28,9 +28,10 @@ assert!(matches!(cli.command, Command::Config { command: ConfigCommand::Check })
 | `models install` | Verify a model pack in a directory and copy it to the model directory, keeping a backup of a pack that it replaces. |
 | `replay` | Run the analysis again over a trace that the recorder wrote, and print the findings and incident events it produces. |
 | `trace` | Summarise a trace: its header and the number of rounds, series, values and interruptions. |
+| `completions` | Print the completion script of a shell. |
 | `version` | Print the version and the platform. |
 
-`--config <PATH>`, or the `SYSORA_CONFIG` environment variable, selects the configuration file. Without either, the first file that exists of these is used: the user file, `$XDG_CONFIG_HOME/sysora/sysora.toml` or `~/.config/sysora/sysora.toml` (root never reads it), then `/etc/sysora/sysora.toml`. With none of them, the built in defaults apply. A path that is given but cannot be read or parsed is an error, never silently replaced by defaults, and a file that the search finds and that is invalid is an error too: the search does not go on to the next file.
+`--config <PATH>`, or the `SYSORA_CONFIG` environment variable, selects the configuration file. Without either, the first file that exists of these is used: the user file, `$XDG_CONFIG_HOME/sysora/sysora.toml` or `~/.config/sysora/sysora.toml` (root never reads it), then `/etc/sysora/sysora.toml`. With none of them, the built in defaults apply. When `models.dir` is left at its default and that directory does not exist, every command uses `share/sysora/models` under the prefix of its own executable if it holds a `manifest.toml`, which is where an npm package puts its pack ([ADR 0021](../../docs/adr/0021-model-pack-next-to-the-binary.md)). A path that is given but cannot be read or parsed is an error, never silently replaced by defaults, and a file that the search finds and that is invalid is an error too: the search does not go on to the next file.
 
 `sysora` with no argument prints the help and exits 2, except on a first run: with standard input and output on terminals, `SYSORA_CONFIG` unset and no configuration file in any place of the search, it opens a menu that offers the setup, a host check and the list of commands. Esc or Ctrl-C leaves it.
 
