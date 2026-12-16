@@ -39,16 +39,7 @@ impl Context {
 
     #[must_use]
     pub fn with_bundled_models(mut self, executable: Option<&Path>) -> Self {
-        let default = ModelsConfig::default().dir;
-        if self.config.models.dir != default || default.exists() {
-            return self;
-        }
-        if let Some(bundled) = executable
-            .and_then(bundled_models_dir)
-            .filter(|bundled| bundled.join(PACK_MANIFEST).is_file())
-        {
-            self.config.models.dir = bundled;
-        }
+        self.config.models = with_bundled_pack(self.config.models, executable);
         self
     }
 
@@ -76,6 +67,21 @@ impl Context {
         let config = Config::load(path)?;
         Ok(Self { config, source: ConfigSource::File(path.to_path_buf()) })
     }
+}
+
+#[must_use]
+pub fn with_bundled_pack(mut models: ModelsConfig, executable: Option<&Path>) -> ModelsConfig {
+    let default = ModelsConfig::default().dir;
+    if models.dir != default || default.exists() {
+        return models;
+    }
+    if let Some(bundled) = executable
+        .and_then(bundled_models_dir)
+        .filter(|bundled| bundled.join(PACK_MANIFEST).is_file())
+    {
+        models.dir = bundled;
+    }
+    models
 }
 
 pub fn bundled_models_dir(executable: &Path) -> Option<PathBuf> {
