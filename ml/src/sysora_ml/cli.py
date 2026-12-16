@@ -3,7 +3,7 @@ import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from . import augment, fixture
+from . import augment, fixture, sweep
 from .evaluation import (
     AlertError,
     EvaluationError,
@@ -75,6 +75,11 @@ def _parser() -> argparse.ArgumentParser:
         "augment",
         parents=[augment.arguments()],
         help="copy runs with mem.used_percent shifted, scaled and given benign rises",
+    )
+    commands.add_parser(
+        "sweep",
+        parents=[sweep.arguments()],
+        help="score recorded runs with a model of a pack at several thresholds",
     )
     commands.add_parser(
         "teach",
@@ -187,5 +192,6 @@ def main(arguments: Sequence[str] | None = None) -> int:
         "train": training.run,
         "teach": teacher.teach,
         "augment": augment.run,
+        "sweep": sweep.run,
     }
     return commands[options.command](options)
