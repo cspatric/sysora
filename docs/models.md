@@ -128,7 +128,7 @@ By default, third-party weights are **pulled from the original repository at a p
 
 A micro-agent is a specialized module **inside the same Rust daemon**. It is not necessarily a separate process and not necessarily an LLM. Micro-agents share collection, windows, the scheduler and the runtime. **No Python is loaded on the host.**
 
-In v0.1 a micro-agent is a model observer. It shares the round, the series store and the incident tracker with the statistical detectors. The modules in the table are Conceptual, because no model is trained. A model's `domain` in the manifest is free text that maps to a finding domain, and anything that does not map becomes `other` ([the model pack](observers.md#the-model-pack)).
+In v0.1 a micro-agent is a model observer. It shares the round, the series store and the incident tracker with the statistical detectors. Three exist, as the models of the pack [`sysora-trained`](../models/sysora-trained/README.md), each narrower than its row: `nano-memory` reads `mem.used_percent` and scores used memory that keeps growing, `nano-io` reads the I/O pressure, iowait and blocked processes and scores a saturated disk, and `nano-cpu`, a CPU module that the table does not list, reads CPU usage, load and CPU pressure and scores saturation. Each gives one score, which becomes a finding, and none gives a time horizon. The other rows are Conceptual. A model's `domain` in the manifest is free text that maps to a finding domain, and anything that does not map becomes `other` ([the model pack](observers.md#the-model-pack)).
 
 | Module | Features | Output |
 |---|---|---|
@@ -248,7 +248,7 @@ Utilization traces do not necessarily contain labeled failures. Generate your ow
 
 ## Sysora Lab
 
-Conceptual. It does not exist yet.
+Partly built. Two scripts, `scripts/lab-run.sh` and `scripts/lab-campaign.sh`, inject four faults on the machine they run on, `cpu-burn`, `memory-cgroup`, `memory-leak` and `io-saturation`, record the run and write its fault timeline ([making a run](evaluation.md#making-a-run)). The isolated environment below and the rest of its faults are Conceptual.
 
 An isolated, reproducible environment that generates controlled load and faults: memory leak, disk/inodes exhaustion, degradation, deadlocks, crashes, regressions and latency.
 

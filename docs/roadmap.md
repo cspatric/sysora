@@ -324,6 +324,6 @@ See [adr/](adr/README.md).
 - Licenses of model weights and datasets after review. Code and documentation are Apache-2.0 ([ADR 0005](adr/0005-single-monorepo-under-apache-2-0.md)), and weights follow the review in [third-party models](third-party-models.md).
 - Inference runtime for anything beyond multilayer perceptrons: Candle vs tract vs ONNX Runtime, decided by benchmark in M7. v0.1 runs dense networks with its own forward pass in `sysora-models`.
 - Which base models for the Reasoner and the Coder, decided by experiment E15 within the available hardware.
-- Whether bundled weights are embedded in the binary or shipped as files, and how they are split between a host pack and a Hub pack. In v0.1 a pack is a directory of files that the agent reads at start, and the container image ships it empty.
+- Whether bundled weights are embedded in the binary or shipped as files, and how they are split between a host pack and a Hub pack. [ADR 0021](adr/0021-model-pack-next-to-the-binary.md) proposes files next to the binary, and the container image, the tarballs and the npm packages carry the pack that way from `0.1.0-alpha.3`. The split between a host pack and a Hub pack is still open.
 - Whether the host and the central side are one command line with features or separate programs ([agent runtime](agent-runtime.md#open-questions)).
 - Where the policy engine is enforced, on the Hub, on the host or on both.

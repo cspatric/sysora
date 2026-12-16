@@ -2,7 +2,7 @@
 
 > Proposal. The only thing published is the pre-release `v0.1.0-alpha.1`, on GitHub, with its container image on `ghcr.io` and its three npm packages. Nothing is published to crates.io. Package names are unverified and may change.
 >
-> Status. The repository builds a static binary and a container image, and the release workflow published both for `v0.1.0-alpha.1`. A maintainer published the three npm packages of that version by hand from the same tarballs. It also has a systemd unit and Kubernetes manifests. [What exists today](#what-exists-today) separates those from the `npm` job of the release workflow, which has not run, and from signing, model weights and the Hub, which are Conceptual.
+> Status. The repository builds a static binary and a container image, and the release workflow published both for `v0.1.0-alpha.1`. A maintainer published the three npm packages of that version by hand from the same tarballs. It also has a systemd unit and Kubernetes manifests. [What exists today](#what-exists-today) separates those from the `npm` job of the release workflow, which has not run, and from signing, `sysora models pull` and the Hub, which are Conceptual.
 
 ## Ecosystem
 
@@ -30,14 +30,15 @@ Sysora Core (daemon), Nano (micro-agents), Predictor, Reasoner/Cortex, Verifier,
 | Example configurations | `deploy/config/sysora.toml` and `deploy/kubernetes/sysora.toml`. |
 | npm packages `sysora`, `@sysora/cli-linux-x64` and `@sysora/cli-linux-arm64` | `packages/npm` holds the launcher, the script that stages the packages from the release tarballs, the script that publishes them and their tests, which run in CI. The `npm` job of the release workflow publishes after an approval, once the repository variable `NPM_PUBLISH` is `true`. The build script and a dry run of the publish script ran on the tarballs of `v0.1.0-alpha.1`, and the staged launcher and x86_64 package, installed offline from local tarballs, ran `sysora version` and `sysora doctor`. A maintainer then published the three packages by hand on 2026-12-14, and the registry serves the checksums of the staged packages. `npm install -g sysora@next` from the registry, with an empty npm cache and into a scratch prefix, ran `sysora version` and `sysora doctor` on Node 22.22.2 and on Node 24.24.0, on the x86_64 development host. The aarch64 package has not been installed on an arm64 host. The `npm` job has not run. From `0.1.0-alpha.3` the release workflow stages the `sysora-trained` pack in both platform packages, where the command line finds it next to the binary ([ADR 0021](adr/0021-model-pack-next-to-the-binary.md)). Packages staged from a local x86_64 build and installed into an empty home directory listed its three models with `sysora models list`. |
 | Signed releases and signed artifacts | Conceptual. The release workflow publishes SHA-256 files and signs nothing, so a checksum detects a damaged download and not a tampered one. |
-| Model weights, `sysora models pull` | Conceptual |
+| Model weights | The pack `sysora-trained` in `models/sysora-trained`, three Nano models of 69 KiB in all, licensed Apache-2.0. From `v0.1.0-alpha.3` the release tarballs, the container image and the npm platform packages carry it ([its card](../models/sysora-trained/README.md)). |
+| `sysora models pull` | Conceptual |
 | Hub and Lab images | Conceptual |
 
 [Deployment](deployment.md) explains how to install and run what exists.
 
 ## License
 
-**Apache-2.0** for Sysora's own code and documentation, with the standard text in [LICENSE](../LICENSE) ([ADR 0005](adr/0005-single-monorepo-under-apache-2-0.md)). Dependency, model and dataset licenses are separate: they are reviewed on their own and must be preserved and attributed. Weights that Sysora trains from scratch are intended to be Apache-2.0 as well, a derivative of a third-party model keeps the upstream terms ([third-party-models.md](third-party-models.md)), and dataset licenses are not decided yet.
+**Apache-2.0** for Sysora's own code and documentation, with the standard text in [LICENSE](../LICENSE) ([ADR 0005](adr/0005-single-monorepo-under-apache-2-0.md)). Dependency, model and dataset licenses are separate: they are reviewed on their own and must be preserved and attributed. Weights that Sysora trains from scratch are Apache-2.0 as well, as those of `sysora-trained` are, a derivative of a third-party model keeps the upstream terms ([third-party-models.md](third-party-models.md)), and dataset licenses are not decided yet.
 
 ## What you install and what you connect
 
@@ -95,7 +96,7 @@ sysora agent start
 sysora doctor
 ```
 
-The agent starts with tiers 0 to 2 loaded and needs no download and no network. `sysora doctor` reports the loaded models and `reasoner: not configured`. That is enough to observe, detect and predict. Natural-language diagnosis needs the Reasoner. Two parts are not true yet. No trained model exists, so the package carries an empty model directory and only tier 0, the statistical detectors, runs. And `doctor` has no line for a Reasoner.
+The agent starts with tiers 0 to 2 loaded and needs no download and no network. `sysora doctor` reports the loaded models and `reasoner: not configured`. That is enough to observe, detect and predict. Natural-language diagnosis needs the Reasoner. One part is not true yet: `doctor` has no line for a Reasoner.
 
 From a build from source, what works today is:
 
@@ -162,7 +163,7 @@ The agent keys are in [Configuration](configuration.md#models). The earlier sket
 - The npm packages are `sysora`, a Node launcher, and one package with the binary for each platform, `@sysora/cli-linux-x64` and `@sysora/cli-linux-arm64`. The launcher lists the platform packages as optional dependencies pinned to its own version, so npm installs only the one that matches the host. The launcher forwards its arguments to the binary **without a shell**, forwards SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGUSR1, SIGUSR2 and SIGALRM, and exits with the status of the binary ([`packages/npm`](../packages/npm/README.md)). It is meant for interactive use and CI. A service runs the native binary, because the launcher stays resident (about 44 MiB) and Node does not start under the `MemoryDenyWriteExecute=yes` of the hardened unit.
 - No package runs an install script or downloads anything. Installing with `--omit=optional` leaves no binary, and the launcher says so. On another operating system npm refuses the install with `EBADPLATFORM`, because the launcher package is limited to `linux`.
 - `packages/npm/scripts/build.js` stages the packages from the release tarballs. It refuses a checksum mismatch, a missing artifact and a binary that is not a 64-bit ELF executable for the platform or that asks for a program interpreter, and it records the SHA-256 of each binary in the manifest. `packages/npm/scripts/publish.js` first checks that the staged packages are the ones in the manifest, with the digests that the build recorded, and then publishes the platform packages first, waits until the registry serves each one, and skips what is already published. A version with a hyphen is published under the dist-tag `next`.
-- Conceptual: the SDK package, packages with model weights, and signing beyond the provenance statement that npm generates for a publication made by CI. The workflow publishes unsigned tarballs with SHA-256 files.
+- Conceptual: the SDK package and signing beyond the provenance statement that npm generates for a publication made by CI. The workflow publishes unsigned tarballs with SHA-256 files.
 - The names `sysora`, `@sysora/cli-linux-x64` and `@sysora/cli-linux-arm64` returned 404 from the registry on 2026-12-14, before the first publication ([naming](naming.md)).
 
 ## Publishing to npm

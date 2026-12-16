@@ -151,7 +151,7 @@ The command adds a warning in these cases:
 - **Behavior in the agent.** The model is trained in `f64` and stored in `f32`, and the agent computes in `f32`. A contract test makes the Rust loader and the Python side agree within `1e-5` on a fixed pack. How the windows are built has its own contract test, described under [Windows](#windows). Neither test runs on each trained pack. To check one, replay a held-out trace through the agent with the pack installed, as in [A first run](#a-first-run), and compare.
 - **The alarm replay is an estimate.** It applies the hysteresis of the agent and nothing else. It leaves out the other observers, the rules and the grouping of findings into incidents.
 - **Few runs and one host.** A split of a few runs gives figures without an interval, and one host says nothing about another. `sysora-ml evaluate` computes bootstrap intervals for a detector over runs, and the training report does not.
-- **Injected faults.** The Lab scripts inject a saturated CPU and a memory limit on a cgroup. A model trained on them recognizes those, and nothing here says how it behaves on a real leak, a noisy neighbor or a failing disk.
+- **Injected faults.** The Lab scripts inject four faults: a saturated CPU, a memory limit on a cgroup, a memory leak and a saturated disk. A model trained on them recognizes those, and nothing here says how it behaves on a real leak, a noisy neighbor or a failing disk.
 - **No comparison with the statistical observers of the agent.** The baselines of the report are a threshold and a trend on one series. The [experiment E0](research-plan.md#e0-recorder-replay-and-baselines) baselines run the agent's own detectors, and a model has to beat those before it ships.
 
 ## A first run
@@ -206,4 +206,4 @@ dir = "model/pack"
 $ sysora replay runs/cpu-burn-4/trace.jsonl --config replay.toml --format json | grep '"observer":"model"'
 ```
 
-Keep the report with the pack. Nothing in the repository holds weights, and a pack that you train is yours to license and publish.
+Keep the report with the pack. A pack that you train is yours to license and publish. The only weights in the repository are those of `sysora-trained`, in `models/`.

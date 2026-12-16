@@ -801,7 +801,7 @@ The values here are examples.
 | Tag | Meaning |
 | --- | --- |
 | `[ ok ]` | The check passed. |
-| `[info]` | A fact, not a problem. For example, a collector whose data source does not exist here, such as `cgroup` on a host without cgroup v2, shows its reason as `info`. So does a missing model pack: no pack has been published yet, and the agent runs on its statistical observers alone. So does the `configuration` line when no configuration file exists: the agent then runs on its built-in defaults, and the line points to [`sysora init`](#init). |
+| `[info]` | A fact, not a problem. For example, a collector whose data source does not exist here, such as `cgroup` on a host without cgroup v2, shows its reason as `info`. So does a missing model pack, as in a build from source before `models install`: the agent then runs on its statistical observers alone. So does the `configuration` line when no configuration file exists: the agent then runs on its built-in defaults, and the line points to [`sysora init`](#init). |
 | `[warn]` | Something to look at: a degraded collector, a model that the loader rejected, a stale or unreadable status file, no sink configured. |
 | `[FAIL]` | The agent cannot do its job: no collector has a data source (usually `/proc` is not mounted where `paths.proc` points), or the model pack is present but its manifest is invalid. |
 

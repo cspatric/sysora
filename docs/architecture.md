@@ -47,7 +47,8 @@ The v0.1 release line builds the per-host part of the first diagram, up to the s
 | Investigation orchestrator, Reasoner, Verifier | Conceptual | |
 | Policy engine, restricted executor, remediation | Conceptual | |
 | Console, SDK, notifications | Conceptual | |
-| Lab, Bench, trained models | Conceptual | |
+| Lab | Two scripts inject four faults on the machine they run on, record the run and write its fault timeline. The isolated environment and the rest of the fault catalog are Conceptual | `scripts` |
+| Bench, trained models beyond the first pack | Conceptual | |
 
 The [roadmap](roadmap.md) tracks each item against a milestone.
 
@@ -174,7 +175,7 @@ Where the policy engine is enforced (Hub only, host only, or both) is an **open 
 | **Sysora Reasoner / Cortex** | Specialized LLM (1.5B–4B) for diagnosis and tool calling. Has no authority of its own. | Conceptual. |
 | **Sysora Verifier** | Classifier estimating the success chance or risk of a proposed action. Does not replace deterministic policy, tests or approval. | Conceptual. |
 | **Sysora Hub** | Gateway, cross-host correlation, investigation orchestration. | Conceptual. |
-| **Sysora Lab** | Isolated, reproducible fault-injection environment that produces labeled data. | Conceptual. |
+| **Sysora Lab** | Isolated, reproducible fault-injection environment that produces labeled data. | Partly built: two scripts inject four faults and record labeled runs on the machine they run on. The isolated environment is Conceptual. |
 | **Sysora Bench** | Benchmark suite and methodology. | Conceptual. |
 | **Sysora SDK / Console** | Subscribe to predictions and incidents; inspect evidence, risk, action and before/after history. | Conceptual. |
 
