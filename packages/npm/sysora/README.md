@@ -42,9 +42,15 @@ Run the native binary under a service manager, not the launcher.
 
 The release tarballs and the container image carry the binary without Node. The platform package that npm installs for the launcher holds the same file.
 
+## Models
+
+The platform package carries the model pack `sysora-trained`: three small neural networks, `nano-memory`, `nano-cpu` and `nano-io`, 69 KiB in all. The agent loads them at start next to its statistical rules, with no download, and `sysora models list` shows them. They need the default interval of 10 seconds, and the agent refuses them at any other interval. They were trained and tested on faults injected in four virtual machines, not on production hosts. The model card has the data, the results and the limits: https://github.com/cspatric/sysora/blob/main/models/sysora-trained/README.md
+
+A configuration that sets `models.dir`, or a pack installed in `/usr/share/sysora/models`, takes the place of this one.
+
 ## What this release does not include
 
-No trained model ships with this version, so every finding comes from the statistical detectors. Remediation, the Hub and the Reasoner do not exist yet.
+Remediation, the Hub and the Reasoner do not exist yet.
 
 ## Documentation
 
