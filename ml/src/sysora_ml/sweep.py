@@ -21,7 +21,10 @@ USAGE_ERROR = 2
 CLIP = 10.0
 MANIFEST_FILE = "manifest.toml"
 DEFAULT_THRESHOLDS = (0.5, 0.7, 0.9, 0.95, 0.97, 0.98, 0.99, 0.995, 0.998, 0.999)
-NUMPY_MISSING = "the sweep needs numpy: install it with  pip install 'sysora-ml[train]'"
+NUMPY_MISSING = (
+    "the sweep needs numpy: "
+    "install it with  uv sync --extra train  in the ml directory of the repository"
+)
 
 
 class SweepError(ValueError):
