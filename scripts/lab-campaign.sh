@@ -3,7 +3,9 @@ set -euo pipefail
 
 usage() {
   echo "usage: lab-campaign.sh BINARY OUTDIR [RUNS_PER_FAULT] [FAULT_FREE_RUNS]" >&2
-  echo "runs cpu-burn and memory-cgroup RUNS_PER_FAULT times each (default 5), then FAULT_FREE_RUNS runs with no fault (default 3)" >&2
+  echo "runs each fault RUNS_PER_FAULT times (default 5), then FAULT_FREE_RUNS runs with no fault (default 3)" >&2
+  echo "set SYSORA_LAB_FAULTS to the faults to run, separated by spaces (default: cpu-burn memory-cgroup)" >&2
+  echo "set SYSORA_LAB_INTERVAL to the agent interval in seconds, from 1 to 60 (default 1)" >&2
   echo "every run is made by lab-run.sh, next to this script, in OUTDIR/FAULT-N" >&2
   echo "OUTDIR must not exist, or must be empty" >&2
   echo "set SYSORA_LAB_CONDITIONS to a file of [[condition]] tables to append to every timeline" >&2
@@ -21,14 +23,28 @@ outdir="$2"
 runs_per_fault="${3:-5}"
 fault_free_runs="${4:-3}"
 
-lead=120
-duration=90
-tail_seconds=90
+at_least() {
+  if [ "$1" -gt "$2" ]; then echo "$1"; else echo "$2"; fi
+}
+
+interval="${SYSORA_LAB_INTERVAL:-1}"
+[[ "$interval" =~ ^([1-9]|[1-5][0-9]|60)$ ]] || refuse "SYSORA_LAB_INTERVAL must be an integer from 1 to 60: $interval"
+lead="$(at_least $((36 * interval)) 120)"
+duration="$(at_least $((30 * interval)) 90)"
+tail_seconds="$(at_least $((18 * interval)) 90)"
+
+read -r -a faults <<< "${SYSORA_LAB_FAULTS:-cpu-burn memory-cgroup}"
+for fault in "${faults[@]}"; do
+  case "$fault" in
+    cpu-burn | memory-cgroup | memory-leak | io-saturation) ;;
+    *) refuse "SYSORA_LAB_FAULTS names a fault that lab-run.sh does not inject: $fault" ;;
+  esac
+done
 count_pattern='^(0|[1-9][0-9]{0,3})$'
 
 [[ "$runs_per_fault" =~ $count_pattern ]] || refuse "RUNS_PER_FAULT must be an integer from 0 to 9999: $runs_per_fault"
 [[ "$fault_free_runs" =~ $count_pattern ]] || refuse "FAULT_FREE_RUNS must be an integer from 0 to 9999: $fault_free_runs"
-total=$((2 * runs_per_fault + fault_free_runs))
+total=$((${#faults[@]} * runs_per_fault + fault_free_runs))
 [ "$total" -gt 0 ] || refuse "there is nothing to run: both counts are zero"
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -84,10 +100,11 @@ run_one() {
   fi
 }
 
-echo "campaign start $(now) runs $total each at least $((lead + duration + tail_seconds)) seconds output $outdir"
+echo "campaign start $(now) runs $total at $interval s each at least $((lead + duration + tail_seconds)) seconds output $outdir"
 for ((number = 1; number <= runs_per_fault; number++)); do
-  run_one cpu-burn "$number"
-  run_one memory-cgroup "$number"
+  for fault in "${faults[@]}"; do
+    run_one "$fault" "$number"
+  done
 done
 for ((number = 1; number <= fault_free_runs; number++)); do
   run_one none "$number"
