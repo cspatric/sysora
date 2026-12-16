@@ -160,6 +160,6 @@ jobs:
       - name: Stage the packages
         env:
           TAG: ${{ github.ref_name }}
-        run: node packages/npm/scripts/build.js --version "${TAG#v}" --artifacts dist --out dist/npm
+        run: node packages/npm/scripts/build.js --version "${TAG#v}" --artifacts dist --models models/sysora-trained --out dist/npm
       - name: Publish the packages
         run: node packages/npm/scripts/publish.js --manifest dist/npm/npm-manifest.json
