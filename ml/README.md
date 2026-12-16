@@ -74,6 +74,15 @@ every model verified
 
 `verify` exits with status 1 and names each model whose file is missing, unreadable or does not match its digest. The Rust equivalent is `sysora models verify`.
 
+| Command | What it does |
+| --- | --- |
+| `fixture` | Writes the pack used to test the Rust loader |
+| `verify` | Verifies the digests of a pack |
+| `evaluate` | Scores the alerts of a detector against a fault timeline ([evaluating a detector](../docs/evaluation.md)) |
+| `compare` | Compares the alerts of a detector with a baseline, or with other alerts, on the same runs |
+| `teach` | Scores every round of recorded runs with a forecasting model, for distillation. It needs the `teacher` extra |
+| `train` | Trains a small model on recorded runs and writes it as a model pack. It needs the `train` extra |
+
 ## Training a model
 
 ```console
