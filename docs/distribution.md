@@ -15,7 +15,7 @@ Sysora Core (daemon), Nano (micro-agents), Predictor, Reasoner/Cortex, Verifier,
 | GitHub | Source code and releases, in one monorepo ([ADR 0005](adr/0005-single-monorepo-under-apache-2-0.md)) | The source is published. The release workflow ran once, for the tag `v0.1.0-alpha.1` on 2026-12-14, and created a pre-release with two tarballs and their SHA-256 files. |
 | crates.io | Rust crates | Conceptual. The workspace sets `publish = false`. |
 | npm | The `sysora` launcher and one package with the binary per platform. The SDK is Conceptual. | Built and tested from the release artifacts in [`packages/npm`](../packages/npm/README.md). `0.1.0-alpha.1` was published by hand on 2026-12-14, under the dist-tag `next`, and the registry also points `latest` at it. Later versions are meant to come from the release workflow, which has not run, see [Publishing to npm](#publishing-to-npm). |
-| Hugging Face | Model weights, adapters and datasets | Conceptual. No weights exist. |
+| Hugging Face | Model weights, adapters and datasets | Conceptual. The weights of the first pack are in the repository and not on Hugging Face. |
 | Docker Hub / other registry | Hub and Lab images | Conceptual. The agent image is on `ghcr.io/cspatric/sysora`, see below. |
 | Project site | Documentation, installation, architecture, model cards, benchmarks, security guides | Conceptual. The documentation is in `docs/`. |
 
@@ -41,7 +41,7 @@ Sysora Core (daemon), Nano (micro-agents), Predictor, Reasoner/Cortex, Verifier,
 
 ## What you install and what you connect
 
-Conceptual. This is the target install. In v0.1 the binary is the agent and the command line without a Hub, packaging is a tarball, an image and a unit file without npm, and no weights ship because none exist.
+Conceptual. This is the target install. In v0.1 the binary is the agent and the command line without a Hub, packaging is a tarball, an image and a unit file without npm, and the tarball and the image ship no weights. The first pack is in the repository.
 
 The install includes every model except one. You install once, the agent works offline on the first start, and the only model-related setup is connecting the large model, the Reasoner ([ADR 0006](adr/0006-ship-small-models-with-the-install.md)).
 
@@ -95,7 +95,7 @@ sysora agent start
 sysora doctor
 ```
 
-The agent starts with tiers 0 to 2 loaded and needs no download and no network. `sysora doctor` reports the loaded models and `reasoner: not configured`. That is enough to observe, detect and predict. Natural-language diagnosis needs the Reasoner. Two parts are not true yet. No trained model exists, so the package carries an empty model directory and only tier 0, the statistical detectors, runs. And `doctor` has no line for a Reasoner.
+The agent starts with tiers 0 to 2 loaded and needs no download and no network. `sysora doctor` reports the loaded models and `reasoner: not configured`. That is enough to observe, detect and predict. Natural-language diagnosis needs the Reasoner. Two parts are not true yet. The release tarball and the container image carry no pack, so in them only tier 0, the statistical detectors, runs, and the npm packages carry the first pack only when they are built with it. And `doctor` has no line for a Reasoner.
 
 From a build from source, what works today is:
 
@@ -108,7 +108,7 @@ $ target/release/sysora status
 $ target/release/sysora stop
 ```
 
-`sysora run` runs the agent in the foreground instead. `sysora diagnose` runs a short check without an agent, and `sysora incidents` lists the incidents that an agent wrote. The v0.1 agent starts with tier 0 only, because no trained model exists. `sysora doctor` reports the model pack in a `models` line and has no line for a Reasoner. It needs no download and no network. See the [README](../README.md#quick-start) and [Deployment](deployment.md).
+`sysora run` runs the agent in the foreground instead. `sysora diagnose` runs a short check without an agent, and `sysora incidents` lists the incidents that an agent wrote. The agent starts with tier 0 only when no pack is in `models.dir` or next to the binary, as in the release tarball and the container image. `sysora doctor` reports the model pack in a `models` line and has no line for a Reasoner. It needs no download and no network. See the [README](../README.md#quick-start) and [Deployment](deployment.md).
 
 ## Connecting the Reasoner
 
@@ -161,8 +161,8 @@ The agent keys are in [Configuration](configuration.md#models). The earlier sket
 - Linux **x86_64** and **ARM64**. The release workflow builds both as static musl binaries. It ran for `v0.1.0-alpha.1`, and each binary ran `sysora version` on a runner of its own architecture.
 - The npm packages are `sysora`, a Node launcher, and one package with the binary for each platform, `@sysora/cli-linux-x64` and `@sysora/cli-linux-arm64`. The launcher lists the platform packages as optional dependencies pinned to its own version, so npm installs only the one that matches the host. The launcher forwards its arguments to the binary **without a shell**, forwards SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGUSR1, SIGUSR2 and SIGALRM, and exits with the status of the binary ([`packages/npm`](../packages/npm/README.md)). It is meant for interactive use and CI. A service runs the native binary, because the launcher stays resident (about 44 MiB) and Node does not start under the `MemoryDenyWriteExecute=yes` of the hardened unit.
 - No package runs an install script or downloads anything. Installing with `--omit=optional` leaves no binary, and the launcher says so. On another operating system npm refuses the install with `EBADPLATFORM`, because the launcher package is limited to `linux`.
-- `packages/npm/scripts/build.js` stages the packages from the release tarballs. It refuses a checksum mismatch, a missing artifact and a binary that is not a 64-bit ELF executable for the platform or that asks for a program interpreter, and it records the SHA-256 of each binary in the manifest. `packages/npm/scripts/publish.js` first checks that the staged packages are the ones in the manifest, with the digests that the build recorded, and then publishes the platform packages first, waits until the registry serves each one, and skips what is already published. A version with a hyphen is published under the dist-tag `next`.
-- Conceptual: the SDK package, packages with model weights, and signing beyond the provenance statement that npm generates for a publication made by CI. The workflow publishes unsigned tarballs with SHA-256 files.
+- `packages/npm/scripts/build.js` stages the packages from the release tarballs. It refuses a checksum mismatch, a missing artifact and a binary that is not a 64-bit ELF executable for the platform or that asks for a program interpreter, and it records the SHA-256 of each binary in the manifest. With `--models <directory>` it also stages a verified model pack in `share/sysora/models` of each platform package ([ADR 0021](adr/0021-model-pack-next-to-the-binary.md)). `packages/npm/scripts/publish.js` first checks that the staged packages, and the model files in them, are the ones in the manifest, with the digests that the build recorded, and then publishes the platform packages first, waits until the registry serves each one, and skips what is already published. A version with a hyphen is published under the dist-tag `next`.
+- Conceptual: the SDK package and signing beyond the provenance statement that npm generates for a publication made by CI. The workflow publishes unsigned tarballs with SHA-256 files.
 - The names `sysora`, `@sysora/cli-linux-x64` and `@sysora/cli-linux-arm64` returned 404 from the registry on 2026-12-14, before the first publication ([naming](naming.md)).
 
 ## Publishing to npm
@@ -180,10 +180,10 @@ Each of the three packages has one published version, `0.1.0-alpha.1`, which a m
 
 1. Set `version` in the `[workspace.package]` table of `Cargo.toml` and run `cargo update --workspace`, so that `Cargo.lock` follows, and set the image `newTag` in `deploy/kubernetes/kustomization.yaml` to the same version. The release workflow refuses a tag that differs from the version and builds with `--locked`. Merge to `main` with CI green and push the tag `v<version>`. The `npm` job is skipped while the repository variable `NPM_PUBLISH` is not `true`. The `image` job runs beside the `release` job and does not hold it back: when the image fails, the GitHub release and its tarballs still exist, and the failed job can be run again by itself. For `0.1.0-alpha.1` this step is done.
 2. Download the two tarballs and their `.sha256` files from the GitHub release into an empty directory.
-3. Stage the packages:
+3. Stage the packages with the model pack of the repository. Without `--models` they carry only the binary:
 
    ```bash
-   node packages/npm/scripts/build.js --version <version> --artifacts <downloads> --out <staged>
+   node packages/npm/scripts/build.js --version <version> --artifacts <downloads> --models models/sysora-trained --out <staged>
    ```
 
 4. Sign in with `npm login` and publish. Provenance exists only for publications made by GitHub Actions, so this first version has none:

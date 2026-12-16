@@ -44,7 +44,7 @@ The release tarballs and the container image carry the binary without Node. The 
 
 ## What this release does not include
 
-No trained model ships with this version, so every finding comes from the statistical detectors. Remediation, the Hub and the Reasoner do not exist yet.
+Remediation, the Hub and the Reasoner do not exist yet. The trained models are a first pack of three, which the binary finds next to itself with no configuration. They are Lab evidence only, and they add findings to those of the statistical detectors.
 
 ## Documentation
 
