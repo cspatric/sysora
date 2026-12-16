@@ -190,15 +190,35 @@ class Adam:
             )
 
 
+def blend(
+    labels: Matrix, weights: Matrix, soft_targets: Matrix, teacher_weight: float
+) -> tuple[Matrix, Matrix]:
+    if not 0.0 <= teacher_weight < 1.0:
+        raise MlpError("the teacher weight must be at least 0 and below 1")
+    if soft_targets.shape != labels.shape:
+        raise MlpError("every example needs a teacher target")
+    label_part = (1.0 - teacher_weight) * weights
+    total = label_part + teacher_weight
+    targets = (label_part * labels + teacher_weight * soft_targets) / total
+    return np.asarray(targets, dtype=np.float64), np.asarray(total, dtype=np.float64)
+
+
 def fit(
     model: Mlp,
     train_inputs: Matrix,
     train_labels: Matrix,
     validation_inputs: Matrix,
     validation_labels: Matrix,
+    *,
+    soft_targets: Matrix | None = None,
+    teacher_weight: float = 0.0,
 ) -> Fit:
     config = model.config
     train_weights = balanced_weights(train_labels)
+    if soft_targets is not None and teacher_weight > 0.0:
+        train_labels, train_weights = blend(
+            train_labels, train_weights, soft_targets, teacher_weight
+        )
     validation_weights = balanced_weights(validation_labels)
     generator = np.random.default_rng(config.seed + 1)
     optimizer = Adam(model, config.learning_rate)

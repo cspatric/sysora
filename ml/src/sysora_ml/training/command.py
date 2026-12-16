@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from ..manifest import TIERS
+from ..teacher.files import TEACHER_FILE
 from .dataset import assign_runs, build_dataset
 from .labels import DuringFaults, FutureLevel, LabelRule
 from .runs import Run, discover_runs
@@ -80,7 +81,20 @@ def arguments() -> argparse.ArgumentParser:
     train.add_argument("--patience", type=int, default=20)
     train.add_argument("--warning-rate", type=float, default=0.01)
     train.add_argument("--critical-rate", type=float, default=0.001)
+    train.add_argument("--warning-floor", type=float, default=0.5)
+    train.add_argument("--critical-floor", type=float, default=0.9)
     train.add_argument("--baseline-feature", type=int, default=0)
+    train.add_argument(
+        "--teacher-weight",
+        type=float,
+        default=0.0,
+        help="share of the loss that follows the teacher file of each run, from 0 to below 1",
+    )
+    train.add_argument(
+        "--teacher-file",
+        default=TEACHER_FILE,
+        help=f"the teacher file read in each run (default {TEACHER_FILE})",
+    )
     return train
 
 
@@ -105,10 +119,12 @@ def _rule(options: argparse.Namespace) -> LabelRule:
     )
 
 
-def _runs(directories: Sequence[Path]) -> list[Run]:
+def _runs(directories: Sequence[Path], teacher_file: str) -> list[Run]:
+    if Path(teacher_file).name != teacher_file:
+        raise CommandError("--teacher-file takes a file name, not a path")
     runs: list[Run] = []
     for directory in directories:
-        runs += discover_runs(directory)
+        runs += discover_runs(directory, teacher_file)
     return runs
 
 
@@ -135,7 +151,9 @@ def run(options: argparse.Namespace) -> int:
     try:
         rule = _rule(options)
         features = [parse_feature(text) for text in options.feature]
-        dataset = build_dataset(_runs(options.runs), features, window=options.window, rule=rule)
+        dataset = build_dataset(
+            _runs(options.runs, options.teacher_file), features, window=options.window, rule=rule
+        )
         assignment = assign_runs(
             dataset.runs,
             validation=options.validation_run,
@@ -155,8 +173,13 @@ def run(options: argparse.Namespace) -> int:
             ),
             warning_rate=options.warning_rate,
             critical_rate=options.critical_rate,
+            warning_floor=options.warning_floor,
+            critical_floor=options.critical_floor,
             baseline_feature=options.baseline_feature,
+            teacher_weight=options.teacher_weight,
         )
+        if not 0.0 <= options.teacher_weight < 1.0:
+            raise CommandError("--teacher-weight must be at least 0 and below 1")
         trained = train(dataset, assignment, config)
         identity = ModelIdentity(
             id=options.id, domain=options.domain, tier=options.tier, license=options.license

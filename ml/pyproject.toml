@@ -13,6 +13,7 @@ dependencies = []
 
 [project.optional-dependencies]
 train = ["numpy>=1.26"]
+teacher = ["numpy>=1.26", "torch>=2.4", "chronos-forecasting>=2.0"]
 
 [project.scripts]
 sysora-ml = "sysora_ml.cli:main"
@@ -39,9 +40,14 @@ max-args = 8
 "src/sysora_ml/evaluation/metrics.py" = ["S311"]
 "src/sysora_ml/training/dataset.py" = ["S311"]
 "src/sysora_ml/training/command.py" = ["PLC0415"]
+"src/sysora_ml/teacher/chronos.py" = ["PLC0415"]
 
 [tool.mypy]
 python_version = "3.11"
 strict = true
 mypy_path = "src"
 files = ["src", "tests"]
+
+[[tool.mypy.overrides]]
+module = ["torch", "chronos"]
+ignore_missing_imports = true

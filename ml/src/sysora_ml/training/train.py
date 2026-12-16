@@ -30,7 +30,10 @@ class TrainConfig:
     mlp: MlpConfig = field(default_factory=MlpConfig)
     warning_rate: float = 0.01
     critical_rate: float = 0.001
+    warning_floor: float = 0.5
+    critical_floor: float = 0.9
     baseline_feature: int = 0
+    teacher_weight: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -97,6 +100,18 @@ def normalize(raw: Matrix, features: Sequence[Feature]) -> Matrix:
 
 def _labels(examples: Sequence[Example]) -> Matrix:
     return np.array([1.0 if example.positive else 0.0 for example in examples], dtype=np.float64)
+
+
+def _teacher_targets(examples: Sequence[Example]) -> Matrix:
+    missing = sorted({example.run for example in examples if example.teacher is None})
+    if missing:
+        shown = ", ".join(missing[:5]) + (" and more" if len(missing) > 5 else "")  # noqa: PLR2004
+        raise TrainError(
+            f"a teacher weight needs a teacher score for every training window, and these runs "
+            f"lack some: {shown}. Run sysora-ml teach on them with a context no longer than the "
+            "history before their first window"
+        )
+    return np.array([example.teacher for example in examples], dtype=np.float64)
 
 
 def _baseline_scores(raw: Matrix, feature: int) -> dict[str, Matrix]:
@@ -217,12 +232,15 @@ def train(
     model = Mlp(dataset.window * len(features), config.mlp)
     train_raw = _raw(parts["train"], len(features), dataset.window)
     validation_raw = _raw(parts["validation"], len(features), dataset.window)
+    soft = _teacher_targets(parts["train"]) if config.teacher_weight > 0.0 else None
     outcome = fit(
         model,
         normalize(train_raw, features),
         _labels(parts["train"]),
         normalize(validation_raw, features),
         _labels(parts["validation"]),
+        soft_targets=soft,
+        teacher_weight=config.teacher_weight,
     )
     _round_to_float32(model)
     validation_labels = [example.positive for example in parts["validation"]]
@@ -232,7 +250,13 @@ def train(
         for score, label in zip(validation_scores, validation_labels, strict=True)
         if not label
     ]
-    thresholds = choose_thresholds(negatives, config.warning_rate, config.critical_rate)
+    thresholds = choose_thresholds(
+        negatives,
+        config.warning_rate,
+        config.critical_rate,
+        warning_floor=config.warning_floor,
+        critical_floor=config.critical_floor,
+    )
     train_labels = [example.positive for example in parts["train"]]
     directions = {}
     for label, values in _baseline_scores(train_raw, config.baseline_feature).items():

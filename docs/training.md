@@ -44,6 +44,7 @@ $ uv run sysora-ml train --runs runs --out model \
 | `--activation` | `relu` | `relu` or `tanh`. |
 | `--learning-rate`, `--weight-decay`, `--batch-size`, `--max-epochs`, `--patience` | `0.001`, `0.0001`, 64, 300, 20 | The optimizer. |
 | `--warning-rate`, `--critical-rate` | `0.01`, `0.001` | The share of validation windows that are not positive which may reach each threshold. |
+| `--warning-floor`, `--critical-floor` | `0.5`, `0.9` | The lowest each threshold may be, whatever the rates give. |
 | `--baseline-feature` | 0 | The position of the feature that the baselines use. |
 
 ## Windows
@@ -79,6 +80,23 @@ The label comes from the fault timeline of each run. A window is positive from t
 
 This labels the state of the fault, which is detection and not prediction. A window already inside the fault is positive however it looks, so a model can score well by recognizing the fault in progress.
 
+## Distillation from a forecasting model
+
+A pretrained forecasting model cannot run in the agent, which runs only multilayer perceptrons. It can still teach one. `sysora-ml teach` replays each run, asks the model to forecast every point of every feature from the points before it, and writes `teacher.json` next to the trace: for each round, how far the actual value fell from the forecast median, in units of the spread between the 10% and 90% quantiles, the worst over the features. A point that the model did not expect scores high.
+
+```console
+$ pip install 'sysora-ml[teacher]'
+$ sysora-ml teach --runs runs --feature mem.used_percent \
+    --feature 'pressure.some_stall_percent{resource="memory"}' --context 64
+$ sysora-ml train --runs runs ... --teacher-weight 0.3
+```
+
+`--name` writes another file than `teacher.json`, so that each model of a pack can learn from a teacher of its own features, and `train --teacher-file` reads it. The default model is `amazon/chronos-bolt-tiny` at the revision pinned in [third-party models](third-party-models.md#pinned-revisions), under Apache-2.0, and `--model` and `--revision` choose another. The extra `teacher` installs torch and `chronos-forecasting`, which the agent never loads. `--context` is the most history a forecast sees: a round gets a score once its feature has two points without an interruption, and the context grows from there up to that length.
+
+`--teacher-weight` is the share of the loss that follows the teacher. Each training window gets the target `s² / (s² + 9)` of its score `s`, so a surprise of three spreads is 0.5, and the cross-entropy against that target is mixed with the class-weighted cross-entropy against the label. Because the cross-entropy is linear in its target, the mix is one target and one weight per window, and the network and its file do not change. Early stopping and the thresholds still use only the labels of the validation runs, so the teacher can change what the model learns and not how it is judged. With a teacher weight, every training window needs a score, and the command names the runs that lack one. The report and the `source` of the manifest record the teacher, its revision, its context and the weight.
+
+The teacher sees one series at a time and knows nothing of faults, so a model that follows it alone is an anomaly detector and not a detector of a fault. Whether the mix helps is a measurement, made like any other on test runs and against the agent.
+
 ## Splits
 
 Runs are split, never windows. Neighboring windows overlap almost completely, so a split by window would put near copies of the same moment in training and in test.
@@ -99,7 +117,7 @@ The score is a ranking of windows. It is not a probability, and it is not calibr
 
 ## Thresholds
 
-The warning and critical thresholds come from the scores that the trained model gives to the validation windows that are not positive. A threshold is the lowest score, rounded up to six decimals, that at most `floor(rate × N)` of those `N` windows reach. `--warning-rate` and `--critical-rate` set the rates, 1% and 0.1% by default, and the critical threshold is never below the warning threshold.
+The warning and critical thresholds come from the scores that the trained model gives to the validation windows that are not positive. A threshold is the lowest score, rounded up to six decimals, that at most `floor(rate × N)` of those `N` windows reach. `--warning-rate` and `--critical-rate` set the rates, 1% and 0.1% by default, and the critical threshold is never below the warning threshold. A threshold is also never below its floor, `--warning-floor` and `--critical-floor`, 0.5 and 0.9 by default. The class weights make the loss balanced, so 0.5 is the score where the network leans to neither class. When a model separates the validation windows almost perfectly, the windows that are not positive score near zero, the rates put the thresholds inside that noise, and a new run or a new host crosses them for no reason; the floor keeps a threshold where the network has to lean to a fault.
 
 This turns a tolerance for false windows into a number. It does not turn it into a false alarm rate for the agent, because the agent raises a finding only after consecutive rounds. The [report](#the-report) replays that rule to estimate the false alarms per hour. The validation runs also decide when training stops, so their figures flatter the model, and the test split is the one to read.
 

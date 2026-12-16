@@ -124,6 +124,8 @@ def build_report(
                 "critical": trained.thresholds.critical,
                 "warning_rate": config.warning_rate,
                 "critical_rate": config.critical_rate,
+                "warning_floor": config.warning_floor,
+                "critical_floor": config.critical_floor,
             },
         },
         "label_rule": rule.describe(),
@@ -150,6 +152,8 @@ def build_report(
             "batch_size": config.mlp.batch_size,
             "max_epochs": config.mlp.max_epochs,
             "patience": config.mlp.patience,
+            "teacher_weight": config.teacher_weight,
+            "teacher": dataset.teacher if config.teacher_weight > 0.0 else None,
             "epochs_run": len(trained.fit.epochs),
             "best_epoch": trained.fit.best_epoch,
             "stopped_early": trained.fit.stopped_early,
@@ -166,6 +170,11 @@ def source_of(trained: Trained, dataset: Dataset, config: TrainConfig) -> str:
     return (
         f"sysora-ml {__version__}, {len(dataset.runs)} runs at {trained.interval_ms / 1000:g} s, "
         f"window {trained.window}, seed {config.mlp.seed}"
+        + (
+            f", distilled from {dataset.teacher} with weight {config.teacher_weight:g}"
+            if config.teacher_weight > 0.0 and dataset.teacher
+            else ""
+        )
     )
 
 

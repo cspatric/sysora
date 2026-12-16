@@ -2,6 +2,8 @@ import random
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from ..teacher.files import describe
+from ..teacher.scores import soft_target
 from .labels import LabelRule
 from .runs import Run
 from .windows import DEFAULT_CAPACITY, FeatureKey, replay_windows
@@ -19,6 +21,7 @@ class Example:
     at: int
     windows: tuple[tuple[float, ...], ...]
     positive: bool
+    teacher: float | None = None
 
 
 @dataclass(frozen=True)
@@ -40,6 +43,7 @@ class Dataset:
     examples: tuple[Example, ...]
     runs: tuple[RunStats, ...]
     hosts: int | None = None
+    teacher: str | None = None
 
     @property
     def positives(self) -> int:
@@ -84,6 +88,7 @@ def build_dataset(
             )
         )
         labels = rule.label(run, [observation.at for observation in observations])
+        taught = run.teacher.scores if run.teacher is not None else {}
         positives = negatives = unlabeled = 0
         for observation, label in zip(observations, labels, strict=True):
             if label is None:
@@ -91,7 +96,16 @@ def build_dataset(
                 continue
             positives += label
             negatives += not label
-            examples.append(Example(run.name, observation.at, observation.windows, label))
+            score = taught.get(observation.at)
+            examples.append(
+                Example(
+                    run.name,
+                    observation.at,
+                    observation.windows,
+                    label,
+                    None if score is None else soft_target(score),
+                )
+            )
         stats.append(
             RunStats(
                 name=run.name,
@@ -104,6 +118,7 @@ def build_dataset(
             )
         )
     hosts = [run.trace.header.resource.get("host.name") for run in runs]
+    teachers = [run.teacher for run in runs if run.teacher is not None]
     return Dataset(
         features=tuple(features),
         window=window,
@@ -111,6 +126,7 @@ def build_dataset(
         examples=tuple(examples),
         runs=tuple(stats),
         hosts=len({name or "" for name in hosts}) if any(hosts) else None,
+        teacher=describe(teachers) if teachers else None,
     )
 
 
