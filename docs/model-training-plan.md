@@ -1,6 +1,14 @@
 # Plan: training the first host models
 
-> Proposal. Nothing on this page is built. It is the plan for a second training run, written before any script, Rust or Python code changes, and it waits for approval. No trained model ships today, and this plan does not promise that one will: a model ships only if it passes the [success criterion](#success-criterion), and a negative result is recorded like a positive one.
+> Implemented, with departures. The plan was carried out on 2026-12-16 and made the pack `sysora-trained`. [Its card](../models/sysora-trained/README.md) has the data, the selection, the results and the verdict: the three models pass the [success criterion](#success-criterion) below, and `nano-memory` alone also meets E6 of the research plan. The run departed from this page in these points:
+>
+> - The campaign ran in four Ubuntu 24.04 virtual machines on the development machine, not on the machine itself, which recorded only a 30-minute replay check of false alarms.
+> - The splits are by machine and round, not chosen run by run: every run of the fourth machine is a test run.
+> - The ladder used windows of 12 and 30 points, hidden layers up to 2048 × 1024 for `nano-cpu` and `nano-io`, and distillation from a forecasting model, which did not help ([distillation](training.md#distillation-from-a-forecasting-model)).
+> - `nano-memory` reads `mem.used_percent` alone, was trained on copies of the runs shifted in level and scaled, with synthetic benign rises, and has thresholds chosen by hand from a sweep on the validation runs.
+> - `sysora-ml train` gained floors under its thresholds.
+>
+> The rest of the page is the plan as it was written.
 
 ## Why a plan and not a bigger model
 

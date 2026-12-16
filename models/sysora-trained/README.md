@@ -65,7 +65,7 @@ Augmented runs of the test host, 300, for `nano-memory`: 130 runs, 45 of them le
 
 The false alarms of the rules on the augmented runs are memory rules that fire once a shifted series is near 98%. The pack adds 2, both on a 60-second ramp of 5 points; of the 120 benign rises of the test host, it flagged those 2 and no step. A delay of 20 s is the two windows that the agent needs at or above the warning threshold before it raises a finding.
 
-Against the acceptance of [E6](../../docs/research-plan.md#e6-behavioral-encoder-and-zero-shot-anomaly-detection), recall at least 0.10 above the rules at equal false alarms or false alarms at least 50% lower at equal recall, with intervals that exclude zero, `nano-memory` passes on both the recorded and the augmented runs. `nano-cpu` and `nano-io` match the rules in recall and false alarms and gain only in delay, which E6 does not count; they are shipped for that gain and should be judged again on real hosts. The comparison is against B0, the default rules; B1 to B3 were not run.
+Against the acceptance of [E6](../../docs/research-plan.md#e6-behavioral-encoder-and-zero-shot-anomaly-detection), recall at least 0.10 above the rules at equal false alarms or false alarms at least 50% lower at equal recall, with intervals that exclude zero, `nano-memory` passes on both the recorded and the augmented runs. `nano-cpu` and `nano-io` match the rules in recall and false alarms and gain only in delay, which E6 does not count; they are shipped for that gain, which the [success criterion of the training plan](../../docs/model-training-plan.md#success-criterion) counts, and should be judged again on real hosts. The comparison is against B0, the default rules; B1 to B3 were not run.
 
 The recorded test runs had 2.8 hours without a fault, so zero false alarms bounds the rate at about 25 a day with 95% confidence, and no lower: the bootstrap interval of zero width says only that no run had one. On this workstation itself, a host the models never saw, a 30-minute recording at 10 s replayed with the pack raised no finding; the highest scores were 0.19, 0.02 and 0.003.
 
@@ -82,4 +82,4 @@ sysora models verify --config <a file with models.dir pointing here>
 sysora models list --config <the same file>
 ```
 
-`models list` shows three models loaded, 69.0 KiB of 100 MiB. The npm packages carry this directory in `share/sysora/models` ([ADR 0021](../../docs/adr/0021-model-pack-next-to-the-binary.md)).
+`models list` shows three models loaded, 69.0 KiB of 100 MiB. From `0.1.0-alpha.3` the npm platform packages and the release tarballs carry this directory in `share/sysora/models` ([ADR 0021](../../docs/adr/0021-model-pack-next-to-the-binary.md)), and the container image carries it in `/usr/share/sysora/models`.
