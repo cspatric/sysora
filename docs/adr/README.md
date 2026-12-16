@@ -48,4 +48,4 @@ The v0.1 observer agent exists (see the [roadmap](../roadmap.md#v01--observer-ag
 - The policy language, and where the policy engine is enforced. [ADR 0018](0018-operator-authority-in-a-policy-file.md) proposes where the operator writes the policy and how the file is protected.
 - Sandbox backends and their escape test suites.
 - MCP: transports, authorization and pinning.
-- Distribution: release signing and the npm wrapper. The container image, the static binaries and the systemd unit exist, and model delivery is decided in [ADR 0006](0006-ship-small-models-with-the-install.md). [ADR 0019](0019-interactive-setup-in-the-cli.md) proposes where the first-run setup lives.
+- Distribution: release signing and the npm wrapper. The container image, the static binaries and the systemd unit exist, and model delivery is decided in [ADR 0006](0006-ship-small-models-with-the-install.md), with the place of the pack proposed in [ADR 0021](0021-model-pack-next-to-the-binary.md). [ADR 0019](0019-interactive-setup-in-the-cli.md) proposes where the first-run setup lives.

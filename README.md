@@ -163,7 +163,7 @@ sysora predict
 | `sysora-cli` | [crates/cli](crates/cli/README.md) | The `sysora` binary |
 | `sysora-ml` | [ml](ml/README.md) | Python tooling that builds and verifies model packs, evaluates detectors on recorded runs and trains small models. It trained the `sysora-trained` pack |
 
-`deploy/` holds the systemd unit, the example configurations and the Kubernetes manifests. `packages/npm/` holds the npm launcher and the scripts that stage and publish the npm packages ([packages/npm](packages/npm/README.md)).
+`deploy/` holds the systemd unit, the example configurations and the Kubernetes manifests. `models/` holds the model pack `sysora-trained` and its card, and `scripts/` the Lab scripts and the measurement scripts. `packages/npm/` holds the npm launcher and the scripts that stage and publish the npm packages ([packages/npm](packages/npm/README.md)).
 
 ## Documentation
 
@@ -178,10 +178,14 @@ sysora predict
 | [docs/configuration.md](docs/configuration.md) | Every key of `sysora.toml`, the default rules and custom rules |
 | [docs/recording.md](docs/recording.md) | The recorder, the trace format and `sysora replay` |
 | [docs/evaluation.md](docs/evaluation.md) | Scoring a detector on a recorded run, with the baseline B1 |
+| [docs/training.md](docs/training.md) | Training a small model on recorded runs with `sysora-ml` |
+| [docs/model-training-plan.md](docs/model-training-plan.md) | The plan for the first host models and how it was carried out |
+| [models/sysora-trained](models/sysora-trained/README.md) | The card of the model pack that ships: data, results and limits |
 | [docs/cli.md](docs/cli.md) | The `sysora` commands, their output and exit codes |
 | [docs/deployment.md](docs/deployment.md) | systemd, Docker and Kubernetes, probes, sizing and host-mount trade-offs |
 | [docs/security.md](docs/security.md) | Autonomy levels, remediation safety, threat model and privacy |
 | [docs/distribution.md](docs/distribution.md) | Release channels, packaging, license proposal and install safety |
+| [docs/releasing.md](docs/releasing.md) | How a version is released: the pull request, the tag, the workflow, npm and the checks |
 | [docs/roadmap.md](docs/roadmap.md) | Two tracks of milestones with experiments, acceptance criteria and budgets, and the v0.1 checklist |
 | [docs/gap-analysis.md](docs/gap-analysis.md) | What v0.1 has and lacks against the autonomy and agent runtime direction, and a metric correctness audit |
 | [docs/autonomy.md](docs/autonomy.md) | Perception, entities and the knowledge graph, host agents and active perception |

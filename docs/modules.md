@@ -87,7 +87,7 @@ Crates marked **new** are proposals. "Needs" names the milestone of the [roadmap
 | Path | Role |
 |---|---|
 | `ml/` | Python for datasets, training and evaluation. It reads and writes the formats listed under [the boundary with Python](#the-boundary-with-python) |
-| `lab/` | The fault injection and workload harness. Rust and shell, run only on machines that are made for it ([research plan](research-plan.md#environments)) |
+| `lab/` | The fault injection and workload harness. Rust and shell, run only on machines that are made for it ([research plan](research-plan.md#environments)). Its first scripts are in `scripts/` today |
 | `tools/` | Build and check programs, such as the dependency check. They are not part of any release binary |
 
 ## Layers and rules

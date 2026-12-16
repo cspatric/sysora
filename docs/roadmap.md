@@ -85,7 +85,7 @@ Status of the delivery criteria above, and of what was added while building them
 - [x] Rust agent that reads procfs, sysfs and cgroup v2 with 13 collectors.
 - [ ] journald collection. Moves to M4 with the kernel log.
 - [x] Normalized collection into a bounded series store, a ring buffer of 360 points per series by default.
-- [x] The `sysora` command line: `init`, `agent`, `stop`, `run`, `snapshot`, `status`, `incidents`, `diagnose`, `health`, `doctor`, `config`, `models`, `replay`, `trace` and `version`. `agent start` and `stop` run and stop a background agent, see [ADR 0020](adr/0020-process-control-through-the-status-file.md). `init` is the interactive setup for the settings that exist today, see [I0](#i0-providers-credentials-and-sysora-init).
+- [x] The `sysora` command line: `init`, `agent`, `stop`, `run`, `snapshot`, `status`, `incidents`, `diagnose`, `health`, `doctor`, `config`, `models`, `replay`, `trace`, `completions` and `version`. `agent start` and `stop` run and stop a background agent, see [ADR 0020](adr/0020-process-control-through-the-status-file.md). `init` is the interactive setup for the settings that exist today, see [I0](#i0-providers-credentials-and-sysora-init).
 - [x] Agent health: a status file, the agent's own vitals as series, and `sysora health` as a container probe.
 - [ ] Overhead tests. A first smoke measurement exists ([Observability](observability.md#first-measurement)), and `make footprint` repeats it. The benchmark on a 4 GB host with a workload, with and without the agent, has not been run, so the targets in [Observability](observability.md#initial-targets-to-validate-not-guarantees) are still unvalidated. This is the first run of experiment E1.
 - [x] No LLM and no write actions. The agent only reads.
@@ -301,6 +301,11 @@ Written so far:
 | [0014](adr/0014-reasoning-separate-from-execution.md) | Reasoning is separate from execution | Proposed |
 | [0015](adr/0015-model-providers-data-classes-and-egress.md) | Providers, data classes and egress | Proposed |
 | [0016](adr/0016-traces-as-the-input-of-the-analysis.md) | Traces as the input of the analysis | Accepted |
+| [0017](adr/0017-container-names-from-the-runtime-socket.md) | Container names from the runtime socket, off by default | Proposed |
+| [0018](adr/0018-operator-authority-in-a-policy-file.md) | The operator's authority in a policy file | Proposed |
+| [0019](adr/0019-interactive-setup-in-the-cli.md) | Guided setup in the binary | Proposed |
+| [0020](adr/0020-process-control-through-the-status-file.md) | Process control through the status file | Proposed |
+| [0021](adr/0021-model-pack-next-to-the-binary.md) | The model pack as files next to the binary | Proposed |
 
 Still to write, each before the work it governs:
 
@@ -314,7 +319,7 @@ Still to write, each before the work it governs:
 | The policy language, and where the policy engine is enforced | I2 and I9 |
 | Sandbox backends and their escape test suites | I5, and before any tool above the lowest risk class |
 | MCP: transports, authorization and pinning | I4 |
-| Distribution: release signing, the npm wrapper | The next release. The first one went out without this record |
+| Distribution: release signing, the npm wrapper | The next release. The releases so far went out without this record |
 
 See [adr/](adr/README.md).
 

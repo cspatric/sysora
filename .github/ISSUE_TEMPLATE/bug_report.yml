@@ -21,6 +21,7 @@ body:
     attributes:
       label: How it runs
       options:
+        - npm package
         - Release binary
         - systemd service
         - Container image

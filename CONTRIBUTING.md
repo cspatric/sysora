@@ -34,7 +34,7 @@ All documentation, commit messages and issues are written in **English**. The co
 | `make docker` | Builds the container image as `ghcr.io/cspatric/sysora:dev` |
 | `make clean` | `cargo clean` |
 
-Run `make lint` and `make test` before you open a pull request. CI runs the same checks, plus `make doc`, `make deny`, the minimum Rust version and the Python checks of `ml/`, in `.github/workflows/ci.yml`. A second workflow, `.github/workflows/nightly.yml`, runs the [robustness test](#the-robustness-test) with many more seeds every day.
+Run `make lint` and `make test` before you open a pull request. CI runs the same checks, plus `make doc`, `make deny`, the minimum Rust version, the Python checks of `ml/` and the tests of `packages/npm`, in `.github/workflows/ci.yml`. A second workflow, `.github/workflows/nightly.yml`, runs the [robustness test](#the-robustness-test) with many more seeds every day.
 
 ### The robustness test
 

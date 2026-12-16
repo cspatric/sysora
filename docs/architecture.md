@@ -40,7 +40,7 @@ The v0.1 release line builds the per-host part of the first diagram, up to the s
 | Compact models on the host | The model pack format, the loader, the checks and the inference are implemented and tested with synthetic weights. A first pack of three Nano models trained on Lab runs, `sysora-trained`, ships | `crates/models`, `ml/`, `models/` |
 | Structured incident | Implemented as records | `crates/observers`, `crates/agent` |
 | Offline detection of the environment | Implemented | `crates/cloud`, `crates/host` |
-| The `sysora` command line | `init`, `agent`, `stop`, `run`, `snapshot`, `status`, `incidents`, `diagnose`, `health`, `doctor`, `config`, `models`, `replay`, `trace` and `version`, and a menu on a first run. `init` asks only for the settings that the agent reads today. `agent start` and `stop` run and stop a background agent, which they find through the status file. `incidents` reads what the agent wrote, and `diagnose` runs a short check of the host | `crates/cli`, `crates/prompt` |
+| The `sysora` command line | `init`, `agent`, `stop`, `run`, `snapshot`, `status`, `incidents`, `diagnose`, `health`, `doctor`, `config`, `models`, `replay`, `trace`, `completions` and `version`, and a menu on a first run. `init` asks only for the settings that the agent reads today. `agent start` and `stop` run and stop a background agent, which they find through the status file. `incidents` reads what the agent wrote, and `diagnose` runs a short check of the host | `crates/cli`, `crates/prompt` |
 | eBPF, journald, systemd and runtime collectors | Conceptual | |
 | Redaction, log fingerprints, adaptive sampling | Conceptual | |
 | Hub, gRPC over mTLS, bounded spool, embedded store | Conceptual | |
@@ -376,8 +376,13 @@ sysora/
     telemetry/ event-engine/ host/ cloud/ collectors/
     models/ observers/ agent/ prompt/ cli/
   ml/
+  models/
+    sysora-trained/
   deploy/
     config/ kubernetes/ systemd/
+  packages/
+    npm/
+  scripts/
   docs/
   .github/workflows/
   Dockerfile
@@ -397,8 +402,10 @@ sysora/
 | `crates/prompt` | Terminal prompts, a spinner and a virtual screen for tests. |
 | `crates/cli` | The `sysora` binary. |
 | `ml/` | Python tooling that builds and verifies model packs, evaluates detectors on recorded runs and trains small perceptrons. |
+| `models/` | The model pack `sysora-trained`, its card and its `NOTICE`. |
 | `deploy/` | The systemd unit, the example configurations and the Kubernetes manifests. |
 | `packages/npm` | The npm launcher, the scripts that stage and publish the npm packages, and their tests. |
+| `scripts/` | The Lab scripts, which inject faults and record runs, and the scripts that measure the footprint and cross-check the agent. |
 
 Still proposed, and not created:
 
@@ -418,4 +425,4 @@ sysora/
   tests/
 ```
 
-Models and inference are in `crates/models` and `crates/observers` today, so whether `nano/` and `inference/` become separate crates is open. The rest of this list is a proposal.
+Models and inference are in `crates/models` and `crates/observers` today, so whether `nano/` and `inference/` become separate crates is open. The Lab scripts are in `scripts/` until `lab/` exists. The rest of this list is a proposal.

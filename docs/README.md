@@ -28,17 +28,18 @@ Proposals that wait for approval. They take the project from an observer to a sy
 7. [Research plan](research-plan.md) — the benchmark, the baselines and the experiments that decide what ships.
 8. [Related work](related-work.md) — what comparable projects do, and what Sysora has to prove.
 9. [Naming](naming.md) — availability of the name, and what else carries it.
-10. [Plan: training the first host models](model-training-plan.md) — a Lab campaign at 10 seconds with new memory and I/O faults, and the bar a model must pass before it ships.
 
 ## Running the v0.1 agent
 
-These three describe what exists and are checked against the code.
+These describe what exists and are checked against the code.
 
 - [Configuration](configuration.md) — every key of `sysora.toml`, the default rules, and how to write your own.
 - [CLI](cli.md) — the `sysora` commands, their output and their exit codes.
 - [Recording and replay](recording.md) — the recorder, the trace format and `sysora replay`, with what they cost and what they do not cover.
 - [Evaluating a detector](evaluation.md) — how `sysora-ml evaluate` scores alerts against a fault timeline, and what it never shows as a number.
 - [Training a model](training.md) — how `sysora-ml train` turns recorded runs into a model pack and a report, and what the report cannot show.
+- [Plan: training the first host models](model-training-plan.md) — the Lab campaign at 10 seconds and the bar a model had to pass, carried out with the departures it lists.
+- [The `sysora-trained` card](../models/sysora-trained/README.md) — the data, the results and the limits of the pack that ships.
 - [Deployment](deployment.md) — systemd, Docker and Kubernetes, health probes, sizing and the security trade-offs of host mounts.
 - [Releasing](releasing.md) — how a version goes from `main` to GitHub, `ghcr.io` and npm, and what cannot be undone.
 
