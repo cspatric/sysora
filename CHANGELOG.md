@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `sysora-ml augment`, which writes copies of recorded runs with `mem.used_percent` shifted in level and its rise scaled, and with benign steps and ramps added: the data that `nano-memory` was trained on (`sysora-ml`).
+- `sysora-ml sweep`, which scores runs with a model of a pack and counts, at each threshold, the events found, their median delay and the false episodes under the alarm rule of the agent (`sysora-ml`).
+- `scripts/lab-vms.sh`, which runs a Lab campaign in four multipass virtual machines, each with a different fault in every slot ([in four virtual machines](docs/evaluation.md#in-four-virtual-machines)).
+- The commands that remake the weights of `sysora-trained` from its runs ([a second run](docs/training.md#a-second-run)).
+
 ## [0.1.0-alpha.3] - 2026-12-16
 
 ### Added
