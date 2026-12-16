@@ -15,6 +15,9 @@ DEFAULT_WINDOW = 30
 NUMPY_MISSING = "training needs numpy: install it with  pip install 'sysora-ml[train]'"
 
 
+DOMAINS = ("memory", "cpu", "storage", "network", "kernel", "container", "agent", "other")
+
+
 class CommandError(ValueError):
     pass
 
@@ -36,7 +39,9 @@ def arguments() -> argparse.ArgumentParser:
         ),
     )
     train.add_argument("--id", required=True, help="the model id in the manifest")
-    train.add_argument("--domain", required=True, help="the domain of the findings it raises")
+    train.add_argument(
+        "--domain", required=True, choices=DOMAINS, help="the domain of the findings it raises"
+    )
     train.add_argument("--tier", choices=TIERS, default="nano")
     train.add_argument("--license", required=True, help="the license you grant on the weights")
     train.add_argument(

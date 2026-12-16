@@ -23,6 +23,8 @@ from .pack import verify
 from .training import command as training
 
 USAGE_ERROR = 2
+DEFAULT_BASELINE = "b1"
+SECOND_ALERTS = "second alerts"
 RUN_FILES_WITH_ALERTS = 3
 RUN_FILES_WITHOUT_ALERTS = 2
 
@@ -50,18 +52,22 @@ def _parser() -> argparse.ArgumentParser:
     evaluate.add_argument("--format", choices=("text", "json"), default="text")
     evaluate.add_argument("--seed", type=int, default=0)
     compare = commands.add_parser(
-        "compare", help="compare the alerts of a run with a baseline on the same runs"
+        "compare",
+        help="compare the alerts of a run with a baseline, or with other alerts, on the same runs",
     )
     compare.add_argument(
         "--run",
-        nargs=3,
+        nargs="+",
         action="append",
         type=Path,
         required=True,
-        metavar=("TRACE", "TIMELINE", "ALERTS"),
-        help="repeat for every run",
+        metavar="FILE",
+        help=(
+            "TRACE TIMELINE ALERTS [SECOND_ALERTS]; repeat for every run. "
+            "With SECOND_ALERTS the second detector is those alerts and not a baseline"
+        ),
     )
-    compare.add_argument("--baseline", choices=sorted(BASELINES), default="b1")
+    compare.add_argument("--baseline", choices=sorted(BASELINES))
     compare.add_argument("--format", choices=("text", "json"), default="text")
     compare.add_argument("--seed", type=int, default=0)
     commands.add_parser(
@@ -103,19 +109,35 @@ def _evaluate(options: argparse.Namespace) -> int:
     return 0
 
 
+def _second_detector(options: argparse.Namespace) -> str | None:
+    sizes = {len(files) for files in options.run}
+    if not sizes <= {3, 4}:
+        raise EvaluationError("--run takes TRACE TIMELINE ALERTS [SECOND_ALERTS]")
+    if len(sizes) > 1:
+        raise EvaluationError("every --run must give second alerts, or none must")
+    if sizes == {3}:
+        return options.baseline or DEFAULT_BASELINE
+    if options.baseline:
+        raise EvaluationError("--baseline does not apply when every run gives second alerts")
+    return None
+
+
 def _compare(options: argparse.Namespace) -> int:
     given = []
-    baseline = []
+    other = []
     truncated = []
     try:
-        for trace, timeline, alerts in options.run:
+        baseline = _second_detector(options)
+        for trace, timeline, alerts, *rest in options.run:
             score, torn = evaluate_run(RunFiles(trace, timeline, alerts), None)
             given.append(score)
-            baseline.append(evaluate_run(RunFiles(trace, timeline), options.baseline)[0])
+            second_files = RunFiles(trace, timeline, rest[0] if rest else None)
+            other.append(evaluate_run(second_files, baseline)[0])
             if torn:
                 truncated.append(str(trace))
+        name = BASELINES[baseline] if baseline else SECOND_ALERTS
         first = build_report("alerts", given, truncated, seed=options.seed)
-        second = build_report(BASELINES[options.baseline], baseline, truncated, seed=options.seed)
+        second = build_report(name, other, truncated, seed=options.seed)
         comparison = compare_reports(first, second, seed=options.seed)
     except (EvaluationError, TraceError, AlertError, TimelineError, OSError) as error:
         sys.stderr.write(f"error: {error}\n")

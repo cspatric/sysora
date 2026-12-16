@@ -159,6 +159,14 @@ Repeat `--run` for every run. `--format json` prints the same numbers for anothe
 $ sysora-ml compare --run trace.jsonl timeline.toml alerts.jsonl
 ```
 
+With a fourth file, the second detector is those alerts and not a baseline, so two configurations of the agent are compared on the same runs, such as the agent with a model pack and without it:
+
+```console
+$ sysora-ml compare --run trace.jsonl timeline.toml with-pack.jsonl without-pack.jsonl
+```
+
+Every run gives the second alerts or none does, and `--baseline`, which defaults to `b1`, does not apply when they are given. Either mistake is refused with exit code 2.
+
 The difference is the first detector minus the second. Its interval resamples the runs of both detectors together, so a run that is hard for one is hard for the other, and it needs at least five runs. A statistic that one side cannot compute has no difference, and the report says why.
 
 ### Baseline B1
