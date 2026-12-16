@@ -180,10 +180,11 @@ Each of the three packages has one published version, `0.1.0-alpha.1`, which a m
 
 1. Set `version` in the `[workspace.package]` table of `Cargo.toml` and run `cargo update --workspace`, so that `Cargo.lock` follows, and set the image `newTag` in `deploy/kubernetes/kustomization.yaml` to the same version. The release workflow refuses a tag that differs from the version and builds with `--locked`. Merge to `main` with CI green and push the tag `v<version>`. The `npm` job is skipped while the repository variable `NPM_PUBLISH` is not `true`. The `image` job runs beside the `release` job and does not hold it back: when the image fails, the GitHub release and its tarballs still exist, and the failed job can be run again by itself. For `0.1.0-alpha.1` this step is done.
 2. Download the two tarballs and their `.sha256` files from the GitHub release into an empty directory.
-3. Stage the packages:
+3. Stage the packages from a checkout of the tag `v<version>`, so that `--models` copies the pack of that version into both platform packages, as the `npm` job does. Without `--models` they carry no pack:
 
    ```bash
-   node packages/npm/scripts/build.js --version <version> --artifacts <downloads> --out <staged>
+   node packages/npm/scripts/build.js --version <version> --artifacts <downloads> \
+     --models models/sysora-trained --out <staged>
    ```
 
 4. Sign in with `npm login` and publish. Provenance exists only for publications made by GitHub Actions, so this first version has none:
@@ -192,7 +193,7 @@ Each of the three packages has one published version, `0.1.0-alpha.1`, which a m
    node packages/npm/scripts/publish.js --manifest <staged>/npm-manifest.json --no-provenance
    ```
 
-5. Check the result: `npm view sysora@<version>`, install it in an empty directory, and run `sysora version` and `sysora doctor`.
+5. Check the result: `npm view sysora@<version>`, install it in an empty directory, and run `sysora version`, `sysora doctor` and `sysora models list`, which shows the three models of `sysora-trained` from `0.1.0-alpha.3`.
 
 For `0.1.0-alpha.1`, steps 2 to 5 are done.
 
