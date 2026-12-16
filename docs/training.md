@@ -193,7 +193,7 @@ The seven warnings of the report followed: one host, splits of three runs, one e
 
 The [training plan](model-training-plan.md) was carried out on 2026-12-16 and made the pack that ships, `sysora-trained`. [Its card](../models/sysora-trained/README.md) has the data, the results and the verdict. This section is the procedure, with the commands that remake the three weight files.
 
-**The runs.** 80 runs were recorded at 10 seconds in four multipass virtual machines, two with 2 cores and 4 GiB and two with 4 cores and 6 GiB, by the script that became `scripts/lab-vms.sh`. In each of the 4 slots of a round every machine runs a different fault of `memory-leak`, `io-saturation`, `cpu-burn` and `none`, so only one machine at a time saturates the shared disk, and 5 rounds make 20 runs per machine:
+**The runs.** 80 runs were recorded at 10 seconds in four multipass virtual machines, two with 2 cores and 4 GiB and two with 4 cores and 6 GiB, by the script that became [`scripts/lab-vms.sh`](evaluation.md#in-four-virtual-machines). In each of the 4 slots of a round every machine runs a different fault of `memory-leak`, `io-saturation`, `cpu-burn` and `none`, so only one machine at a time saturates the shared disk, and 5 rounds make 20 runs per machine:
 
 ```console
 $ cargo build --release --locked -p sysora-cli --target x86_64-unknown-linux-musl
@@ -206,10 +206,12 @@ A run is named after its machine, its fault and its round, such as `sysora-lab-2
 
 ```console
 $ sysora-ml train --runs runs --out cpu --id nano-cpu --domain cpu --license Apache-2.0 \
+    --pack-name sysora-trained \
     --feature cpu.usage_percent --feature cpu.user_percent --feature cpu.system_percent \
     --feature load.per_core_1m --feature 'pressure.some_stall_percent{resource="cpu"}' \
     --label faults --window 30 --hidden 32,16 --seed 0 --max-epochs 200 --patience 15 SPLIT
 $ sysora-ml train --runs runs --out io --id nano-io --domain storage --license Apache-2.0 \
+    --pack-name sysora-trained \
     --feature 'pressure.some_stall_percent{resource="io"}' \
     --feature 'pressure.full_stall_percent{resource="io"}' \
     --feature cpu.iowait_percent --feature cpu.procs_blocked \
@@ -222,7 +224,8 @@ $ sysora-ml train --runs runs --out io --id nano-io --domain storage --license A
 $ sysora-ml augment --runs runs --out runs-augmented
 wrote 1200 runs to runs-augmented, skipped 0 that would pass 98%
 $ sysora-ml train --runs runs-augmented --out memory --id nano-memory --domain memory \
-    --license Apache-2.0 --feature mem.used_percent --label faults --window 12 \
+    --license Apache-2.0 --pack-name sysora-trained --feature mem.used_percent \
+    --label faults --window 12 \
     --hidden 128,64 --seed 2 --max-epochs 200 --patience 15 \
     --warning-floor 0.99 --critical-floor 0.995 SPLIT
 ```
@@ -249,7 +252,9 @@ threshold     events  median delay s  episodes  false  false/h
 
 `VALIDATION` stands for a `--run` option for each validation copy, and the table shows five of the ten default thresholds. 0.99 is the highest threshold that found every validation leak, and 0.995 the lowest with no false episode. `--warning-floor 0.99 --critical-floor 0.995` above gives the model those thresholds, because its own cutoffs fall below them. `nano-cpu` and `nano-io` keep the default floors, 0.5 and 0.9.
 
-**The pack.** The three packs became one: the header of the first manifest, then the `[[model]]` table of each, in the order memory, CPU, I/O, with the weight files next to it and a `NOTICE`. The `source` of `nano-memory` was then rewritten by hand to say that its 1,200 runs are copies of the 80, which is the only part of the manifest that the commands above do not write.
+The delay of the sweep is counted as in [the report](#the-report), from the first positive window, which comes up to one interval after the onset of the fault. Replayed through the agent with the pack installed, the same validation copies give 54 of 54 leaks found after a median of 90 s from the onset, and 1 of the 306 copies without a leak flagged.
+
+**The pack.** The three packs became one: the header of the first manifest, which `--pack-name` names `sysora-trained`, then the `[[model]]` table of each, in the order memory, CPU, I/O, with the weight files next to it and a `NOTICE`. The `source` of `nano-memory` was then rewritten by hand to say that its 1,200 runs are copies of the 80, which is the only part of the manifest that the commands above do not write.
 
 **Verify.** On 2026-12-16 the commands above, run on the 80 recorded runs with the code of this repository, wrote weight files with the digests in the manifest of `sysora-trained`: `187f7120…` for `nano-memory`, `f4cd290d…` for `nano-cpu` and `ad881804…` for `nano-io`, and the same normalization and thresholds. `sysora-ml augment` wrote the same 1,200 copies, tick for tick, as the script that made the training data. The runs are not published, because their traces carry the identity of the machines that recorded them, so only the holder of the runs can repeat this check; a new campaign gives new runs and new weights.
 
