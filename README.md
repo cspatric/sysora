@@ -161,7 +161,7 @@ sysora predict
 | `sysora-agent` | [crates/agent](crates/agent/README.md) | The loop, the configuration, the sinks and the status file |
 | `sysora-prompt` | [crates/prompt](crates/prompt/README.md) | Terminal prompts, a spinner and a virtual screen for tests |
 | `sysora-cli` | [crates/cli](crates/cli/README.md) | The `sysora` binary |
-| `sysora-ml` | [ml](ml/README.md) | Python tooling that builds and verifies model packs, evaluates detectors on recorded runs and trains small models. It trained the `sysora-trained` pack |
+| `sysora-ml` | [ml](ml/README.md) | Python tooling that builds and verifies model packs, evaluates detectors on recorded runs and trains small models. It trained the pack in [`models/sysora-trained`](models/sysora-trained/README.md) |
 
 `deploy/` holds the systemd unit, the example configurations and the Kubernetes manifests. `models/` holds the model pack `sysora-trained` and its card, and `scripts/` the Lab scripts and the measurement scripts. `packages/npm/` holds the npm launcher and the scripts that stage and publish the npm packages ([packages/npm](packages/npm/README.md)).
 

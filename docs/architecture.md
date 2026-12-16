@@ -37,7 +37,7 @@ The v0.1 release line builds the per-host part of the first diagram, up to the s
 | Collection from procfs, sysfs, cgroups v2 and PSI | Implemented: 13 collectors | `crates/collectors` |
 | Normalization, bounded windows, trends | Implemented | `crates/telemetry`, `crates/event-engine` |
 | Detectors on the host | Implemented as observers: threshold, forecast, anomaly and shift, with 47 default rules | `crates/observers` |
-| Compact models on the host | The model pack format, the loader, the checks and the inference are implemented and tested with synthetic weights. A first pack of three Nano models trained on Lab runs, `sysora-trained`, ships | `crates/models`, `ml/`, `models/` |
+| Compact models on the host | The model pack format, the loader, the checks and the inference are implemented and tested with synthetic weights. A first pack of three Nano models, `sysora-trained`, ships, with Lab evidence only | `crates/models`, `ml/`, `models/` |
 | Structured incident | Implemented as records | `crates/observers`, `crates/agent` |
 | Offline detection of the environment | Implemented | `crates/cloud`, `crates/host` |
 | The `sysora` command line | `init`, `agent`, `stop`, `run`, `snapshot`, `status`, `incidents`, `diagnose`, `health`, `doctor`, `config`, `models`, `replay`, `trace`, `completions` and `version`, and a menu on a first run. `init` asks only for the settings that the agent reads today. `agent start` and `stop` run and stop a background agent, which they find through the status file. `incidents` reads what the agent wrote, and `diagnose` runs a short check of the host | `crates/cli`, `crates/prompt` |

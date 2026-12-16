@@ -9,7 +9,7 @@
 > - `nano-memory` reads `mem.used_percent` alone, was trained on copies of the runs shifted in level and scaled, with synthetic benign rises, and has thresholds chosen by hand from a sweep on the validation runs.
 > - `sysora-ml train` gained floors under its thresholds.
 >
-> The rest of the page is the plan as it was written.
+> The rest of the page is the plan as it was written, and where it differs from the card, the card is right.
 
 ## Why a plan and not a bigger model
 
