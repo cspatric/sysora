@@ -103,7 +103,29 @@ The lead, the fault and the tail are those that `lab-run.sh` derives from the in
 
 The start-up is the few seconds that a run spends outside the three phases: the `memory-cgroup` fault waits 3 seconds more than the others, and the agent has to start and the trace to be replayed. With the defaults that is 13 runs of 300 seconds plus the start-up, about 65 minutes. Leave the host alone for that time, because the lead has to be quiet and the faults load it. On a laptop, keep it on mains power and stop it from sleeping, for example with `systemd-inhibit --what=sleep:idle:handle-lid-switch scripts/lab-campaign.sh ...`.
 
-**Verify.** `memory-leak` and `io-saturation` were each run once by hand on one laptop, at one second with phases of 20, 30 and 20 seconds. The leak grew by 4.7 GiB and freed it, and the I/O fault raised the I/O pressure to 65% over ten seconds and wrote about 2.5 GB with a write cap of 256 MiB. Both left no service and no file behind. The refusals of a bad interval and of an unknown fault were run by hand. At ten seconds, `lab-run.sh` then made the 80 runs of the [`sysora-trained` pack](../models/sysora-trained/README.md) in four virtual machines, 20 of each of `memory-leak`, `io-saturation` and `cpu-burn` and 20 without a fault, driven by a script outside the repository and not by `lab-campaign.sh`.
+**Verify.** `memory-leak` and `io-saturation` were each run once by hand on one laptop, at one second with phases of 20, 30 and 20 seconds. The leak grew by 4.7 GiB and freed it, and the I/O fault raised the I/O pressure to 65% over ten seconds and wrote about 2.5 GB with a write cap of 256 MiB. Both left no service and no file behind. The refusals of a bad interval and of an unknown fault were run by hand. At ten seconds, `lab-run.sh` then made the 80 runs of the [`sysora-trained` pack](../models/sysora-trained/README.md) in four virtual machines, 20 of each of `memory-leak`, `io-saturation` and `cpu-burn` and 20 without a fault, driven by the script that became `lab-vms.sh`, below, and not by `lab-campaign.sh`.
+
+### In four virtual machines
+
+`scripts/lab-vms.sh` runs a campaign in four [multipass](https://canonical.com/multipass) virtual machines on one workstation. That is how the runs of `sysora-trained` were made ([a second run](training.md#a-second-run)):
+
+```console
+$ scripts/lab-vms.sh target/x86_64-unknown-linux-musl/release/sysora runs 5
+```
+
+The arguments are a static binary, the output directory and the number of rounds, 5 by default. The machines are `sysora-lab-1` to `sysora-lab-4`, or another prefix in `SYSORA_LAB_VM_PREFIX`, two with 2 cores and 4 GiB of memory and two with 4 cores and 6 GiB. The script launches the ones that do not exist, from the image in `SYSORA_LAB_IMAGE`, 24.04 by default, starts the others, and copies the binary and `lab-run.sh` into each.
+
+A round has four slots. In each slot every machine runs `lab-run.sh` with a different fault of the four in `SYSORA_LAB_FAULTS`, by default `memory-leak io-saturation cpu-burn none`, so that only one machine at a time saturates the disk that they share. After four slots each machine has run each fault once. `SYSORA_LAB_INTERVAL` sets the interval, 10 seconds by default.
+
+Each run is copied back to `<machine>-<fault>-<round>` in the output directory, next to the output of `lab-run.sh` in `<name>.out` and its exit status in `<name>.status`, and `campaign.log` lists the slots. The script refuses these, with exit code 2:
+
+- an output directory that is not empty;
+- `SYSORA_LAB_FAULTS` that are not four different faults of `lab-run.sh`;
+- an interval outside 1 to 60.
+
+It exits with 1 when a run failed, and leaves a failed run inside its machine. A run at ten seconds lasts 14 minutes, so a round takes about an hour. The machines keep running after the campaign: stop them with `multipass stop`.
+
+**Verify.** The 80 runs of `sysora-trained` were made by this script before its options existed, with the same machines, slots and commands. In this form it ran one round at one second with its default faults: 16 runs, none failed, each with its trace and a timeline of its fault. The refusals of a bad fault list, of a repeated fault, of a bad interval and of an output directory that is not empty were run by hand, and none of them created a file.
 
 ## What is counted
 
