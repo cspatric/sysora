@@ -2,7 +2,7 @@
 
 The v0.1 agent runs as a systemd service on a host or VM, as a container, and as a Kubernetes DaemonSet that observes its node. All three run the same `sysora run` with the same configuration model. This page covers how to install, probe, size, upgrade and remove each of them.
 
-> Status. The pre-release `v0.1.0-alpha.1` is published on GitHub, with a tarball for `x86_64-unknown-linux-musl` and one for `aarch64-unknown-linux-musl`, each with a SHA-256 file, and on `ghcr.io/cspatric/sysora` as a multi-architecture image. Nothing is signed. `crates/agent/tests/example_config.rs` checks that both example configurations parse and validate, and that the host example stays inside the directories the systemd unit creates. The amd64 image was run in Docker on one host with the command of [A container that watches itself](#a-container-that-watches-itself). Apart from that, the systemd unit, the manifests and the container commands on this page have not been run. Treat what is marked **Verify** as unconfirmed.
+> Status. The pre-release `v0.1.0-alpha.3` is published on GitHub, with a tarball for `x86_64-unknown-linux-musl` and one for `aarch64-unknown-linux-musl`, each with a SHA-256 file, and on `ghcr.io/cspatric/sysora` as a multi-architecture image. Nothing is signed. `crates/agent/tests/example_config.rs` checks that both example configurations parse and validate, and that the host example stays inside the directories the systemd unit creates. The amd64 image was run in Docker on one host with the command of [A container that watches itself](#a-container-that-watches-itself). Apart from that, the systemd unit, the manifests and the container commands on this page have not been run. Treat what is marked **Verify** as unconfirmed.
 
 | Where | Files | The agent sees |
 | --- | --- | --- |
@@ -14,7 +14,7 @@ The agent only reads the host. It writes its own status file and, if you configu
 
 ## Bare metal or VM with systemd
 
-Install the binary, the unit, the example configuration and the model pack from a release. A release tarball `sysora-v<version>-<target>.tar.gz`, such as the two of `v0.1.0-alpha.1`, holds the binary, `LICENSE`, `README.md`, `sysora.service` and `sysora.toml` in one directory, for `x86_64-unknown-linux-musl` or `aarch64-unknown-linux-musl`. From `v0.1.0-alpha.3` the directory also holds the model pack `sysora-trained` in `share/sysora/models`: its `manifest.toml`, three weight files and its `NOTICE`. Download the tarball with the `.sha256` file next to it, check it and install the files:
+Install the binary, the unit, the example configuration and the model pack from a release. A release tarball `sysora-v<version>-<target>.tar.gz`, such as the two of `v0.1.0-alpha.3`, holds the binary, `LICENSE`, `README.md`, `sysora.service` and `sysora.toml` in one directory, for `x86_64-unknown-linux-musl` or `aarch64-unknown-linux-musl`. From `v0.1.0-alpha.3` the directory also holds the model pack `sysora-trained` in `share/sysora/models`: its `manifest.toml`, three weight files and its `NOTICE`. Download the tarball with the `.sha256` file next to it, check it and install the files:
 
 ```console
 $ VERSION=0.1.0-alpha.3
@@ -89,7 +89,7 @@ $ mkdir -p ~/sysora/bin ~/sysora/data
 $ install -m 0755 sysora ~/sysora/bin/sysora
 ```
 
-Write `~/sysora/sysora.toml` with absolute paths, because the file does not expand `~`. A newer build than `0.1.0-alpha.1` has `sysora init --output ~/sysora/sysora.toml`, which can write the paths of the status file, the records and the trace for you, but it does not ask for the size limits of the files or for the model directory, so this file sets them by hand:
+Write `~/sysora/sysora.toml` with absolute paths, because the file does not expand `~`. From `0.1.0-alpha.2`, `sysora init --output ~/sysora/sysora.toml` can write the paths of the status file, the records and the trace for you, but it does not ask for the size limits of the files or for the model directory, so this file sets them by hand:
 
 ```toml
 [agent]
@@ -155,7 +155,7 @@ The `Dockerfile` builds a static musl binary and puts it in a distroless image t
 The pre-release image is on `ghcr.io` for `linux/amd64` and `linux/arm64`. Pull it, or build one:
 
 ```console
-$ docker pull ghcr.io/cspatric/sysora:0.1.0-alpha.1
+$ docker pull ghcr.io/cspatric/sysora:0.1.0-alpha.3
 $ make docker
 ```
 
@@ -167,7 +167,7 @@ $ make docker
 $ docker run -d --name sysora --restart unless-stopped \
     --read-only --tmpfs /run/sysora:size=16m,uid=65532,gid=65532 \
     --cap-drop ALL --security-opt no-new-privileges \
-    ghcr.io/cspatric/sysora:0.1.0-alpha.1
+    ghcr.io/cspatric/sysora:0.1.0-alpha.3
 ```
 
 The root filesystem is read-only. The agent's only write is the status file, in a small in-memory volume at `/run/sysora`. Records are on `docker logs sysora`, and so are the logs.
@@ -189,7 +189,7 @@ $ docker run -d --name sysora --restart unless-stopped \
     --pid host --network host \
     -v /:/host:ro,rslave -v /sys:/host/sys:ro \
     -v "$PWD/sysora.toml:/etc/sysora/sysora.toml:ro" \
-    ghcr.io/cspatric/sysora:0.1.0-alpha.1 run --config /etc/sysora/sysora.toml
+    ghcr.io/cspatric/sysora:0.1.0-alpha.3 run --config /etc/sysora/sysora.toml
 ```
 
 - `--pid host` makes `/proc` list the node's processes, and makes `1/mounts` the node's mount table. `--network host` makes `/proc/net` the node's.
@@ -258,7 +258,7 @@ flowchart LR
 
 ### Install
 
-The image tag in `deploy/kubernetes/kustomization.yaml` is `0.1.0-alpha.1`, the pre-release image on `ghcr.io`, and the DaemonSet names the image `ghcr.io/cspatric/sysora` without a tag. To run your own build, push it to a registry your cluster can pull from and change the `images` entry in `kustomization.yaml` to your image:
+The image tag in `deploy/kubernetes/kustomization.yaml` is `0.1.0-alpha.3`, the pre-release image on `ghcr.io`, and the DaemonSet names the image `ghcr.io/cspatric/sysora` without a tag. To run your own build, push it to a registry your cluster can pull from and change the `images` entry in `kustomization.yaml` to your image:
 
 ```yaml
 images:

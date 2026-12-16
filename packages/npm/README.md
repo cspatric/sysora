@@ -28,7 +28,7 @@ node --test packages/npm/test/*.test.js
 Stage the packages from a directory that holds the release tarballs and their `.sha256` files, named as the release workflow names them (`sysora-v<version>-<target>.tar.gz`):
 
 ```bash
-node packages/npm/scripts/build.js --version 0.1.0-alpha.1 --artifacts dist --out dist/npm
+node packages/npm/scripts/build.js --version 0.1.0-alpha.3 --artifacts dist --out dist/npm
 ```
 
 The build reads each tarball once, checks the checksum on those bytes and extracts only the `sysora` member, without owner or mode. It refuses a tarball that does not match its checksum or reaches the binary through a link, a binary that is not a 64-bit little-endian ELF executable for the platform or that asks for a program interpreter, a missing artifact, an output directory that is not empty and a version that is not plain semantic versioning. The interpreter check stops a dynamically linked build, but it does not prove that a binary is fully static: a shared object without an interpreter would pass. The release job builds for the musl targets and runs the result. The build writes `dist/npm/npm-manifest.json`, which lists the packages in publish order and records the SHA-256 of each binary.
@@ -36,7 +36,7 @@ The build reads each tarball once, checks the checksum on those bytes and extrac
 `--models <directory>` adds a model pack to every platform package, in `share/sysora/models`, where the binary looks for a pack when its configuration leaves `models.dir` at a default that does not exist ([ADR 0021](../../docs/adr/0021-model-pack-next-to-the-binary.md)). The directory holds the `manifest.toml` that `sysora-ml train` writes and the weight files it lists, and may hold a `NOTICE` with attributions, which is copied too. Nothing else is copied. Before it stages anything, the build refuses a manifest that lists no model, a weight file whose name is not a plain file name, a missing weight file, one that is a link and one whose SHA-256 differs from the manifest. Each platform package then lists `share` in its `files`, and `npm-manifest.json` records the path and SHA-256 of every staged model file, which `publish.js` checks again before it publishes.
 
 ```bash
-node packages/npm/scripts/build.js --version 0.1.0-alpha.3 --artifacts dist --out dist/npm --models model/pack
+node packages/npm/scripts/build.js --version 0.1.0-alpha.3 --artifacts dist --out dist/npm --models models/sysora-trained
 ```
 
 Rehearse the publication without touching the registry:
