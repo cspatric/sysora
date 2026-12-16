@@ -832,7 +832,7 @@ A model whose `interval_ms` is not `agent.interval` shows as `rejected: it was t
 
 `models verify` checks the SHA-256 digest of every model file against the manifest, and prints `ok <id>` or `rejected <id>: <reason>` for each. It does not judge the interval. It exits 1 when any model is rejected, and when the pack is missing.
 
-The values here are examples.
+The values here are those of the pack in [`models/sysora-trained`](../models/sysora-trained/README.md), as `models install` puts it in `/usr/share/sysora/models`.
 
 ```text
 sysora-trained 0.1.0 (/usr/share/sysora/models)

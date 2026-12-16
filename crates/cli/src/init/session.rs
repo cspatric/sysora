@@ -30,7 +30,7 @@ impl Session {
         Self::for_executable(args, config_flag, std::env::current_exe().ok().as_deref())
     }
 
-    fn for_executable(
+    pub(crate) fn for_executable(
         args: &InitArgs,
         config_flag: Option<&Path>,
         executable: Option<&Path>,
@@ -97,7 +97,7 @@ mod tests {
     use crate::args::InitArgs;
 
     #[test]
-    fn the_setup_sees_the_pack_next_to_the_executable() {
+    fn the_wizard_looks_for_the_pack_next_to_the_executable() {
         if ModelsConfig::default().dir.exists() {
             return;
         }
@@ -108,8 +108,16 @@ mod tests {
         let executable = root.path().join("bin/sysora");
         let session = Session::for_executable(&InitArgs::default(), None, Some(&executable));
         assert_eq!(session.models.dir, models);
-        let elsewhere = Session::for_executable(&InitArgs::default(), None, None);
-        assert_eq!(elsewhere.models.dir, ModelsConfig::default().dir);
+    }
+
+    #[test]
+    fn the_wizard_keeps_the_default_directory_when_nothing_is_bundled() {
+        let root = tempfile::tempdir().unwrap();
+        let executable = root.path().join("bin/sysora");
+        let session = Session::for_executable(&InitArgs::default(), None, Some(&executable));
+        assert_eq!(session.models.dir, ModelsConfig::default().dir);
+        let unknown = Session::for_executable(&InitArgs::default(), None, None);
+        assert_eq!(unknown.models.dir, ModelsConfig::default().dir);
     }
 
     #[test]

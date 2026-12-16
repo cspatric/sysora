@@ -43,7 +43,7 @@ Weight size is parameters × bytes per parameter (4 for FP32, 1 for INT8). Runti
 | Tier | In v0.1 |
 |---|---|
 | 0 | Implemented as code in the agent: threshold, forecast, anomaly and shift detectors, all [observers](observers.md). The forecast detector extrapolates a least-squares trend, the anomaly detector uses the median and the MAD, and the shift detector is a CUSUM. EWMA is not implemented. |
-| 1 and 2 | The runtime is implemented. A pack of multilayer perceptrons that each return one score is verified, loaded within the budget and run as observers. The loader accepts only the `mlp` architecture, so GRU, TCN and autoencoder models are Conceptual. Three trained Nano models ship in `sysora-trained`, and no Predictor exists. An install from npm, a release tarball or the container image carries the pack from `0.1.0-alpha.3`, and a build from source has tier 0 only until a pack is installed. |
+| 1 and 2 | The runtime is implemented. A pack of multilayer perceptrons that each return one score is verified, loaded within the budget and run as observers. The loader accepts only the `mlp` architecture, so GRU, TCN and autoencoder models are Conceptual. Three trained Nano models ship in [`sysora-trained`](../models/sysora-trained/README.md), with Lab evidence only, and no Predictor exists. An install from npm, a release tarball or the container image carries the pack from `0.1.0-alpha.3`, and a build from source has tier 0 only until a pack is installed. |
 | 3 | Conceptual. Embed and Verifier run on the Hub, which does not exist. |
 | 4 | Conceptual. |
 
@@ -259,7 +259,7 @@ An isolated, reproducible environment that generates controlled load and faults:
 
 ## Benchmarks and methodology
 
-Conceptual. The models of `sysora-trained` were judged on detection by a replay against the default rules ([the model card](../models/sysora-trained/README.md)), and the method below has not been run on them.
+Conceptual, as a method. The first measurement of trained models is in the [card of the pack](../models/sysora-trained/README.md#results-on-the-test-host), which compares the agent with and without the pack on held-out Lab runs, paired by run ([evaluation.md](evaluation.md#comparing-two-detectors)). The method below has not been run on them.
 
 - **Compare:** rules, independent local ML, centralized ML, and (future) distributed/federated ML. For the LLM: original, original + RAG, QLoRA, and the full system with tools.
 - **Ablations:** without adaptive observability, without the predictor, without correlation, without the verifier.
