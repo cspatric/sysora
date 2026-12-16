@@ -18,6 +18,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `storage.read_only` raises when a filesystem turns read-only while the agent is watching it, and no longer for a filesystem that is read-only when the agent first sees it. In `0.1.0-alpha.2`, a container run read-only as in the deployment guide opened a warning and a storage incident within its first minute, for its root and for `/etc/hostname`, which Docker mounts into it. `fs.read_only` still reports the state. The rule is now an onset rule with raise 1 and clear 3, and its description is "A filesystem turned read-only". To get the old rule back, replace it by its id ([docs/configuration.md](docs/configuration.md#threshold-rules)).
 - The filesystem collector keeps its `statvfs` probe threads between rounds instead of starting one for each mount in every round. A round of the collector over 8 simulated mounts went from about 207 to 47 microseconds of wall time and from about 510 to 101 of CPU, the agent at an interval of one second from 0.53% to 0.57% of a core down to 0.35% to 0.38% in paired runs, and the agent now has 10 threads on a host with 8 mounts instead of 2. A mount whose call does not return still holds its thread, is reported as stuck and is not probed again until the call returns (`sysora-collectors`).
 
+### Fixed
+
+- `sysora init` and the menu of a first run report a model pack that sits next to the binary, in `share/sysora/models` under the prefix of the executable, as loaded. Their summary of the host looked in `/usr/share/sysora/models` only and said `none installed yet` on an install that keeps the pack in its prefix, while `sysora doctor`, `sysora models list` and the agent found it (`sysora-cli`).
+
 ## [0.1.0-alpha.2] - 2026-12-15
 
 ### Added
