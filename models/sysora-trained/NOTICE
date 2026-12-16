@@ -1,0 +1,14 @@
+sysora-trained model pack
+Copyright 2026 the Sysora authors
+
+The weights in this directory are licensed under the Apache License, Version 2.0,
+the license of this repository.
+
+They were trained with sysora-ml on traces recorded by the Sysora Lab
+(scripts/lab-run.sh) in four Ubuntu 24.04 virtual machines on one workstation.
+
+The training pipeline scored the traces with amazon/chronos-bolt-tiny,
+revision a0e552de83495b5c28c14c71c374f3e33280b340, licensed under the
+Apache License, Version 2.0, as a teacher for distillation. The models in this
+pack were chosen with a teacher weight of zero, so none of them was fitted to
+that teacher's scores, and no part of that model is included here.

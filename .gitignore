@@ -15,6 +15,7 @@ node_modules/
 *.gguf
 *.safetensors
 !ml/tests/fixtures/pack/*.safetensors
+!models/*/*.safetensors
 *.parquet
 ml/datasets/raw/
 
