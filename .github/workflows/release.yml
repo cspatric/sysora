@@ -56,14 +56,22 @@ jobs:
       - run: cargo build --release --locked -p sysora-cli --target ${{ matrix.target }}
       - name: Run the binary once
         run: target/${{ matrix.target }}/release/sysora version
+      - name: Verify the model pack with the binary
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          printf '[models]\ndir = "%s"\n' "$PWD/models/sysora-trained" > "$RUNNER_TEMP/models.toml"
+          "target/${TARGET}/release/sysora" models verify --config "$RUNNER_TEMP/models.toml"
       - name: Package the binary
         env:
           TAG: ${{ github.ref_name }}
           TARGET: ${{ matrix.target }}
         run: |
           name="sysora-${TAG}-${TARGET}"
-          mkdir -p "dist/${name}"
+          mkdir -p "dist/${name}/share/sysora/models"
           cp "target/${TARGET}/release/sysora" LICENSE README.md deploy/systemd/sysora.service deploy/config/sysora.toml "dist/${name}/"
+          cp models/sysora-trained/manifest.toml models/sysora-trained/NOTICE models/sysora-trained/*.safetensors "dist/${name}/share/sysora/models/"
+          chmod 0644 "dist/${name}/share/sysora/models/"*
           tar --owner=0 --group=0 --numeric-owner -C dist -czf "dist/${name}.tar.gz" "${name}"
           rm -r "dist/${name}"
           (cd dist && sha256sum "${name}.tar.gz" > "${name}.tar.gz.sha256")

@@ -14,10 +14,10 @@ The agent only reads the host. It writes its own status file and, if you configu
 
 ## Bare metal or VM with systemd
 
-Install the binary, the unit and the example configuration from a release. A release tarball `sysora-v<version>-<target>.tar.gz`, such as the two of `v0.1.0-alpha.1`, holds the binary, `LICENSE`, `README.md`, `sysora.service` and `sysora.toml` in one directory, for `x86_64-unknown-linux-musl` or `aarch64-unknown-linux-musl`. Download it with the `.sha256` file next to it, check it and install the files:
+Install the binary, the unit, the example configuration and the model pack from a release. A release tarball `sysora-v<version>-<target>.tar.gz`, such as the two of `v0.1.0-alpha.1`, holds the binary, `LICENSE`, `README.md`, `sysora.service` and `sysora.toml` in one directory, for `x86_64-unknown-linux-musl` or `aarch64-unknown-linux-musl`. From `v0.1.0-alpha.3` the directory also holds the model pack `sysora-trained` in `share/sysora/models`: its `manifest.toml`, three weight files and its `NOTICE`. Download the tarball with the `.sha256` file next to it, check it and install the files:
 
 ```console
-$ VERSION=0.1.0-alpha.1
+$ VERSION=0.1.0-alpha.3
 $ NAME=sysora-v$VERSION-$(uname -m)-unknown-linux-musl
 $ BASE=https://github.com/cspatric/sysora/releases/download/v$VERSION
 $ curl -fsSL -O $BASE/$NAME.tar.gz -O $BASE/$NAME.tar.gz.sha256
@@ -26,10 +26,13 @@ $ tar -xzf $NAME.tar.gz
 $ cd $NAME
 $ sudo install -m 0755 sysora /usr/bin/sysora
 $ sudo install -D -m 0644 sysora.toml /etc/sysora/sysora.toml
+$ sudo sysora models install --config /etc/sysora/sysora.toml share/sysora/models
 $ sudo install -m 0644 sysora.service /etc/systemd/system/sysora.service
 $ sudo systemctl daemon-reload
 $ sudo systemctl enable --now sysora
 ```
+
+`sysora models install` checks the digest of every weight file, copies the pack to `models.dir`, `/usr/share/sysora/models` in the example configuration, and prints the models that load. It refuses a directory that already holds files, see [Upgrading](#upgrading). Skip that line to run with the statistical observers only.
 
 To build from source instead, install the files of the repository:
 
@@ -37,6 +40,7 @@ To build from source instead, install the files of the repository:
 $ cargo build --release --locked -p sysora-cli
 $ sudo install -m 0755 target/release/sysora /usr/bin/sysora
 $ sudo install -D -m 0644 deploy/config/sysora.toml /etc/sysora/sysora.toml
+$ sudo sysora models install --config /etc/sysora/sysora.toml models/sysora-trained
 $ sudo install -m 0644 deploy/systemd/sysora.service /etc/systemd/system/sysora.service
 $ sudo systemctl daemon-reload
 $ sudo systemctl enable --now sysora
@@ -109,6 +113,12 @@ enabled = true
 path = "/home/me/sysora/data/trace.jsonl"
 max_bytes = 16777216
 keep = 2
+```
+
+Put the model pack of the tarball where `models.dir` points, or leave the `[models]` section out to run with the statistical observers only:
+
+```console
+$ ~/sysora/bin/sysora --config ~/sysora/sysora.toml models install share/sysora/models
 ```
 
 Start it at a low priority, detached from your session, with a ceiling on its address space, and ask it how it is doing:
@@ -435,7 +445,7 @@ $ sysora config check --config /etc/sysora/sysora.toml
 
 Read the [changelog](../CHANGELOG.md) before you upgrade.
 
-- **systemd.** Install the new binary over `/usr/bin/sysora` and run `sudo systemctl restart sysora`. Check with `sysora doctor`.
+- **systemd.** Install the new binary over `/usr/bin/sysora`, replace the pack with `sudo sysora models install --force --config /etc/sysora/sysora.toml share/sysora/models` from the new tarball, and run `sudo systemctl restart sysora`. `--force` keeps the pack it replaces as `/usr/share/sysora/models.bak-YYYYMMDD-HHMMSS`, which you can remove once the new one loads. Check with `sysora doctor`.
 - **Docker.** Build or pull the new image, then `docker rm -f sysora` and run it again with the same options.
 - **Kubernetes.** Set the new tag in `deploy/kubernetes/kustomization.yaml` and run `kubectl apply -k deploy/kubernetes`. The DaemonSet rolls one node at a time. Follow it with `kubectl -n sysora rollout status daemonset/sysora-agent`.
 
@@ -443,6 +453,6 @@ Read the [changelog](../CHANGELOG.md) before you upgrade.
 
 Sysora installs no package, no kernel module and no user account, and writes only to the paths in its configuration. There are three exceptions. `sysora init` writes the configuration file that you choose, and a backup of the file it replaces. `sysora agent start` writes `agent.log` in the state directory, and moves it to `agent.log.1` when it is large. `sysora models install` keeps a pack that it replaces next to `models.dir`, as `<models.dir>.bak-YYYYMMDD-HHMMSS`.
 
-- **systemd.** Run `sudo systemctl disable --now sysora`. Remove `/etc/systemd/system/sysora.service`, `/usr/bin/sysora` and `/etc/sysora`, and `/etc/systemd/system/sysora.service.d` if you added a drop-in, then `sudo systemctl daemon-reload`. systemd removes `/run/sysora` when the service stops. Remove `/var/log/sysora` if you do not need the records, and `/var/lib/sysora`, which holds the trace only if the recorder was on. systemd keeps both directories on after the service stops. With `DynamicUser` it may store them under `/var/log/private/sysora` and `/var/lib/private/sysora`, with the paths above as links to them. **Verify** on your systemd version.
+- **systemd.** Run `sudo systemctl disable --now sysora`. Remove `/etc/systemd/system/sysora.service`, `/usr/bin/sysora`, `/etc/sysora` and `/usr/share/sysora`, and `/etc/systemd/system/sysora.service.d` if you added a drop-in, then `sudo systemctl daemon-reload`. systemd removes `/run/sysora` when the service stops. Remove `/var/log/sysora` if you do not need the records, and `/var/lib/sysora`, which holds the trace only if the recorder was on. systemd keeps both directories on after the service stops. With `DynamicUser` it may store them under `/var/log/private/sysora` and `/var/lib/private/sysora`, with the paths above as links to them. **Verify** on your systemd version.
 - **Docker.** `docker rm -f sysora`, then `docker rmi` for the image.
 - **Kubernetes.** `kubectl delete -k deploy/kubernetes` removes the namespace and everything in it, including the ConfigMap. The agent leaves nothing on the nodes, because its only writable volume is in memory.
