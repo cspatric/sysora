@@ -34,7 +34,7 @@ def load_run(
     )
 
 
-def discover_runs(directory: Path) -> list[Run]:
+def discover_runs(directory: Path, teacher_file: str = TEACHER_FILE) -> list[Run]:
     if not directory.is_dir():
         raise RunError(f"{directory} is not a directory")
     runs: list[Run] = []
@@ -43,7 +43,7 @@ def discover_runs(directory: Path) -> list[Run]:
         if not entry.is_dir() or not trace.is_file():
             continue
         timeline = entry / TIMELINE_FILE
-        teacher = entry / TEACHER_FILE
+        teacher = entry / teacher_file
         runs.append(
             load_run(
                 entry.name,

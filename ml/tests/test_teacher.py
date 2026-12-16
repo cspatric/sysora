@@ -208,6 +208,47 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(report["training"]["teacher_weight"], 0.3)
         self.assertIn("context 8", report["training"]["teacher"])
 
+    def test_train_reads_the_named_teacher_file(self) -> None:
+        code, _, err = self.teach(
+            [
+                "teach",
+                "--runs",
+                str(self.runs),
+                "--feature",
+                "cpu.usage_percent",
+                "--context",
+                "6",
+                "--name",
+                "teacher-cpu.json",
+            ]
+        )
+        self.assertEqual(code, 0, err)
+        runs = discover_runs(self.runs, "teacher-cpu.json")
+        self.assertTrue(all(run.teacher is not None and run.teacher.context == 6 for run in runs))
+        code, _, err = invoke(
+            [
+                "train",
+                "--runs",
+                str(self.runs),
+                "--out",
+                str(self.runs / "never"),
+                "--id",
+                "x",
+                "--domain",
+                "memory",
+                "--license",
+                "Apache-2.0",
+                "--feature",
+                "mem.used_percent",
+                "--label",
+                "faults",
+                "--teacher-file",
+                "../teacher-cpu.json",
+            ]
+        )
+        self.assertEqual(code, 2)
+        self.assertIn("--teacher-file", err)
+
     def test_a_teacher_weight_out_of_range_is_refused(self) -> None:
         code, _, err = invoke(
             [
