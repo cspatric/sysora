@@ -28,6 +28,7 @@ Proposals that wait for approval. They take the project from an observer to a sy
 7. [Research plan](research-plan.md) — the benchmark, the baselines and the experiments that decide what ships.
 8. [Related work](related-work.md) — what comparable projects do, and what Sysora has to prove.
 9. [Naming](naming.md) — availability of the name, and what else carries it.
+10. [Plan: training the first host models](model-training-plan.md) — a Lab campaign at 10 seconds with new memory and I/O faults, and the bar a model must pass before it ships.
 
 ## Running the v0.1 agent
 
