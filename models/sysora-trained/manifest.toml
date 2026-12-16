@@ -7,12 +7,12 @@ id = "nano-memory"
 tier = "nano"
 domain = "memory"
 file = "nano-memory.safetensors"
-sha256 = "a7408b9af91bad96bb14cd7021e81127d69ee300e9a6fa8d208c83837423351f"
+sha256 = "187f7120e3664f7bf6a318162160a33d20c8dca0a1d706e2303323039910ed6c"
 architecture = "mlp"
 activations = ["relu", "relu", "sigmoid"]
 license = "Apache-2.0"
-source = "sysora-ml 0.1.0, 80 runs at 10 s, window 12, seed 2"
-thresholds = { warning = 0.5, critical = 0.9 }
+source = "sysora-ml 0.1.0, 80 Lab runs at 10 s augmented to 1200, window 12, seed 2"
+thresholds = { warning = 0.99, critical = 0.995 }
 
 [model.input]
 window = 12
@@ -20,13 +20,8 @@ interval_ms = 10000
 
 [[model.input.features]]
 series = "mem.used_percent"
-mean = 10.923061143422945
-std = 5.7685965430218955
-
-[[model.input.features]]
-series = "vm.major_faults_per_second"
-mean = 0.007124792910092503
-std = 0.193945335965931
+mean = 52.505719987373
+std = 24.469213526336343
 
 [[model]]
 id = "nano-cpu"
