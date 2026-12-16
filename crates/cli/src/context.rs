@@ -39,16 +39,7 @@ impl Context {
 
     #[must_use]
     pub fn with_bundled_models(mut self, executable: Option<&Path>) -> Self {
-        let default = ModelsConfig::default().dir;
-        if self.config.models.dir != default || default.exists() {
-            return self;
-        }
-        if let Some(bundled) = executable
-            .and_then(bundled_models_dir)
-            .filter(|bundled| bundled.join(PACK_MANIFEST).is_file())
-        {
-            self.config.models.dir = bundled;
-        }
+        self.config.models = with_bundled_pack(self.config.models, executable);
         self
     }
 
@@ -83,6 +74,21 @@ pub fn bundled_models_dir(executable: &Path) -> Option<PathBuf> {
     Some(BUNDLED_MODELS.iter().fold(prefix.to_path_buf(), |path, part| path.join(part)))
 }
 
+#[must_use]
+pub fn with_bundled_pack(mut models: ModelsConfig, executable: Option<&Path>) -> ModelsConfig {
+    let default = ModelsConfig::default().dir;
+    if models.dir != default || default.exists() {
+        return models;
+    }
+    if let Some(bundled) = executable
+        .and_then(bundled_models_dir)
+        .filter(|bundled| bundled.join(PACK_MANIFEST).is_file())
+    {
+        models.dir = bundled;
+    }
+    models
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs;
@@ -90,7 +96,7 @@ mod tests {
 
     use sysora_agent::{Config, ConfigError, ModelsConfig};
 
-    use super::{ConfigSource, Context, bundled_models_dir};
+    use super::{ConfigSource, Context, bundled_models_dir, with_bundled_pack};
 
     fn packaged(root: &Path) -> std::path::PathBuf {
         let models = root.join("share/sysora/models");
@@ -119,6 +125,19 @@ mod tests {
         let context = Context::load_with_candidates(None, &[]).unwrap();
         let resolved = context.with_bundled_models(Some(&executable));
         assert_eq!(resolved.config.models.dir, root.path().join("share/sysora/models"));
+    }
+
+    #[test]
+    fn the_pack_lookup_can_be_applied_to_the_models_section_alone() {
+        if ModelsConfig::default().dir.exists() {
+            return;
+        }
+        let root = tempfile::tempdir().unwrap();
+        let executable = packaged(root.path());
+        let resolved = with_bundled_pack(ModelsConfig::default(), Some(&executable));
+        assert_eq!(resolved.dir, root.path().join("share/sysora/models"));
+        let unchanged = with_bundled_pack(ModelsConfig::default(), None);
+        assert_eq!(unchanged.dir, ModelsConfig::default().dir);
     }
 
     #[test]
