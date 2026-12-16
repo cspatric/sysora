@@ -29,7 +29,7 @@ $ uv run sysora-ml train --runs runs --out model \
 | --- | --- | --- |
 | `--runs DIR` | required | A directory of runs. Repeatable. |
 | `--out DIR` | required | Receives `DIR/pack` and `DIR/report.json`. |
-| `--id`, `--domain`, `--license` | required | The model id, the domain of the findings it raises, and the license of the weights. |
+| `--id`, `--domain`, `--license` | required | The model id, the domain of the findings it raises, and the license of the weights. The domain is one of those of the agent: `memory`, `cpu`, `storage`, `network`, `kernel`, `container`, `agent` or `other`. |
 | `--tier` | `nano` | The tier written in the manifest. |
 | `--feature SERIES` | required | An input series, such as `mem.used_percent` or `pressure.some_avg10{resource="memory"}`. Repeatable. The first one is the one the baselines look at. |
 | `--window N` | 30 | Points of each series that the model sees. |
@@ -115,7 +115,7 @@ This turns a tolerance for false windows into a number. It does not turn it into
 | Events detected | An event is an unbroken stretch of positive windows. It is detected when an alarm episode overlaps it. |
 | Delay | The time from the first positive window of a detected event to the start of the alarm, in seconds, as a median. Zero means that the alarm was already up. |
 
-Two baselines that need no training are scored on the same windows: the last value of the baseline feature, and its trend extended over one window. Whether a high value or a low one counts as trouble is decided on the training split, so a baseline is not penalized for pointing the wrong way. They are a first bar. A model that does not beat the better of them by 0.01 of AUC on the test split should not ship, and the margin is a rule of thumb of this tool. The real bar of [ADR 0006](adr/0006-ship-small-models-with-the-install.md) is the statistical observers of the agent, which this report does not run.
+Two baselines that need no training are scored on the same windows: the last value of the baseline feature, and its trend extended over one window. Whether a high value or a low one counts as trouble is decided on the training split, so a baseline is not penalized for pointing the wrong way. They are a first bar. A model that does not beat the better of them by 0.01 of AUC on the test split should not ship, and the margin is a rule of thumb of this tool. The real bar of [ADR 0006](adr/0006-ship-small-models-with-the-install.md) is the statistical observers of the agent, which this report does not run. To measure against it, replay the test runs with the pack and without it, and give both alert files of each run to [`sysora-ml compare`](evaluation.md#comparing-two-detectors).
 
 `n/a` marks a figure that cannot be computed on that split, and it is `null` in the JSON. It is never zero. The JSON also records the libraries used, the options, the label rule, and for every run its split and its counts of rounds, ready windows, unlabeled, positive and negative windows. It names no host: it records only how many hosts the traces came from, when they say.
 

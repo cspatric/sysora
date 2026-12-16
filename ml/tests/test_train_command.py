@@ -181,6 +181,16 @@ class TrainCommandTests(unittest.TestCase):
         self.assertEqual(raised.exception.code, 2)
         self.assertIn("--license", err.getvalue())
 
+    def test_a_domain_the_agent_does_not_know_is_refused(self) -> None:
+        arguments = self.future_level()
+        arguments[arguments.index("--domain") + 1] = "io"
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as raised:
+            main(arguments)
+        self.assertEqual(raised.exception.code, 2)
+        self.assertIn("--domain", err.getvalue())
+        self.assertFalse(self.out.exists())
+
     def test_it_says_how_to_install_numpy_when_it_is_missing(self) -> None:
         with numpy_missing():
             code, out, err = invoke(self.future_level())

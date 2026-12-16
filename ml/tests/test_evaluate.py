@@ -290,6 +290,31 @@ class ComparisonTests(RunFilesCase):
         self.assertEqual(sorted(document), ["differences", "first", "second"])
         self.assertIn("recall", document["differences"])
 
+    def test_the_command_compares_two_alert_files(self) -> None:
+        files = [str(self.trace), str(self.timeline), str(self.alerts), str(self.alerts)]
+        code, out, _ = run_cli(["compare", "--run", *files])
+        self.assertEqual(code, 0)
+        self.assertIn("detector              second alerts", out)
+        self.assertIn("difference, alerts minus second alerts, paired by run", out)
+        self.assertNotIn("robust z-score", out)
+        code, out, _ = run_cli(["compare", "--run", *files, "--format", "json"])
+        self.assertEqual(json.loads(out)["differences"]["recall"]["value"], 0.0)
+
+    def test_second_alerts_are_given_for_every_run_or_none(self) -> None:
+        three = [str(self.trace), str(self.timeline), str(self.alerts)]
+        cases = [
+            ["--run", *three, "--run", *three, str(self.alerts)],
+            ["--run", *three, str(self.alerts), "--baseline", "b1"],
+            ["--run", *three[:2]],
+            ["--run", *three, str(self.alerts), str(self.alerts)],
+        ]
+        for arguments in cases:
+            with self.subTest(arguments=arguments):
+                code, out, err = run_cli(["compare", *arguments])
+                self.assertEqual(code, 2)
+                self.assertEqual(out, "")
+                self.assertTrue(err.startswith("error:"))
+
     def test_the_command_reports_bad_input(self) -> None:
         code, _, err = run_cli(
             ["compare", "--run", "/nonexistent", str(self.timeline), str(self.alerts)]
