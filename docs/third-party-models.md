@@ -108,11 +108,23 @@ Two further repositories were seen with an Apache-2.0 tag and counted: `amazon/c
 
 The GitHub repositories of several of these projects are Apache-2.0 while the weights carry another licence, as the TimesFM repository shows: `google-research/timesfm` is Apache-2.0 and the 3.0 weights are not. The licence of the code says nothing about the licence of the weights.
 
+## Used for training
+
+`sysora-ml teach` ([distillation](training.md#distillation-from-a-forecasting-model)) downloads `amazon/chronos-bolt-tiny` at the revision pinned above and scores recorded runs with it on the machine that trains. The weights are not redistributed, and no model of `sysora-trained` was trained with a teacher. The direct dependencies of the `train` and `teacher` extras of `ml/`, which are never shipped, declare these licenses on PyPI, as read on 2026-12-16 for the versions in `ml/uv.lock`:
+
+| Package | Version | License |
+|---|---|---|
+| `chronos-forecasting` | 3.0.0 | Apache-2.0, with the Apache-2.0 text as `LICENSE` in its GitHub repository |
+| `torch` | 2.15.0 | Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND ISC AND MIT AND Zlib |
+| `numpy` | 2.5.5 | BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 |
+
+Their own dependencies were not reviewed.
+
 ## Usage patterns
 
 ### Pull on demand (the default)
 
-`sysora models pull <name>` downloads the weights from the **original repository**, at a **pinned revision**, and verifies their hash (see [distribution.md](distribution.md)). Sysora's own repository then contains only the model identifier, revision, expected hashes and license metadata, and never the weights.
+Conceptual: `sysora models pull` does not exist yet. `sysora models pull <name>` is to download the weights from the **original repository**, at a **pinned revision**, and verify their hash (see [distribution.md](distribution.md)). Sysora's own repository then contains only the model identifier, revision, expected hashes and license metadata, and never the weights.
 
 - Sysora does not redistribute the weights, so Apache-2.0 §4 obligations stay with whoever redistributes.
 - `sysora models list` should show each model's license and source so users know what they are running.
