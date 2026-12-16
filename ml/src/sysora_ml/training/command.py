@@ -81,6 +81,12 @@ def arguments() -> argparse.ArgumentParser:
     train.add_argument("--warning-rate", type=float, default=0.01)
     train.add_argument("--critical-rate", type=float, default=0.001)
     train.add_argument("--baseline-feature", type=int, default=0)
+    train.add_argument(
+        "--teacher-weight",
+        type=float,
+        default=0.0,
+        help="share of the loss that follows the teacher.json of each run, from 0 to below 1",
+    )
     return train
 
 
@@ -156,7 +162,10 @@ def run(options: argparse.Namespace) -> int:
             warning_rate=options.warning_rate,
             critical_rate=options.critical_rate,
             baseline_feature=options.baseline_feature,
+            teacher_weight=options.teacher_weight,
         )
+        if not 0.0 <= options.teacher_weight < 1.0:
+            raise CommandError("--teacher-weight must be at least 0 and below 1")
         trained = train(dataset, assignment, config)
         identity = ModelIdentity(
             id=options.id, domain=options.domain, tier=options.tier, license=options.license

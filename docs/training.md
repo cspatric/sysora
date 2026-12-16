@@ -79,6 +79,23 @@ The label comes from the fault timeline of each run. A window is positive from t
 
 This labels the state of the fault, which is detection and not prediction. A window already inside the fault is positive however it looks, so a model can score well by recognizing the fault in progress.
 
+## Distillation from a forecasting model
+
+A pretrained forecasting model cannot run in the agent, which runs only multilayer perceptrons. It can still teach one. `sysora-ml teach` replays each run, asks the model to forecast every point of every feature from the points before it, and writes `teacher.json` next to the trace: for each round, how far the actual value fell from the forecast median, in units of the spread between the 10% and 90% quantiles, the worst over the features. A point that the model did not expect scores high.
+
+```console
+$ pip install 'sysora-ml[teacher]'
+$ sysora-ml teach --runs runs --feature mem.used_percent \
+    --feature 'pressure.some_stall_percent{resource="memory"}' --context 64
+$ sysora-ml train --runs runs ... --teacher-weight 0.3
+```
+
+The default model is `amazon/chronos-bolt-tiny` at the revision pinned in [third-party models](third-party-models.md#pinned-revisions), under Apache-2.0, and `--model` and `--revision` choose another. The extra `teacher` installs torch and `chronos-forecasting`, which the agent never loads. A round needs `--context` points of history, without an interruption, before it gets a score.
+
+`--teacher-weight` is the share of the loss that follows the teacher. Each training window gets the target `s² / (s² + 9)` of its score `s`, so a surprise of three spreads is 0.5, and the cross-entropy against that target is mixed with the class-weighted cross-entropy against the label. Because the cross-entropy is linear in its target, the mix is one target and one weight per window, and the network and its file do not change. Early stopping and the thresholds still use only the labels of the validation runs, so the teacher can change what the model learns and not how it is judged. With a teacher weight, every training window needs a score, and the command names the runs that lack one. The report and the `source` of the manifest record the teacher, its revision, its context and the weight.
+
+The teacher sees one series at a time and knows nothing of faults, so a model that follows it alone is an anomaly detector and not a detector of a fault. Whether the mix helps is a measurement, made like any other on test runs and against the agent.
+
 ## Splits
 
 Runs are split, never windows. Neighboring windows overlap almost completely, so a split by window would put near copies of the same moment in training and in test.

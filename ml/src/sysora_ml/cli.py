@@ -20,6 +20,7 @@ from .evaluation import (
 )
 from .evaluation.report import BASELINES
 from .pack import verify
+from .teacher import command as teacher
 from .training import command as training
 
 USAGE_ERROR = 2
@@ -70,6 +71,11 @@ def _parser() -> argparse.ArgumentParser:
     compare.add_argument("--baseline", choices=sorted(BASELINES))
     compare.add_argument("--format", choices=("text", "json"), default="text")
     compare.add_argument("--seed", type=int, default=0)
+    commands.add_parser(
+        "teach",
+        parents=[teacher.arguments()],
+        help="score every round of recorded runs with a forecasting model, for distillation",
+    )
     commands.add_parser(
         "train",
         parents=[training.arguments()],
@@ -163,6 +169,8 @@ def main(arguments: Sequence[str] | None = None) -> int:
         return _compare(options)
     if options.command == "train":
         return training.run(options)
+    if options.command == "teach":
+        return teacher.teach(options)
     problems = verify(options.pack)
     for problem in problems:
         sys.stdout.write(f"rejected {problem.model or '-'}: {problem.message}\n")
