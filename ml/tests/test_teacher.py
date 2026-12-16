@@ -54,17 +54,18 @@ class ScoreTests(unittest.TestCase):
         self.assertLess(soft_target(100.0), 1.0)
         self.assertGreater(soft_target(4.0), soft_target(2.0))
 
-    def test_requests_need_a_full_context_and_restart_after_a_gap(self) -> None:
+    def test_requests_start_at_two_points_and_restart_after_a_gap(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             run = write_run(Path(directory), "run", seed=1, ticks=40, timeline=False)
             trace = load_trace(run / "trace.jsonl")
         found = requests(trace.ticks, [FEATURE], context=8, interval_ms=1_000)
-        self.assertEqual(len(found), 40 - 8)
-        self.assertEqual(found[0].at, START + 8 * 1_000)
-        self.assertEqual(len(found[0].context), 8)
+        self.assertEqual(len(found), 40 - 2)
+        self.assertEqual(found[0].at, START + 2 * 1_000)
+        self.assertEqual(len(found[0].context), 2)
+        self.assertEqual(max(len(request.context) for request in found), 8)
         gapped = [*trace.ticks[:20], *trace.ticks[25:]]
         after_gap = requests(gapped, [FEATURE], context=8, interval_ms=1_000)
-        self.assertEqual(len(after_gap), (20 - 8) + (15 - 8))
+        self.assertEqual(len(after_gap), (20 - 2) + (15 - 2))
         with self.assertRaises(TeacherError):
             requests(trace.ticks, [FEATURE], context=1, interval_ms=1_000)
 
@@ -77,7 +78,7 @@ class ScoreTests(unittest.TestCase):
         scores = score_ticks(
             trace.ticks, features, forecaster, context=10, interval_ms=1_000, batch=7
         )
-        self.assertEqual(len(scores), 50)
+        self.assertEqual(len(scores), 60 - 2)
         self.assertGreater(forecaster.calls, 1)
         tick = trace.ticks[30]
         values = {series.metric: value for series, value in tick.values.items()}
@@ -169,7 +170,7 @@ class CommandTests(unittest.TestCase):
             ["teach", "--runs", str(self.runs), "--feature", "mem.used_percent", "--context", "8"]
         )
         self.assertEqual(code, 0, err)
-        self.assertIn("run-0: 692 scored rounds", out)
+        self.assertIn("run-0: 698 scored rounds", out)
         runs = discover_runs(self.runs)
         self.assertTrue(all(run.teacher is not None for run in runs))
         with tempfile.TemporaryDirectory() as scratch:

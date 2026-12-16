@@ -28,12 +28,12 @@ class ChronosForecaster:
     def forecast(self, contexts: Sequence[Sequence[float]]) -> list[tuple[float, float, float]]:
         if not contexts:
             return []
-        tensor = self._torch.tensor(
-            [list(context) for context in contexts], dtype=self._torch.float32
-        )
+        tensors = [
+            self._torch.tensor(list(context), dtype=self._torch.float32) for context in contexts
+        ]
         with self._torch.no_grad():
             quantiles, _ = self._pipeline.predict_quantiles(
-                tensor, prediction_length=1, quantile_levels=list(QUANTILES)
+                tensors, prediction_length=1, quantile_levels=list(QUANTILES)
             )
         rows = quantiles[:, 0, :].tolist()
         return [(float(row[0]), float(row[1]), float(row[2])) for row in rows]

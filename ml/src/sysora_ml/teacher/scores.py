@@ -62,7 +62,7 @@ def requests(
                 tick.at <= history[-1][0] or 2 * (tick.at - history[-1][0]) > 3 * interval_ms
             ):
                 history.clear()
-            if len(history) >= context:
+            if len(history) >= MIN_CONTEXT:
                 past = tuple(point for _, point in history[-context:])
                 found.append(Request(tick.at, position, past, value))
             history.append((tick.at, value))
