@@ -270,7 +270,7 @@ A directory without a `manifest.toml` is not a pack. The agent logs that at info
 
 In every case the agent keeps running on its statistical observers. A model that the loader refuses shows in `sysora models list`, `sysora models verify`, the status file and `agent.models_rejected`, and the `agent.models_rejected` default rule raises a finding for it. A pack whose manifest is invalid loads nothing and counts nothing, so that rule stays quiet. It is `invalid` in the status file, which `sysora status` prints as `invalid pack at <dir>: <error>`. It is also a failure in `sysora doctor`, an exit 1 from `sysora models list` and `sysora models verify`, and a warning in the log.
 
-No trained weights exist yet. The format, the loader, the verification and the observer are implemented and tested with synthetic weights, and the install ships an empty pack directory.
+The format, the loader, the verification and the observer are implemented and tested with synthetic weights. The first trained pack, three Nano models with Lab evidence only, is in [`models/sysora-trained`](../models/sysora-trained/README.md). The agent reads `models.dir`, and when that is left at its default and does not exist, `share/sysora/models` under the prefix of its executable ([ADR 0021](adr/0021-model-pack-next-to-the-binary.md)). The container image carries an empty pack directory, and the release tarball carries no pack.
 
 ## The `model.score` series
 
