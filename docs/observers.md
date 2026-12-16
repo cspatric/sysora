@@ -270,7 +270,7 @@ A directory without a `manifest.toml` is not a pack. The agent logs that at info
 
 In every case the agent keeps running on its statistical observers. A model that the loader refuses shows in `sysora models list`, `sysora models verify`, the status file and `agent.models_rejected`, and the `agent.models_rejected` default rule raises a finding for it. A pack whose manifest is invalid loads nothing and counts nothing, so that rule stays quiet. It is `invalid` in the status file, which `sysora status` prints as `invalid pack at <dir>: <error>`. It is also a failure in `sysora doctor`, an exit 1 from `sysora models list` and `sysora models verify`, and a warning in the log.
 
-No trained weights exist yet. The format, the loader, the verification and the observer are implemented and tested with synthetic weights, and the install ships an empty pack directory.
+The format, the loader, the verification and the observer are implemented and tested with synthetic weights. The first trained pack, `sysora-trained`, ships with the npm packages, the release tarballs and the container image from `0.1.0-alpha.3` ([its card](../models/sysora-trained/README.md)).
 
 ## The `model.score` series
 
@@ -283,7 +283,7 @@ A loaded model becomes a `ModelObserver`. Each round it gathers the `window` new
 
 ## How a model is trained and exported
 
-A model reaches a pack in these steps. The `sysora-ml` package builds steps 2 to 6 for a small perceptron, with the limits listed in [training](training.md#what-the-pipeline-does-not-show). No model trained with it ships yet.
+A model reaches a pack in these steps. The `sysora-ml` package builds steps 2 to 6 for a small perceptron, with the limits listed in [training](training.md#what-the-pipeline-does-not-show). The `sysora-trained` pack was made this way.
 
 1. **Frame the question.** One model, one domain, one score in `[0, 1]` for a question such as "is memory behavior abnormal?".
 2. **Collect labeled windows.** Record runs with the [recorder](recording.md) while a fault is injected, or on a host that has real incidents. `sysora-ml train` replays each trace through the window rules of the agent and labels every window by one of two [rules](training.md#labels): a level that a series reaches within a horizon, or the fault timeline of the run. The isolated Lab and curated datasets are planned for v0.2 in the [roadmap](roadmap.md), and do not exist yet.
@@ -292,6 +292,6 @@ A model reaches a pack in these steps. The `sysora-ml` package builds steps 2 to
 5. **Compare with the baselines.** The report scores the model on the held-out runs next to two baselines that need no training, the last value and the trend, and warns when the model does not beat the better of them. That is the condition in [ADR 0006](adr/0006-ship-small-models-with-the-install.md) and the research question in [vision.md](vision.md). Beating the baselines on the data of one host is not the same as beating the statistical observers of the agent on a fleet, and the [report](training.md#the-report) says what it cannot show.
 6. **Export and verify.** The trainer writes the tensors in the layout above, builds the manifest with its digests and checks the pack. The `sysora-ml` package serializes `f32` safetensors deterministically, holds a reference perceptron, builds and verifies packs, and has a contract test that makes the Rust loader and the Python side agree on the same bytes, within `1e-5`. That test covers a fixed pack and not each pack that is trained.
 
-The Python side is a tool for packs and for this training. The pack tooling has no runtime dependency, and training adds numpy. The repository holds no dataset and no trained weights, and `ml/` is the only place where Python is used. `python -m sysora_ml verify <pack>` and `sysora models verify` check the same digests from the two sides.
+The Python side is a tool for packs and for this training. The pack tooling has no runtime dependency, and training adds numpy. The repository holds no dataset, and its only trained weights are the pack in `models/sysora-trained`, and `ml/` is the only place where Python is used. `python -m sysora_ml verify <pack>` and `sysora models verify` check the same digests from the two sides.
 
 Installing a pack is described in [deployment.md](deployment.md#installing-a-model-pack).

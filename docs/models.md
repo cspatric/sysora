@@ -2,7 +2,7 @@
 
 > Proposal. Parameter counts, architectures and base-model candidates are illustrative or to be verified. None of them is a final choice without experimentation.
 >
-> Status. v0.1 has the runtime for small host models, not the models. The pack format, the loader with its integrity checks and memory budget, a pure Rust multilayer perceptron and the observer that turns a score into findings are implemented and tested with synthetic weights. No trained model exists. [What exists today](#what-exists-today) goes tier by tier.
+> Status. v0.1 has the runtime for small host models and a first pack, `sysora-trained`, of three Nano perceptrons trained on Lab runs. The pack format, the loader with its integrity checks and memory budget, a pure Rust multilayer perceptron and the observer that turns a score into findings are implemented and tested with synthetic weights. On a held-out Lab host `nano-memory` meets experiment E6, and `nano-cpu` and `nano-io` gain only in delay. Nothing yet shows how they do on production hosts ([the model card](../models/sysora-trained/README.md)). [What exists today](#what-exists-today) goes tier by tier.
 >
 > Terminology. This page calls the small host models "micro-agents". The [autonomy design](autonomy.md#what-is-an-agent) reserves the word agent for components with goals, memory and bounded actions, and calls these models Nano models. They are the same models, and the pages use the new term as they are updated ([ADR 0010](adr/0010-principles-for-autonomous-operation.md)).
 
@@ -43,7 +43,7 @@ Weight size is parameters × bytes per parameter (4 for FP32, 1 for INT8). Runti
 | Tier | In v0.1 |
 |---|---|
 | 0 | Implemented as code in the agent: threshold, forecast, anomaly and shift detectors, all [observers](observers.md). The forecast detector extrapolates a least-squares trend, the anomaly detector uses the median and the MAD, and the shift detector is a CUSUM. EWMA is not implemented. |
-| 1 and 2 | The runtime is implemented. A pack of multilayer perceptrons that each return one score is verified, loaded within the budget and run as observers. The loader accepts only the `mlp` architecture, so GRU, TCN and autoencoder models are Conceptual. No trained Nano or Predictor model exists, so an install has tier 0 only. |
+| 1 and 2 | The runtime is implemented. A pack of multilayer perceptrons that each return one score is verified, loaded within the budget and run as observers. The loader accepts only the `mlp` architecture, so GRU, TCN and autoencoder models are Conceptual. Three trained Nano models ship in `sysora-trained`, and no Predictor exists. An install from npm, a release tarball or the container image carries the pack from `0.1.0-alpha.3`, and a build from source has tier 0 only until a pack is installed. |
 | 3 | Conceptual. Embed and Verifier run on the Hub, which does not exist. |
 | 4 | Conceptual. |
 
@@ -95,12 +95,12 @@ The Reasoner serves incidents, not the raw stream, so requests are infrequent an
 Everything except the Reasoner. You install once and get every small model. The only model-related setup is connecting the Reasoner ([ADR 0006](adr/0006-ship-small-models-with-the-install.md)).
 
 - **Tier 0** is code inside the agent binary.
-- **Tiers 1 and 2**, the Nano models and the Predictor, are Sysora's own weights: a few MB in total at the starting sizes (estimate). They are files in the host package, so the agent works offline on first start.
+- **Tiers 1 and 2**, the Nano models and the Predictor, are Sysora's own weights: a few MB in total at the starting sizes (estimate). The first pack, `sysora-trained`, is 69 KiB. They are files in the host package, so the agent works offline on first start.
 - **Tier 3**, Embed and Verifier, ships with the Hub, so that monitored hosts do not carry it.
 - **Tier 4**, the Reasoner, is never bundled. You connect it, or pull it explicitly with `sysora models pull reasoner-4b` (see [distribution.md](distribution.md#connecting-the-reasoner)). Conceptual: that command does not exist. `sysora models` has `list`, `verify` and `install`, and `install` copies a pack from a directory that you provide.
 - **Third-party models** are bundled only when their license allows redistribution, the Apache-2.0 §4 obligations are met in the package, and they have beaten a Sysora or statistical baseline in benchmarks. Otherwise they are pulled on demand.
 - Bundled weights are files inside the packages with a manifest of hashes, and `npm install` never runs a download. Anything that is pulled uses a **pinned revision and hash/signature verification**. See [distribution.md](distribution.md). The manifest of hashes is implemented: every model in a pack carries a SHA-256 digest that the agent checks before it reads a weight ([the model pack](observers.md#the-model-pack)). Pulling and signatures are Conceptual.
-- There are **no trained weights yet**. Until the first models exist (v0.2), an install contains tier 0 only.
+- The only trained weights are the three Nano models of `sysora-trained`, which an install from npm, a release tarball or the container image carries from `0.1.0-alpha.3`. A build from source contains tier 0 only until a pack is installed.
 
 Why Sysora's own models for the host by default: no pretrained model exists for "predict memory exhaustion on this class of host", the models are tiny, they carry no third-party license obligations, and their parity with the training framework can be tested. The v0.1 packs test that parity with `safetensors` weights, not ONNX: a Python reference network and the Rust loader must agree within 1e-5 on a committed fixture pack (`crates/models/tests/python_contract.rs`).
 
@@ -259,7 +259,7 @@ An isolated, reproducible environment that generates controlled load and faults:
 
 ## Benchmarks and methodology
 
-Conceptual. There are no trained models to benchmark yet, and this is the method for when there are.
+Conceptual. The models of `sysora-trained` were judged on detection by a replay against the default rules ([the model card](../models/sysora-trained/README.md)), and the method below has not been run on them.
 
 - **Compare:** rules, independent local ML, centralized ML, and (future) distributed/federated ML. For the LLM: original, original + RAG, QLoRA, and the full system with tools.
 - **Ablations:** without adaptive observability, without the predictor, without correlation, without the verifier.

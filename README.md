@@ -2,7 +2,7 @@
 
 **Autonomous infrastructure intelligence for Linux servers.**
 
-> **Status: a proposal with one part built.** The per-host observer agent, version `0.1.0-alpha.1`, exists and runs, and its pre-release is on GitHub, on `ghcr.io` and on npm. Nothing else does: there is no Hub, no LLM, no remediation and no trained model, and nothing is published to crates.io. Every performance figure in this repository is an experimental *target*, not a result. See [What works today](#what-works-today) and [docs/roadmap.md](docs/roadmap.md) for what is built, what is planned and in what order.
+> **Status: a proposal with one part built.** The per-host observer agent, version `0.1.0-alpha.1`, exists and runs, and its pre-release is on GitHub, on `ghcr.io` and on npm. Nothing else does: there is no Hub, no LLM and no remediation, the only trained models are the three small ones of the `sysora-trained` pack, with Lab evidence only, and nothing is published to crates.io. Every performance figure in this repository is an experimental *target*, not a result. See [What works today](#what-works-today) and [docs/roadmap.md](docs/roadmap.md) for what is built, what is planned and in what order.
 
 Sysora is a planned open-source, local-first, cloud-independent platform that turns Linux servers into a network of distributed intelligence. It aims to continuously observe hosts, predict failures, diagnose root causes, propose and (when explicitly authorized) execute remediations, verify the outcome, and communicate incidents — while connecting infrastructure signals to source code without ever changing production arbitrarily.
 
@@ -14,7 +14,7 @@ The v0.1 observer agent is one Rust binary, `sysora`. It only reads the host. Th
 
 - **Collects.** 13 collectors read procfs, sysfs and cgroup v2, every 10 seconds by default: memory, vmstat, pressure, load, uptime, CPU, filesystems, disks, network interfaces, TCP, kernel limits, cgroups and the agent's own process. They produce 82 metrics, listed in [docs/observability.md](docs/observability.md#what-the-v01-agent-collects).
 - **Detects.** Threshold, forecast, anomaly and shift detectors, with 47 default rules, hysteresis and incidents grouped by domain. The rules are in [docs/configuration.md](docs/configuration.md#default-rules) and can be changed in the configuration file.
-- **Runs small models as observers.** A model pack format, a loader that checks a SHA-256 digest and a memory budget, a pure Rust inference and the model observer exist and are tested with synthetic weights. **No trained model exists yet.** A missing or tampered model is rejected and the agent keeps running ([docs/observers.md](docs/observers.md)).
+- **Runs small models as observers.** A model pack format, a loader that checks a SHA-256 digest and a memory budget, a pure Rust inference and the model observer exist. The pack `sysora-trained` holds three small perceptrons, 69 KiB in all, trained on Lab runs, and the npm packages, the release tarballs and the container image carry it from `0.1.0-alpha.3`. On a held-out Lab host `nano-memory` finds memory leaks that the default rules miss, and `nano-cpu` and `nano-io` find the same faults as the rules, sooner. Nothing yet shows how they do on production hosts ([the model card](models/sysora-trained/README.md)). A missing or tampered model is rejected and the agent keeps running ([docs/observers.md](docs/observers.md)).
 - **Reports.** Findings and incidents are JSON lines on stdout and, optionally, in a rotating file. Logs go to stderr. A status file and `sysora health` serve as a container probe.
 - **Knows where it runs.** It detects the cloud provider, the orchestrator, the container runtime and virtualization offline, with no call to a metadata service. A container can observe its node through host mounts.
 - **Is configured by one strict TOML file.** Unknown keys are errors, and every key has a default except the few that the reference marks as required, such as the `kind` of a sink and the identity of a custom rule ([docs/configuration.md](docs/configuration.md)). `sysora init` writes that file with a guided setup, for the settings that exist today ([docs/cli.md](docs/cli.md#init)).
@@ -161,7 +161,7 @@ sysora predict
 | `sysora-agent` | [crates/agent](crates/agent/README.md) | The loop, the configuration, the sinks and the status file |
 | `sysora-prompt` | [crates/prompt](crates/prompt/README.md) | Terminal prompts, a spinner and a virtual screen for tests |
 | `sysora-cli` | [crates/cli](crates/cli/README.md) | The `sysora` binary |
-| `sysora-ml` | [ml](ml/README.md) | Python tooling that builds and verifies model packs, evaluates detectors on recorded runs and trains small models. No trained model ships |
+| `sysora-ml` | [ml](ml/README.md) | Python tooling that builds and verifies model packs, evaluates detectors on recorded runs and trains small models. It trained the `sysora-trained` pack |
 
 `deploy/` holds the systemd unit, the example configurations and the Kubernetes manifests. `packages/npm/` holds the npm launcher and the scripts that stage and publish the npm packages ([packages/npm](packages/npm/README.md)).
 

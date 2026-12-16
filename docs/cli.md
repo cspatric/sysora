@@ -835,13 +835,15 @@ A model whose `interval_ms` is not `agent.interval` shows as `rejected: it was t
 The values here are examples.
 
 ```text
-sysora-nano 0.1.0 (/usr/share/sysora/models)
-ID           TIER  DOMAIN  PARAMETERS  MEMORY   STATE
-nano-memory  nano  memory  241         1.2 KiB  loaded
-1.2 KiB of 100.0 MiB in use
+sysora-trained 0.1.0 (/usr/share/sysora/models)
+ID           TIER  DOMAIN   PARAMETERS  MEMORY    STATE
+nano-memory  nano  memory   9985        39.2 KiB  loaded
+nano-cpu     nano  cpu      5377        21.2 KiB  loaded
+nano-io      nano  storage  2113        8.5 KiB   loaded
+69.0 KiB of 100.0 MiB in use
 ```
 
-No trained model exists yet, so the install ships an empty pack directory and both commands report that there is no pack. [observers.md](observers.md#the-model-pack) describes the format and the reasons a model is rejected.
+An install from npm, from a release tarball or from the container image carries the pack `sysora-trained` from `0.1.0-alpha.3`, and both commands show its three models. A build from source has no pack until one is installed, and both commands then report that there is no pack. [observers.md](observers.md#the-model-pack) describes the format and the reasons a model is rejected.
 
 ### `models install`
 
