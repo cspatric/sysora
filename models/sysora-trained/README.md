@@ -82,4 +82,4 @@ sysora models verify --config <a file with models.dir pointing here>
 sysora models list --config <the same file>
 ```
 
-`models list` shows three models loaded, 69.0 KiB of 100 MiB. From `0.1.0-alpha.3` the npm platform packages and the release tarballs carry this directory in `share/sysora/models` ([ADR 0021](../../docs/adr/0021-model-pack-next-to-the-binary.md)), and the container image carries it in `/usr/share/sysora/models`.
+`models list` shows three models loaded, 69.0 KiB of 100 MiB. From `0.1.0-alpha.3` the npm platform packages and the release tarballs carry this directory in `share/sysora/models` ([ADR 0021](../../docs/adr/0021-model-pack-next-to-the-binary.md)), and the container image carries it in `/usr/share/sysora/models`. `crates/models/tests/shipped_pack.rs` checks the digests of this directory and loads its three models at 10 s on every run of `cargo test`, so a pull request that damages the pack fails CI.
