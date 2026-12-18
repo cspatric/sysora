@@ -53,3 +53,7 @@ fn dry_run(root: &std::path::Path, text: &[u8]) -> Result<(), Box<dyn std::error
     Ok(())
 }
 ```
+
+## Discovery
+
+`discover_worktree` and `Repository::discover_tree` describe a repository from its structure alone: language shares by file extension, manifests and lock files, test locations by directory and file name, entry points, CI files, and candidate build and test commands. Every command is an argument vector with the manifest it came from and the evidence that produced it; none is run and none is built from a shell string. Manifests that cannot be parsed add nothing instead of failing the call, nested members of a Cargo or npm workspace do not repeat the workspace command, and every list is bounded with `truncated` set when a bound applied. There is no table from application or framework names to diagnoses.

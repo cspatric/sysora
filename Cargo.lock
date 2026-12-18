@@ -652,10 +652,12 @@ dependencies = [
  "regex",
  "rustix",
  "serde",
+ "serde_json",
  "sha1",
  "similar",
  "tempfile",
  "thiserror",
+ "toml",
  "unicode-normalization",
 ]
 

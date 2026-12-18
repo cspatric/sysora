@@ -1,12 +1,18 @@
 #![doc = include_str!("../README.md")]
 
+mod discovery;
 mod git;
+mod language;
 mod patch;
 mod path;
 mod root;
 mod search;
 mod workspace;
 
+pub use discovery::{
+    CommandCandidate, Discovery, DiscoveryOptions, EntryPoint, LanguageShare, Manifest, SourceFile,
+    TestLocation, discover_files, discover_worktree,
+};
 pub use git::{
     AuthorSummary, BlameCommit, BlameLine, BlameOptions, BlameOutcome, Change, Commit, DiffOptions,
     DiffOutcome, EntryType, FileActivity, GitError, GitLimits, Head, ID_BYTES, ID_HEX_LENGTH,
@@ -14,6 +20,7 @@ pub use git::{
     Repository, RepositoryInfo, Signature, Status, StatusEntry, StatusKind, StatusOptions, Tag,
     TreeEntry, TreeFile, TreeListing, Truncation, summarize_authors, summarize_files,
 };
+pub use language::Language;
 pub use patch::{
     AppliedFile, ApplyAction, ApplyOptions, ApplyReport, FileChange, FileContent, FileKind,
     FilePatch, Hunk, HunkLine, LineOp, MAX_CONTEXT, Patch, PatchError, PatchLimits, apply_patch,
