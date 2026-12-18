@@ -32,6 +32,10 @@ pub enum ConfigProblem {
     LogLevel(String),
     #[error(transparent)]
     Observers(#[from] sysora_observers::ConfigError),
+    #[error(transparent)]
+    Schedule(#[from] crate::ScheduleProblem),
+    #[error(transparent)]
+    Budget(#[from] crate::BudgetProblem),
 }
 
 #[derive(Debug, Error)]
