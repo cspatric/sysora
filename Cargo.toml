@@ -21,10 +21,12 @@ sysora-host = { path = "crates/host" }
 sysora-models = { path = "crates/models" }
 sysora-observers = { path = "crates/observers" }
 sysora-prompt = { path = "crates/prompt" }
+sysora-protocol = { path = "crates/protocol" }
 sysora-telemetry = { path = "crates/telemetry" }
 
 clap = { version = "4.6", features = ["derive", "env"] }
 clap_complete = "4.6"
+prost = "0.14"
 rustix = { version = "1.1", default-features = false, features = ["fs", "param", "std"] }
 safetensors = "0.8"
 serde = { version = "1.0", features = ["derive"] }
