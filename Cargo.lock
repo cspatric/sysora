@@ -559,6 +559,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "sysora-fixtures"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "sysora-host",
+ "tempfile",
+]
+
+[[package]]
 name = "sysora-host"
 version = "0.1.0-alpha.3"
 dependencies = [
