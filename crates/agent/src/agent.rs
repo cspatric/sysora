@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 use sysora_cloud::{Environment, Sources};
-use sysora_collectors::{CapabilityChange, CollectorSet, Discontinuity};
+use sysora_collectors::{CapabilityChange, CollectorSet, Discontinuity, HostEvent};
 use sysora_event_engine::SeriesStore;
 use sysora_observers::{
     Finding, Incident, IncidentChange, IncidentEvent, IncidentTracker, Observer, Pipeline, Update,
@@ -207,6 +207,7 @@ impl Agent {
             warn!(collector = failure.collector, message = %failure.message, "a collector failed");
         }
         collection.changes.iter().for_each(log_capability_change);
+        collection.events.iter().for_each(log_host_event);
         let mut samples = collection.samples;
         samples.extend(self.vitals().samples(at));
         if let Some(recorder) = &mut self.recorder {
@@ -410,6 +411,16 @@ fn boot_id(started_at: Timestamp) -> String {
     static BOOTS: AtomicU64 = AtomicU64::new(0);
     let boot = BOOTS.fetch_add(1, Ordering::Relaxed);
     format!("{:x}-{:x}-{boot:x}", started_at.as_unix_millis(), process::id())
+}
+
+fn log_host_event(event: &HostEvent) {
+    let fields = event
+        .fields()
+        .into_iter()
+        .map(|(name, value)| format!("{name}={value}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    info!(source = event.source(), kind = event.kind(), fields = %fields, "a host event was read");
 }
 
 fn log_capability_change(change: &CapabilityChange) {
