@@ -7,6 +7,7 @@ mod engine;
 mod fingerprint;
 mod kind;
 mod report;
+mod sampling;
 mod settings;
 mod shape;
 mod spans;
@@ -21,6 +22,10 @@ pub use fingerprint::{
 };
 pub use kind::{Kind, LONGEST_MASK, MASK_PREFIX};
 pub use report::Report;
+pub use sampling::{
+    Decision, MAX_SOURCE_NAME, OVERFLOW_SOURCE, SamplingBoard, SamplingProblem, SamplingSettings,
+    SamplingSnapshot, SharedSampling, SourceState,
+};
 pub use settings::{
     MAX_DESTINATIONS, MAX_ENTROPY_LENGTH, MAX_ENTROPY_THRESHOLD, MAX_EXTRA_KEYS, MAX_KEY_LENGTH,
     MIN_ENTROPY_LENGTH, MIN_ENTROPY_THRESHOLD, PrivacyProblem, PrivacySettings,

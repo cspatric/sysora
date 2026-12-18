@@ -7,6 +7,7 @@ The crate has no network code, reads no file, starts no thread and contains no `
 - `Redactor` masks secrets in a line or a whole text and reports what it masked, by kind and by count, never the secret.
 - `LineRedactor` does the same one line at a time and remembers an open private key block between lines.
 - `Fingerprinter` and `FingerprintBook` turn a log line into a stable template and hash, with a bounded number of templates and a counted overflow.
+- `SamplingBoard` keeps a per source budget of accepted events per window and counts what it drops.
 - `EgressPolicy` answers one question: may data go to this destination.
 - `Redact` is the small trait that callers such as the Hub spool, notifications and provider egress take, so they do not depend on the engine.
 
@@ -189,6 +190,31 @@ assert_eq!(book.summary(10).top[0].count, 2);
 ```
 
 Bounds: a line is cut at `DEFAULT_MAX_LINE_BYTES` (4096) before it is looked at, a template at `DEFAULT_MAX_TEMPLATE_BYTES` (256), and a `FingerprintBook` keeps at most `max_templates` templates (`DEFAULT_MAX_TEMPLATES`, 1024). Lines whose template does not fit are counted in `overflow_lines` and never stored, so a source that prints a new message every time cannot grow the book. `summary(top)` is ordered by count and then by hash, so it is deterministic.
+
+## Adaptive sampling
+
+A source that prints thousands of lines a second should not drown the rest. `SamplingBoard` keeps, for each source name, a window (10 seconds by default) and a budget of accepted events per window (1000 by default). Inside a window it accepts every N-th offered event, N starting at 1, and never more than the budget. When a window ends over budget, N for the next one becomes the number offered divided by the budget, rounded up and capped at `max_one_in`, so the accepted rate stays near the budget and the accepted events are spread over the window instead of being only the first ones. A window at or under half the budget halves N, and every idle window halves it again, so a quiet source returns to accepting everything. Every drop is counted per source, and `snapshot()` returns the counters that the status file shows.
+
+The board holds at most `max_sources` names (64 by default, at most 1024), each clipped to 64 bytes. Further names share one `other` bucket and are counted in `diverted_to_other`. Sampling is off by default and `offer` accepts everything while it is off.
+
+```rust
+use std::time::Instant;
+
+use sysora_redact::{Decision, SamplingBoard, SamplingSettings};
+
+let settings = SamplingSettings { enabled: true, budget_per_window: 2, ..SamplingSettings::default() };
+let mut board = SamplingBoard::new(settings).unwrap();
+let now = Instant::now();
+
+assert_eq!(board.offer("kmsg", now), Decision::Accept);
+assert_eq!(board.offer("kmsg", now), Decision::Accept);
+assert_eq!(board.offer("kmsg", now), Decision::Drop);
+
+let state = &board.snapshot().sources[0];
+assert_eq!((state.accepted, state.dropped), (2, 1));
+```
+
+`SharedSampling` wraps a board in an `Arc<Mutex<_>>` for several threads and recovers from a poisoned lock. Time is an argument, so tests never sleep. The board only decides: a source is sampled only if it calls `offer`.
 
 ## Egress policy
 
