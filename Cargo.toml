@@ -14,6 +14,7 @@ publish = false
 
 [workspace.dependencies]
 sysora-agent = { path = "crates/agent" }
+sysora-audit = { path = "crates/audit" }
 sysora-cloud = { path = "crates/cloud" }
 sysora-collectors = { path = "crates/collectors" }
 sysora-event-engine = { path = "crates/event-engine" }
@@ -25,6 +26,7 @@ sysora-telemetry = { path = "crates/telemetry" }
 
 clap = { version = "4.6", features = ["derive", "env"] }
 clap_complete = "4.6"
+hmac = "0.13"
 rustix = { version = "1.1", default-features = false, features = ["fs", "param", "std"] }
 safetensors = "0.8"
 serde = { version = "1.0", features = ["derive"] }
@@ -36,6 +38,7 @@ thiserror = "2.0"
 toml = "1.2"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "json", "std"] }
+zeroize = "1.8"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
