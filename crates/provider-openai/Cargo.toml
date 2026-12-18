@@ -1,0 +1,25 @@
+[package]
+name = "sysora-provider-openai"
+description = "Provider adapter for OpenAI-compatible chat completion endpoints: OpenAI, vLLM, LM Studio and the llama.cpp server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish.workspace = true
+readme = "README.md"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+sysora-provider.workspace = true
+sysora-provider-http.workspace = true
+sysora-secret.workspace = true
+
+[dev-dependencies]
+sysora-provider-contract.workspace = true
+
+[lints]
+workspace = true
