@@ -184,6 +184,17 @@ The collectors above run by default. The ones below are **off by default**. A gr
 | raid | `raid.degraded_disks` | gauge | `count` | `array` |
 | raid | `raid.failed_members` | gauge | `count` | `array` |
 | raid | `raid.sync_progress_percent` | gauge | `percent` | `array`, `action` |
+| kernel-log | `kernel.log_records_total` | counter | `count` |  |
+| kernel-log | `kernel.log_dropped_total` | counter | `count` |  |
+| kernel-log | `kernel.log_malformed_total` | counter | `count` |  |
+| kernel-log | `kernel.log_events_unreported_total` | counter | `count` |  |
+| kernel-log | `kernel.log_oom_kills_total` | counter | `count` |  |
+| kernel-log | `kernel.log_block_io_errors_total` | counter | `count` |  |
+| kernel-log | `kernel.log_filesystem_errors_total` | counter | `count` |  |
+| kernel-log | `kernel.log_hardware_errors_total` | counter | `count` |  |
+| kernel-log | `kernel.log_segfaults_total` | counter | `count` |  |
+| kernel-log | `kernel.log_lockups_total` | counter | `count` |  |
+| kernel-log | `kernel.log_allocation_failures_total` | counter | `count` |  |
 
 #### memory-depth
 
@@ -249,6 +260,44 @@ Reads `/proc/mdstat`, the status of the Linux software RAID driver. The file exi
 | `raid.sync_progress_percent` | The progress of a `resync`, `recovery`, `reshape` or `check`, from the percentage on the progress line, with the label `action`. Absent when nothing runs. `resync=PENDING`, `resync=DELAYED` and the `REMOTE` forms print no percentage, so they have no value. |
 
 An array of a level that prints no `[n/m]`, such as RAID 0 or linear, has no `raid.disks` and no `raid.degraded_disks`, and an inactive array has none either. The label `array` is the name of the array, limited to letters, digits, `_` and `-`, 32 bytes at most. At most 64 arrays are reported, and more are marked `limited`. An entry that cannot be read, such as an unknown state, marks the collector `degraded` with the reason `malformed` and the other arrays are still reported. A file that does not start with the `Personalities` line is a parse error.
+
+#### kernel-log
+
+Reads `/dev/kmsg`, the kernel ring buffer, and turns the lines that mean a fault into typed events and counters. The record format is the one of the [`dev-kmsg` ABI](https://www.kernel.org/doc/Documentation/ABI/testing/dev-kmsg): one record per `read`, `priority,sequence,microseconds,flags;message`, then optional ` KEY=value` lines, with every byte below `0x20` or above `0x7e` and every backslash escaped as `\xHH`. The device is opened read-only and non-blocking. An empty buffer returns `EAGAIN`, which ends the round, and an overrun returns `EPIPE`, after which the reader goes on at the oldest record that is left. Records that the kernel overwrote before the agent read them are counted in `kernel.log_dropped_total` from the gap in the sequence numbers.
+
+The device is read only when `kernel-log` is listed in `collectors.optional`. A kernel with `kernel.dmesg_restrict=1` refuses the open with `EPERM` to a process without `CAP_SYSLOG`, and the collector is then `denied` with the reason `permission_denied`; it does not fall back to anything else, and a process that gains the permission is read at its next retry. A host without the device, such as a container that does not mount it, has the collector `unsupported`. On the development host of this project `dmesg_restrict` is 1, so only the denied path ran against a real kernel. The parsing of the events below was **not verified against a live kernel log**: the tests feed it the message formats that the kernel sources print, from `mm/oom_kill.c`, `block/blk-mq.c`, `fs/ext4`, `fs/xfs`, `fs/btrfs`, `kernel/watchdog.c`, `kernel/hung_task.c`, `kernel/rcu`, `arch/x86/kernel/traps.c`, `arch/x86/kernel/cpu/mce` and `drivers/edac`, and a wording that changed in a kernel version that the tests do not cover is simply not recognized.
+
+The first round opens the device at its end, so a restart of the agent does not replay old lines. The position is the pair of the boot identifier (`/proc/sys/kernel/random/boot_id`) and the sequence number. A new boot identifier forgets the sequence and starts again at the end of the new log. After a failed read the device is reopened from the beginning and every record at or below the last sequence is skipped, so nothing is counted twice. The position is kept in memory only: it does not survive a restart of the agent, which is why the first round after one starts at the end.
+
+Every round reads at most `max_records_per_round` records (default 4096, at most 65536) and keeps at most `max_events_per_round` events (default 64, at most 1024). Events beyond that still increase their counter and are counted in `kernel.log_events_unreported_total`. A record is at most 8192 bytes, as the kernel limits it; its message is cut at 1024 bytes and a header over 96 bytes is rejected. The reader keeps no record text, only the parsed fields below, and a process name is limited to 32 bytes with control characters replaced.
+
+| Event | What it matches | Fields |
+| --- | --- | --- |
+| `oom_kill` | `Out of memory: Killed process`, the `Memory cgroup out of memory` form and the `oom_kill_allocating_task` form, plus the `oom-kill:` line that the kernel prints before it | `pid`, `comm`, `scope` (`system` or `memory_cgroup`), `uid`, `anon_rss_kib`, `file_rss_kib`, `shmem_rss_kib`, `total_vm_kib`, and from the context line `constraint`, `oom_cgroup`, `task_cgroup` |
+| `block_io_error` | `I/O error, dev`, with the `blk_update_request:` prefix of older kernels, and `Buffer I/O error on dev` | `device`, `status`, `sector`, `operation`, `layer` (`request` or `buffer`) |
+| `filesystem_error` | ext4, XFS and btrfs error, read-only remount and shutdown messages | `family`, `device`, `effect` (`error`, `read_only` or `shutdown`) |
+| `hardware_error` | `Machine Check`, `Machine check events logged` and `EDAC MC` corrected and uncorrected counts | `source`, `cpu`, `bank`, `controller`, `count`, `corrected` |
+| `segfault` | `segfault at`, general protection faults and traps | `pid`, `comm`, `fault`, `error_code`, `cpu`. The faulting addresses are not kept. |
+| `lockup` | soft and hard lockups, hung tasks and RCU stalls | `lockup`, `cpu`, `seconds`, `pid`, `comm` |
+| `allocation_failure` | `page allocation failure: order:` | `comm`, `order` |
+
+Each event also carries its evidence: `boot_id`, `sequence` and `kernel_micros`, which point at the exact record. The OOM victim is the structured `pid` and `comm` that the kernel prints; no application name is matched against a table. The agent logs each event at `info` with its fields and the collector set hands them over in `CollectionReport.events`; no detector reads them yet, so an event has no incident or rule of its own. Messages from the host that name a command are untrusted text and are never executed.
+
+| Metric | Meaning |
+| --- | --- |
+| `kernel.log_records_total` | Records read and accepted, from the start of the agent. |
+| `kernel.log_dropped_total` | Records that the kernel overwrote before they were read, from the gaps in the sequence. |
+| `kernel.log_malformed_total` | Records that could not be parsed and were skipped. |
+| `kernel.log_events_unreported_total` | Events over the cap of the round, which are counted below and not kept. |
+| `kernel.log_oom_kills_total` | `oom_kill` events. |
+| `kernel.log_block_io_errors_total` | `block_io_error` events. |
+| `kernel.log_filesystem_errors_total` | `filesystem_error` events. |
+| `kernel.log_hardware_errors_total` | `hardware_error` events. |
+| `kernel.log_segfaults_total` | `segfault` events. |
+| `kernel.log_lockups_total` | `lockup` events. |
+| `kernel.log_allocation_failures_total` | `allocation_failure` events. |
+
+All eleven counters are reported every round, including the zeros of a quiet kernel, because the collector read the log and found nothing. They start at zero when the agent starts and are not related to the counters of `/proc/vmstat` such as `oom_kill`, which the default `vmstat` collector reports separately. The cost class is C1: a read per record, bounded by the settings above; it has not been timed on a real kernel.
 
 ### Capabilities
 

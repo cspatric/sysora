@@ -47,6 +47,7 @@ The collectors below are off by default. `CollectorsSettings::optional` lists th
 | `cpu-cores` | `/proc/stat` | usage, softirq and steal shares per core, and the busiest core |
 | `disk-depth` | `/proc/diskstats` | discard and flush rates and latencies per disk |
 | `raid` | `/proc/mdstat` | array state, disks, degraded disks, failed members and resync progress |
+| `kernel-log` | `/dev/kmsg` | counters of OOM kills, block and filesystem errors, hardware errors, segfaults, lockups and allocation failures, and the typed events behind them, handed over in `CollectionReport::events`. Needs `CAP_SYSLOG` when `kernel.dmesg_restrict` is 1 |
 
 `sysora_collectors::catalog()` lists every metric with its name, unit and kind. Names are dotted lower snake case, the unit follows the suffix (`_bytes`, `_percent`, `_seconds`, `_per_second`), and only counters end in `_total`.
 

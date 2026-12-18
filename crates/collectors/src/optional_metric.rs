@@ -37,6 +37,18 @@ define_metrics! {
     RAID_DEGRADED_DISKS = gauge("raid.degraded_disks", Count);
     RAID_FAILED_MEMBERS = gauge("raid.failed_members", Count);
     RAID_SYNC_PROGRESS_PERCENT = gauge("raid.sync_progress_percent", Percent);
+
+    KERNEL_LOG_RECORDS_TOTAL = counter("kernel.log_records_total", Count);
+    KERNEL_LOG_DROPPED_TOTAL = counter("kernel.log_dropped_total", Count);
+    KERNEL_LOG_MALFORMED_TOTAL = counter("kernel.log_malformed_total", Count);
+    KERNEL_LOG_EVENTS_UNREPORTED_TOTAL = counter("kernel.log_events_unreported_total", Count);
+    KERNEL_LOG_OOM_KILLS_TOTAL = counter("kernel.log_oom_kills_total", Count);
+    KERNEL_LOG_BLOCK_IO_ERRORS_TOTAL = counter("kernel.log_block_io_errors_total", Count);
+    KERNEL_LOG_FILESYSTEM_ERRORS_TOTAL = counter("kernel.log_filesystem_errors_total", Count);
+    KERNEL_LOG_HARDWARE_ERRORS_TOTAL = counter("kernel.log_hardware_errors_total", Count);
+    KERNEL_LOG_SEGFAULTS_TOTAL = counter("kernel.log_segfaults_total", Count);
+    KERNEL_LOG_LOCKUPS_TOTAL = counter("kernel.log_lockups_total", Count);
+    KERNEL_LOG_ALLOCATION_FAILURES_TOTAL = counter("kernel.log_allocation_failures_total", Count);
 }
 
 pub fn optional_catalog() -> &'static [Metric] {

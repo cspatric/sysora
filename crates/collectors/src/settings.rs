@@ -7,9 +7,9 @@ use sysora_telemetry::{CapabilityState, Reason, ReasonCode, Timestamp};
 use crate::{
     CgroupCollector, CgroupSettings, Collector, CollectorSet, CpuCollector, CpuCoresCollector,
     CpuCoresSettings, DiskCollector, DiskDepthCollector, DiskSettings, FilesystemCollector,
-    FilesystemSettings, LimitsCollector, LoadCollector, MemoryCollector, MemoryDepthCollector,
-    NetworkCollector, NetworkSettings, PressureCollector, ProcessCollector, RaidCollector,
-    TcpCollector, UptimeCollector, VmstatCollector,
+    FilesystemSettings, KernelLogCollector, KernelLogSettings, LimitsCollector, LoadCollector,
+    MemoryCollector, MemoryDepthCollector, NetworkCollector, NetworkSettings, PressureCollector,
+    ProcessCollector, RaidCollector, TcpCollector, UptimeCollector, VmstatCollector,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -79,10 +79,12 @@ pub enum OptionalKind {
     CpuCores,
     DiskDepth,
     Raid,
+    KernelLog,
 }
 
 impl OptionalKind {
-    pub const ALL: [Self; 4] = [Self::MemoryDepth, Self::CpuCores, Self::DiskDepth, Self::Raid];
+    pub const ALL: [Self; 5] =
+        [Self::MemoryDepth, Self::CpuCores, Self::DiskDepth, Self::Raid, Self::KernelLog];
 
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -90,6 +92,7 @@ impl OptionalKind {
             Self::CpuCores => "cpu-cores",
             Self::DiskDepth => "disk-depth",
             Self::Raid => "raid",
+            Self::KernelLog => "kernel-log",
         }
     }
 }
@@ -110,6 +113,7 @@ pub struct CollectorsSettings {
     pub network: NetworkSettings,
     pub cgroup: CgroupSettings,
     pub cpu_cores: CpuCoresSettings,
+    pub kernel_log: KernelLogSettings,
 }
 
 impl Default for CollectorsSettings {
@@ -122,6 +126,7 @@ impl Default for CollectorsSettings {
             network: NetworkSettings::default(),
             cgroup: CgroupSettings::default(),
             cpu_cores: CpuCoresSettings::default(),
+            kernel_log: KernelLogSettings::default(),
         }
     }
 }
@@ -153,6 +158,7 @@ impl CollectorsSettings {
             OptionalKind::CpuCores => Box::new(CpuCoresCollector::new(self.cpu_cores.clone())),
             OptionalKind::DiskDepth => Box::new(DiskDepthCollector::new(self.disk.clone())),
             OptionalKind::Raid => Box::new(RaidCollector::new()),
+            OptionalKind::KernelLog => Box::new(KernelLogCollector::new(self.kernel_log.clone())),
         }
     }
 

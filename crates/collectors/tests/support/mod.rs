@@ -39,6 +39,8 @@ fn populate_system(root: &Path, round: u64) {
         write(root, &format!("proc/pressure/{resource}"), pressure);
     }
     write(root, "proc/loadavg", "1.00 0.50 0.25 3/400 1234\n");
+    write(root, "proc/sys/kernel/random/boot_id", "0f0f0f0f-0000-4000-8000-000000000000\n");
+    write(root, "dev/kmsg", "");
     write(root, "sys/devices/system/cpu/online", "0-3\n");
     write(root, "proc/uptime", "5000.50 9000.00\n");
     write(
