@@ -2,8 +2,8 @@
 
 use sysora_prompt::testing::{ScriptedTerminal, typed};
 use sysora_prompt::{
-    Capabilities, Choice, ColorSupport, Confirm, Input, Key, MultiSelect, PromptError, Prompter,
-    Select, visible_width,
+    Capabilities, Choice, ColorSupport, Confirm, HIDDEN_LIMIT, Hidden, Input, Key, MultiSelect,
+    PromptError, Prompter, Select, visible_width,
 };
 
 fn prompter(keys: Vec<Key>) -> Prompter<ScriptedTerminal> {
@@ -543,4 +543,159 @@ fn a_prompter_can_borrow_its_terminal() {
         session.confirm(Confirm::new("Go?")).unwrap();
     }
     assert_eq!(terminal.screen().lines(), ["o  Go?", "|  Yes", "|"]);
+}
+
+fn never_drawn(session: &Prompter<ScriptedTerminal>, hidden: &str) {
+    let terminal = session.terminal();
+    assert!(!terminal.transcript().contains(hidden), "the transcript shows the text");
+    assert!(!terminal.screen().text().contains(hidden), "the screen shows the text");
+    for frame in terminal.frames() {
+        assert!(!frame.join("\n").contains(hidden), "a frame shows the text");
+    }
+}
+
+#[test]
+fn a_hidden_input_returns_the_text_and_never_draws_it() {
+    let mut keys = typed("sk-test-0123456789");
+    keys.push(Key::Enter);
+    let mut session = prompter(keys);
+    let text = session.hidden(Hidden::new("API key")).unwrap();
+    assert_eq!(text.as_str(), "sk-test-0123456789");
+    never_drawn(&session, "0123456789");
+    never_drawn(&session, "sk-test");
+    assert_eq!(screen(&session), ["o  API key", "|  (hidden)", "|"]);
+}
+
+#[test]
+fn a_hidden_input_counts_what_was_typed_without_showing_it() {
+    let mut keys = typed("abc");
+    keys.push(Key::Enter);
+    let mut session = prompter(keys);
+    session.hidden(Hidden::new("API key")).unwrap();
+    let frames = session.terminal().frames();
+    assert_eq!(frames[0], ["*  API key", "|  hidden, nothing typed", "|  enter to confirm", "+"]);
+    assert!(frames.iter().any(|frame| frame[1] == "|  hidden, 1 character"));
+    assert!(frames.iter().any(|frame| frame[1] == "|  hidden, 3 characters"));
+}
+
+#[test]
+fn a_hidden_input_edits_with_backspace_and_clears_with_control_keys() {
+    let mut keys = typed("abcX");
+    keys.extend([Key::Backspace]);
+    keys.extend(typed("d"));
+    keys.push(Key::Enter);
+    assert_eq!(prompter(keys).hidden(Hidden::new("Key")).unwrap().as_str(), "abcd");
+
+    let mut keys = typed("wrong");
+    keys.push(Key::Ctrl('u'));
+    keys.extend(typed("right"));
+    keys.push(Key::Enter);
+    assert_eq!(prompter(keys).hidden(Hidden::new("Key")).unwrap().as_str(), "right");
+
+    let mut keys = typed("wrong");
+    keys.push(Key::Ctrl('w'));
+    keys.extend(typed("right"));
+    keys.push(Key::Enter);
+    assert_eq!(prompter(keys).hidden(Hidden::new("Key")).unwrap().as_str(), "right");
+
+    let keys = vec![Key::Backspace, Key::Backspace, Key::Char('k'), Key::Enter];
+    assert_eq!(prompter(keys).hidden(Hidden::new("Key")).unwrap().as_str(), "k");
+}
+
+#[test]
+fn a_hidden_input_ignores_movement_keys() {
+    let mut keys = typed("ab");
+    keys.extend([Key::Left, Key::Home, Key::Up, Key::Tab, Key::Delete]);
+    keys.extend(typed("c"));
+    keys.push(Key::Enter);
+    assert_eq!(prompter(keys).hidden(Hidden::new("Key")).unwrap().as_str(), "abc");
+}
+
+#[test]
+fn a_hidden_input_that_fails_validation_stays_open_without_echoing_the_text() {
+    let validate = |text: &str| {
+        if text.len() >= 8 { Ok(()) } else { Err("The key is too short".to_owned()) }
+    };
+    let mut keys = typed("abc123");
+    keys.push(Key::Enter);
+    keys.extend(typed("-and-more"));
+    keys.push(Key::Enter);
+    let mut session = prompter(keys);
+    let text = session.hidden(Hidden::new("Key").validate(&validate)).unwrap();
+    assert_eq!(text.as_str(), "abc123-and-more");
+    assert!(
+        session
+            .terminal()
+            .frames()
+            .iter()
+            .any(|frame| frame.iter().any(|line| line.contains("The key is too short")))
+    );
+    never_drawn(&session, "abc123");
+}
+
+#[test]
+fn a_hidden_input_stops_at_its_limit_and_says_so() {
+    let mut keys = vec![Key::Char('a'); HIDDEN_LIMIT];
+    keys.extend([Key::Char('b'), Key::Backspace, Key::Enter]);
+    let mut session = prompter(keys);
+    let text = session.hidden(Hidden::new("Key")).unwrap();
+    assert_eq!(text.len(), HIDDEN_LIMIT - 1);
+    assert!(text.chars().all(|character| character == 'a'));
+    let said = format!("At most {HIDDEN_LIMIT} characters");
+    assert!(
+        session.terminal().frames().iter().any(|frame| frame.iter().any(|l| l.contains(&said)))
+    );
+}
+
+#[test]
+fn a_hidden_input_that_is_cancelled_shows_nothing_of_the_text() {
+    let mut keys = typed("sk-cancel-9876543210");
+    keys.push(Key::Escape);
+    let mut session = prompter(keys);
+    let error = session.hidden(Hidden::new("API key")).unwrap_err();
+    assert!(matches!(error, PromptError::Cancelled));
+    never_drawn(&session, "9876543210");
+    assert_eq!(screen(&session), ["x  API key", "|  cancelled", "|"]);
+}
+
+#[test]
+fn a_hidden_input_whose_input_ends_shows_nothing_of_the_text() {
+    let mut session = prompter(typed("sk-eof-5555555555"));
+    let error = session.hidden(Hidden::new("API key")).unwrap_err();
+    assert!(matches!(error, PromptError::EndOfInput));
+    never_drawn(&session, "5555555555");
+}
+
+#[test]
+fn a_hidden_input_never_draws_random_text() {
+    let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+    let mut next = move || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state
+    };
+    let alphabet: Vec<char> = "QWXZ0123456789-_.".chars().collect();
+    for _ in 0..60 {
+        let length = 12 + usize::try_from(next() % 40).unwrap();
+        let text: String = (0..length)
+            .map(|_| {
+                alphabet[usize::try_from(next() % u64::try_from(alphabet.len()).unwrap()).unwrap()]
+            })
+            .collect();
+        let mut keys = typed(&text);
+        keys.push(Key::Enter);
+        let mut session = prompter(keys);
+        let answered = session.hidden(Hidden::new("Key")).unwrap();
+        assert_eq!(answered.as_str(), text);
+        never_drawn(&session, &text);
+        never_drawn(&session, &text[..8]);
+    }
+}
+
+#[test]
+fn the_debug_of_a_hidden_prompt_shows_only_its_title() {
+    let validate = |_: &str| Ok(());
+    let prompt = Hidden::new("API key").validate(&validate);
+    assert_eq!(format!("{prompt:?}"), r#"Hidden { title: "API key", .. }"#);
 }
