@@ -23,12 +23,14 @@ sysora-observers = { path = "crates/observers" }
 sysora-prompt = { path = "crates/prompt" }
 sysora-provider = { path = "crates/provider" }
 sysora-provider-contract = { path = "crates/provider-contract" }
+sysora-provider-http = { path = "crates/provider-http" }
 sysora-secret = { path = "crates/secret" }
 sysora-telemetry = { path = "crates/telemetry" }
 
 clap = { version = "4.6", features = ["derive", "env"] }
 clap_complete = "4.6"
 rustix = { version = "1.1", default-features = false, features = ["fs", "param", "std"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 safetensors = "0.8"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
@@ -40,6 +42,7 @@ thiserror = "2.0"
 toml = "1.2"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "json", "std"] }
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
 zeroize = "1.9"
 
 [workspace.lints.rust]

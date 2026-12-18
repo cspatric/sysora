@@ -53,6 +53,6 @@ fn the_reviewed_list_names_crates_that_exist() {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     for reader in READERS {
         let exists = crates.join(reader).join("Cargo.toml").exists();
-        assert!(exists || reader == "provider-http", "{reader}");
+        assert!(exists, "{reader}");
     }
 }
