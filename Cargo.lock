@@ -632,6 +632,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "sysora-policy"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "rustix",
+ "serde",
+ "serde_json",
+ "sysora-audit",
+ "sysora-telemetry",
+ "sysora-tool",
+ "tempfile",
+ "thiserror",
+ "toml",
+]
+
+[[package]]
 name = "sysora-prompt"
 version = "0.1.0-alpha.3"
 dependencies = [

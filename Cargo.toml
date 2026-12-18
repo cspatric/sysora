@@ -21,6 +21,7 @@ sysora-event-engine = { path = "crates/event-engine" }
 sysora-host = { path = "crates/host" }
 sysora-models = { path = "crates/models" }
 sysora-observers = { path = "crates/observers" }
+sysora-policy = { path = "crates/policy" }
 sysora-prompt = { path = "crates/prompt" }
 sysora-telemetry = { path = "crates/telemetry" }
 sysora-tool = { path = "crates/tool" }
