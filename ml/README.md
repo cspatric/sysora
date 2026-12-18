@@ -135,3 +135,9 @@ $ PYTHONPATH=src python3 -m unittest discover -s tests
 ## Status
 
 The package covers the pack format, the evaluation of detectors on recorded runs, distillation from a forecasting model and a training pipeline for small perceptrons. It trained `sysora-trained`, the pack that ships with the agent, on 80 runs recorded in four virtual machines ([its card](../models/sysora-trained/README.md)). The runs are not published, because their traces carry the identity of the machines that recorded them. The roadmap in [docs/roadmap.md](../docs/roadmap.md) tracks when datasets and the training of the other models arrive.
+
+## Language model data and training
+
+Four packages prepare the training and the evaluation of a language model. `sysora_ml.cards` validates dataset cards, `sysora_ml.trajectories` validates, redacts, gates and splits agent trajectories, `sysora_ml.lm` holds the training entry points and the GGUF export, and `sysora_ml.lmeval` scores a model by running its patches against hidden tests. The commands are `sysora-ml card`, `sysora-ml trajectories`, `sysora-ml lm sft|qlora|distill|dpo|eval|gguf`.
+
+No language model has been trained with these pipelines and nothing ran on a GPU. The losses are implemented in numpy and unit tested, and the code that drives torch is unverified. The optional `lm` extra pins the libraries it needs, and the default install does not need them. Read [docs/datasets.md](../docs/datasets.md) and [docs/lm-training.md](../docs/lm-training.md) before relying on any of it.

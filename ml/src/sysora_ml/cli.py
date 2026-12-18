@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from . import fixture
+from .cards import command as cards
 from .evaluation import (
     AlertError,
     EvaluationError,
@@ -19,15 +20,24 @@ from .evaluation import (
     to_json,
 )
 from .evaluation.report import BASELINES
+from .features import command as features
+from .lm import command as lm
 from .pack import verify
 from .teacher import command as teacher
 from .training import command as training
+from .trajectories import command as trajectories
 
 USAGE_ERROR = 2
 DEFAULT_BASELINE = "b1"
 SECOND_ALERTS = "second alerts"
 RUN_FILES_WITH_ALERTS = 3
 RUN_FILES_WITHOUT_ALERTS = 2
+EXTENSIONS = {
+    "card": cards.run,
+    "trajectories": trajectories.run,
+    "lm": lm.run,
+    "features": features.run,
+}
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -81,6 +91,14 @@ def _parser() -> argparse.ArgumentParser:
         parents=[training.arguments()],
         help="train a small model on recorded runs and write it as a model pack",
     )
+    cards.register(commands.add_parser("card", help="validate and render dataset cards"))
+    features.register(commands.add_parser("features", help="the versioned feature specification"))
+    trajectories.register(
+        commands.add_parser(
+            "trajectories", help="validate, redact, gate and split agent trajectories"
+        )
+    )
+    lm.register(commands.add_parser("lm", help="train, evaluate and export a language model"))
     return parser
 
 
@@ -171,6 +189,8 @@ def main(arguments: Sequence[str] | None = None) -> int:
         return training.run(options)
     if options.command == "teach":
         return teacher.teach(options)
+    if options.command in EXTENSIONS:
+        return EXTENSIONS[options.command](options)
     problems = verify(options.pack)
     for problem in problems:
         sys.stdout.write(f"rejected {problem.model or '-'}: {problem.message}\n")
