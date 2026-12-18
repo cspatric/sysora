@@ -114,6 +114,12 @@ impl fmt::Display for RelativePath {
     }
 }
 
+impl serde::Serialize for RelativePath {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.0)
+    }
+}
+
 impl AsRef<str> for RelativePath {
     fn as_ref(&self) -> &str {
         &self.0

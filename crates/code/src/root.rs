@@ -189,6 +189,17 @@ impl WorkspaceRoot {
         Ok(Self { directory, path: self.path.clone() })
     }
 
+    pub fn sub_root(&self, components: &[&str]) -> Result<Self, RootError> {
+        let descriptor = self.with_directory(components, false, |directory| {
+            directory
+                .try_clone_to_owned()
+                .map_err(|source| RootError::Io { path: components.join("/"), source })
+        })?;
+        let mut path = self.path.clone();
+        path.extend(components);
+        Ok(Self { directory: descriptor, path })
+    }
+
     pub fn metadata(&self, path: &RelativePath) -> Result<Option<Metadata>, RootError> {
         let components: Vec<&str> = path.components().collect();
         self.metadata_of(&components)
@@ -358,10 +369,31 @@ impl WorkspaceRoot {
         Ok(())
     }
 
+    pub fn list_names(&self, components: &[&str], limit: usize) -> Result<Vec<String>, RootError> {
+        let mut names = self.with_directory(components, false, |directory| {
+            let descriptor = directory
+                .try_clone_to_owned()
+                .map_err(|source| RootError::Io { path: components.join("/"), source })?;
+            list_directory(&descriptor)
+        })?;
+        names.sort();
+        names.truncate(limit);
+        Ok(names)
+    }
+
     pub fn walk(
         &self,
         start: Option<&RelativePath>,
         limits: WalkLimits,
+    ) -> Result<Walk, RootError> {
+        self.walk_skipping(start, limits, &|_| false)
+    }
+
+    pub fn walk_skipping(
+        &self,
+        start: Option<&RelativePath>,
+        limits: WalkLimits,
+        skip: &dyn Fn(&str) -> bool,
     ) -> Result<Walk, RootError> {
         let mut walk = Walk::default();
         let start_components: Vec<&str> =
@@ -382,6 +414,10 @@ impl WorkspaceRoot {
                 continue;
             };
             frame.next += 1;
+            if skip(&name) {
+                walk.skipped_names += 1;
+                continue;
+            }
             let joined = match &frame.prefix {
                 Some(base) => base.join(&name),
                 None => RelativePath::parse(&name),
