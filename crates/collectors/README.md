@@ -82,6 +82,12 @@ assert!(collectors.schedule("filesystem", SourcePlan::paused(pause)));
 assert!(!collectors.schedule("gpu", SourcePlan::every(2)));
 ```
 
+## Caps and the agent's own usage
+
+A collector that leaves things out because of a cap says so. `CollectContext::notes` has `capped`, the number of items a round did not measure, and `CollectionReport::capped` lists the collectors that did it, with the count: mounts beyond `filesystem.max_mounts`, cgroups beyond `cgroup.max_cgroups`, devices beyond `disk.max_devices` and interfaces beyond `network.max_interfaces`. Nothing is dropped silently, and the count is how a cap that is too small shows up.
+
+`sysora_collectors::own` reads the resident memory (`self/statm`) and the CPU time (`self/stat`) of the process itself through `HostPaths`, so the self-measurement of the agent is as testable as any other source. `own::resident_memory` and `own::cpu_seconds` return an error when the file is missing, cannot be read or does not parse, and never a zero.
+
 ## Custom collectors
 
 ```rust

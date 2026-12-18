@@ -379,6 +379,7 @@ impl Collector for FilesystemCollector {
             self.probe_batch(context, batch, &mut buffer, &mut outcome);
         }
         let unexamined = remaining.count();
+        context.notes().capped(unexamined);
         let considered = total.saturating_sub(outcome.ignored);
         if let Some(reason) = outcome.first {
             let detail = format!(
@@ -589,6 +590,7 @@ broken line
         assert_eq!(degraded.len(), 1);
         assert_eq!(degraded[0].code, ReasonCode::Limited);
         assert!(degraded[0].detail.contains("1 more mounts were not examined"), "{degraded:?}");
+        assert_eq!(context.notes().take_capped(), 1);
     }
 
     #[test]

@@ -16,6 +16,7 @@ mod math;
 mod memory;
 pub mod metric;
 mod network;
+pub mod own;
 mod parse;
 mod plan;
 mod pressure;
@@ -49,8 +50,8 @@ pub use pressure::PressureCollector;
 pub use process::ProcessCollector;
 pub use rate::{RateTracker, Step};
 pub use set::{
-    CapabilityChange, CollectionReport, CollectorFailure, CollectorHealth, CollectorSet,
-    CollectorStatus, Discontinuity,
+    CapabilityChange, CappedSource, CollectionReport, CollectorFailure, CollectorHealth,
+    CollectorSet, CollectorStatus, Discontinuity,
 };
 pub use settings::{CollectorKind, CollectorsSettings};
 pub use tcp::TcpCollector;

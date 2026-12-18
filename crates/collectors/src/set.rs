@@ -63,6 +63,12 @@ pub struct CollectorFailure {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CappedSource {
+    pub collector: &'static str,
+    pub not_measured: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Discontinuity {
     pub key: SeriesKey,
     pub reason: GapReason,
@@ -87,6 +93,7 @@ pub struct CollectionReport {
     pub not_due: usize,
     pub paused: Vec<PausedSource>,
     pub runs: Vec<SourceRun>,
+    pub capped: Vec<CappedSource>,
     pub round: u64,
     pub duration: Duration,
 }
@@ -198,6 +205,11 @@ impl Entry {
             Ok(Ok(samples)) => {
                 let count = samples.len();
                 self.succeed(count);
+                let not_measured = context.notes().take_capped();
+                if not_measured > 0 {
+                    let collector = self.collector.name();
+                    round.report.capped.push(CappedSource { collector, not_measured });
+                }
                 self.reconcile(context.notes().take(), round);
                 round.report.samples.extend(samples);
                 (count, false)
@@ -454,7 +466,7 @@ mod tests {
         CapabilityState, GapReason, Labels, Reason, ReasonCode, Sample, SeriesKey, Timestamp,
     };
 
-    use super::{CollectorHealth, CollectorSet, backoff_rounds};
+    use super::{CappedSource, CollectorHealth, CollectorSet, backoff_rounds};
     use crate::metric::{MEM_TOTAL_BYTES, PRESSURE_FULL_AVG10};
     use crate::{CollectContext, CollectError, Collector, CostClass, Pause, SourcePlan};
 
@@ -566,6 +578,29 @@ mod tests {
         assert_eq!(report.failures[0].collector, "broken");
         assert!(report.failures[0].message.contains("bad line"));
         assert!(!report.failures[0].unavailable);
+    }
+
+    #[test]
+    fn a_collector_that_left_items_out_because_of_its_cap_is_listed_in_the_report() {
+        let capped = Programmed::new("capped", |context| {
+            context.notes().capped(3);
+            Ok(vec![Sample::new(&MEM_TOTAL_BYTES, 1.0, context.at)])
+        });
+        let (quiet, _) = Scripted::new("quiet", &[], Action::Samples(1));
+        let mut set = CollectorSet::new().with(capped).with(quiet);
+        let report = run(&mut set);
+        assert_eq!(report.capped, [CappedSource { collector: "capped", not_measured: 3 }]);
+        assert_eq!(run(&mut set).capped.len(), 1);
+    }
+
+    #[test]
+    fn a_failed_run_does_not_report_a_cap() {
+        let failing = Programmed::new("failing", |context| {
+            context.notes().capped(3);
+            Err(CollectError::Unsupported("gone".to_owned()))
+        });
+        let mut set = CollectorSet::new().with(failing);
+        assert_eq!(run(&mut set).capped, Vec::new());
     }
 
     #[test]

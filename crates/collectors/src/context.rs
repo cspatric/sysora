@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::mem;
 use std::time::Duration;
 
@@ -19,6 +19,7 @@ pub enum Note {
 #[derive(Debug, Default)]
 pub struct Notes {
     entries: RefCell<Vec<Note>>,
+    capped: Cell<usize>,
 }
 
 impl Notes {
@@ -38,6 +39,14 @@ impl Notes {
 
     pub fn degrade(&self, reason: Reason) {
         self.entries.borrow_mut().push(Note::Degrade(reason));
+    }
+
+    pub fn capped(&self, not_measured: usize) {
+        self.capped.set(self.capped.get().saturating_add(not_measured));
+    }
+
+    pub fn take_capped(&self) -> usize {
+        self.capped.replace(0)
     }
 
     pub fn is_empty(&self) -> bool {
@@ -121,6 +130,17 @@ mod tests {
         );
         assert!(notes.is_empty());
         assert_eq!(notes.take(), []);
+    }
+
+    #[test]
+    fn items_left_out_by_a_cap_are_counted_apart_from_the_notes_and_taken_once() {
+        let notes = Notes::new();
+        assert_eq!(notes.take_capped(), 0);
+        notes.capped(3);
+        notes.capped(2);
+        assert!(notes.is_empty());
+        assert_eq!(notes.take_capped(), 5);
+        assert_eq!(notes.take_capped(), 0);
     }
 
     #[test]
