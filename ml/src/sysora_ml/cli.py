@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from . import fixture
+from .bench import command as bench
 from .evaluation import (
     AlertError,
     EvaluationError,
@@ -18,7 +19,7 @@ from .evaluation import (
     render_text,
     to_json,
 )
-from .evaluation.report import BASELINES
+from .evaluation.detectors import BASELINES
 from .pack import verify
 from .teacher import command as teacher
 from .training import command as training
@@ -71,6 +72,11 @@ def _parser() -> argparse.ArgumentParser:
     compare.add_argument("--baseline", choices=sorted(BASELINES))
     compare.add_argument("--format", choices=("text", "json"), default="text")
     compare.add_argument("--seed", type=int, default=0)
+    commands.add_parser(
+        "report",
+        parents=[bench.arguments()],
+        help="report a directory of Lab runs: baselines, comparisons, cost and robustness",
+    )
     commands.add_parser(
         "teach",
         parents=[teacher.arguments()],
@@ -167,6 +173,8 @@ def main(arguments: Sequence[str] | None = None) -> int:
         return _evaluate(options)
     if options.command == "compare":
         return _compare(options)
+    if options.command == "report":
+        return bench.run(options)
     if options.command == "train":
         return training.run(options)
     if options.command == "teach":
