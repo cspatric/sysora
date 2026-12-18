@@ -13,6 +13,7 @@ dependencies = []
 
 [project.optional-dependencies]
 train = ["numpy>=1.26"]
+bench = ["numpy>=1.26", "scikit-learn>=1.4"]
 teacher = ["numpy>=1.26", "torch>=2.4", "chronos-forecasting>=2.0"]
 
 [project.scripts]
@@ -38,9 +39,19 @@ max-args = 8
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "S311", "PLR2004", "ANN401"]
 "src/sysora_ml/evaluation/metrics.py" = ["S311"]
+"src/sysora_ml/evaluation/perturb.py" = ["S311"]
+"src/sysora_ml/evaluation/operating.py" = ["S311"]
+"src/sysora_ml/evaluation/protocol.py" = ["S311"]
+"src/sysora_ml/evaluation/summary.py" = ["S311"]
 "src/sysora_ml/training/dataset.py" = ["S311"]
 "src/sysora_ml/training/command.py" = ["PLC0415"]
 "src/sysora_ml/teacher/chronos.py" = ["PLC0415"]
+"src/sysora_ml/evaluation/window_detector.py" = ["PLC0415"]
+"src/sysora_ml/evaluation/detectors.py" = ["PLC0415"]
+"src/sysora_ml/bench/replay.py" = ["S603"]
+"src/sysora_ml/cli.py" = ["PLR0911"]
+"tests/campaign.py" = ["PLR0913"]
+"tests/test_bench_report.py" = ["S603"]
 
 [tool.mypy]
 python_version = "3.11"
@@ -49,5 +60,5 @@ mypy_path = "src"
 files = ["src", "tests"]
 
 [[tool.mypy.overrides]]
-module = ["torch", "chronos"]
+module = ["torch", "chronos", "sklearn", "sklearn.*"]
 ignore_missing_imports = true
