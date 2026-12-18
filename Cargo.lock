@@ -556,6 +556,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sysora-telemetry",
+ "thiserror",
 ]
 
 [[package]]
