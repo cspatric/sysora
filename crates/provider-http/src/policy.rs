@@ -1,3 +1,4 @@
+use std::fmt::Write as _;
 use std::net::IpAddr;
 
 use sysora_provider::{ErrorKind, ProviderError};
@@ -41,6 +42,18 @@ pub fn check_url(url: &str, carries_secret: bool) -> Result<(), ProviderError> {
     Ok(())
 }
 
+pub fn encode_segment(text: &str) -> String {
+    let mut encoded = String::with_capacity(text.len());
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            encoded.push(char::from(byte));
+        } else {
+            let _ = write!(encoded, "%{byte:02X}");
+        }
+    }
+    encoded
+}
+
 pub fn join(base: &str, path: &str) -> String {
     format!("{}/{}", base.trim_end_matches('/'), path.trim_start_matches('/'))
 }
@@ -49,7 +62,17 @@ pub fn join(base: &str, path: &str) -> String {
 mod tests {
     use sysora_provider::ErrorKind;
 
-    use super::{check_url, is_loopback_host, join};
+    use super::{check_url, encode_segment, is_loopback_host, join};
+
+    #[test]
+    fn a_path_segment_keeps_unreserved_characters_and_encodes_the_rest() {
+        assert_eq!(encode_segment("claude-3.5_x~y"), "claude-3.5_x~y");
+        assert_eq!(encode_segment("a b/c?d#e:f%"), "a%20b%2Fc%3Fd%23e%3Af%25");
+        assert_eq!(encode_segment("caf\u{e9}"), "caf%C3%A9");
+        assert_eq!(encode_segment(""), "");
+        let hostile = encode_segment("../../etc?x=1#y\r\n");
+        assert!(!hostile.contains(['/', '?', '#', '\r', '\n']), "{hostile}");
+    }
 
     #[test]
     fn the_usual_endpoints_are_accepted() {

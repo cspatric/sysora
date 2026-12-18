@@ -10,6 +10,6 @@ mod sse;
 pub use client::{HttpClient, MAX_REQUEST_BYTES};
 pub use credential::{resolve_optional, resolve_secret};
 pub use lines::LineReader;
-pub use policy::{check_url, is_loopback_host, join};
+pub use policy::{check_url, encode_segment, is_loopback_host, join};
 pub use request::{HeaderValue, Method, Request, Response};
 pub use sse::{SseDecoder, SseEvent};
