@@ -766,6 +766,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "sysora-provider-ollama"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sysora-provider",
+ "sysora-provider-contract",
+ "sysora-provider-http",
+ "sysora-secret",
+]
+
+[[package]]
 name = "sysora-provider-openai"
 version = "0.1.0-alpha.3"
 dependencies = [
