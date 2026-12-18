@@ -22,6 +22,7 @@ sysora-models = { path = "crates/models" }
 sysora-observers = { path = "crates/observers" }
 sysora-prompt = { path = "crates/prompt" }
 sysora-protocol = { path = "crates/protocol" }
+sysora-spool = { path = "crates/spool" }
 sysora-telemetry = { path = "crates/telemetry" }
 sysora-transport = { path = "crates/transport" }
 

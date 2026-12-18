@@ -951,6 +951,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "sysora-spool"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "rustix",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
 name = "sysora-telemetry"
 version = "0.1.0-alpha.3"
 dependencies = [
