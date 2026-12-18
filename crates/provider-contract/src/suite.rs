@@ -113,6 +113,9 @@ pub trait Harness {
     fn model(&self) -> &'static str {
         "contract-model"
     }
+    fn health_proves_availability(&self) -> bool {
+        true
+    }
 }
 
 fn transcripts(harness: &dyn Harness) -> Transcripts {
@@ -499,7 +502,12 @@ pub fn health_and_discovery_report_what_was_measured(harness: &dyn Harness) {
     let probe = rig.gateway.probe("p", &Cancel::new()).expect("the provider is known");
     let health = probe.health.expect("the endpoint is healthy");
     assert!(health.latency_millis < 5000);
-    assert_eq!(health.model_available, Some(true), "{}", harness.name());
+    assert_eq!(
+        health.model_available,
+        harness.health_proves_availability().then_some(true),
+        "{}",
+        harness.name()
+    );
     if support.discovery {
         assert_eq!(probe.capabilities.context_window, Fact::Discovered(DISCOVERED_CONTEXT));
         assert!(probe.discovery_error.is_none());

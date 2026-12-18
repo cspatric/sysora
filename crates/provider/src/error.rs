@@ -161,6 +161,7 @@ pub fn looks_like_context_overflow(text: &str) -> bool {
         "maximum context",
         "context_length_exceeded",
         "prompt is too long",
+        "input is too long",
         "too many tokens",
         "token limit",
         "exceeds the available context",
@@ -239,6 +240,7 @@ mod tests {
         let error = ProviderError::from_status(400, "maximum context length is 8192 tokens", None);
         assert_eq!(error.kind(), ErrorKind::ContextExceeded);
         assert!(looks_like_context_overflow("The prompt is too long"));
+        assert!(looks_like_context_overflow("Input is too long for requested model."));
         assert!(!looks_like_context_overflow("unknown parameter temperature"));
     }
 
