@@ -5,10 +5,11 @@ use serde::{Deserialize, Serialize};
 use sysora_telemetry::{CapabilityState, Reason, ReasonCode, Timestamp};
 
 use crate::{
-    CgroupCollector, CgroupSettings, Collector, CollectorSet, CpuCollector, DiskCollector,
-    DiskSettings, FilesystemCollector, FilesystemSettings, LimitsCollector, LoadCollector,
-    MemoryCollector, MemoryDepthCollector, NetworkCollector, NetworkSettings, PressureCollector,
-    ProcessCollector, TcpCollector, UptimeCollector, VmstatCollector,
+    CgroupCollector, CgroupSettings, Collector, CollectorSet, CpuCollector, CpuCoresCollector,
+    CpuCoresSettings, DiskCollector, DiskSettings, FilesystemCollector, FilesystemSettings,
+    LimitsCollector, LoadCollector, MemoryCollector, MemoryDepthCollector, NetworkCollector,
+    NetworkSettings, PressureCollector, ProcessCollector, TcpCollector, UptimeCollector,
+    VmstatCollector,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -75,14 +76,16 @@ impl fmt::Display for CollectorKind {
 #[serde(rename_all = "kebab-case")]
 pub enum OptionalKind {
     MemoryDepth,
+    CpuCores,
 }
 
 impl OptionalKind {
-    pub const ALL: [Self; 1] = [Self::MemoryDepth];
+    pub const ALL: [Self; 2] = [Self::MemoryDepth, Self::CpuCores];
 
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::MemoryDepth => "memory-depth",
+            Self::CpuCores => "cpu-cores",
         }
     }
 }
@@ -102,6 +105,7 @@ pub struct CollectorsSettings {
     pub disk: DiskSettings,
     pub network: NetworkSettings,
     pub cgroup: CgroupSettings,
+    pub cpu_cores: CpuCoresSettings,
 }
 
 impl Default for CollectorsSettings {
@@ -113,6 +117,7 @@ impl Default for CollectorsSettings {
             disk: DiskSettings::default(),
             network: NetworkSettings::default(),
             cgroup: CgroupSettings::default(),
+            cpu_cores: CpuCoresSettings::default(),
         }
     }
 }
@@ -132,15 +137,16 @@ impl CollectorsSettings {
         }
         for kind in OptionalKind::ALL {
             if self.optional.contains(&kind) {
-                set.push(Self::optional_collector(kind));
+                set.push(self.optional_collector(kind));
             }
         }
         set
     }
 
-    fn optional_collector(kind: OptionalKind) -> Box<dyn Collector> {
+    fn optional_collector(&self, kind: OptionalKind) -> Box<dyn Collector> {
         match kind {
             OptionalKind::MemoryDepth => Box::new(MemoryDepthCollector::new()),
+            OptionalKind::CpuCores => Box::new(CpuCoresCollector::new(self.cpu_cores.clone())),
         }
     }
 

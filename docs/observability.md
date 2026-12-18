@@ -169,6 +169,10 @@ The collectors above run by default. The ones below are **off by default**. A gr
 | memory-depth | `vm.reclaim_efficiency_percent` | gauge | `percent` |  |
 | memory-depth | `vm.workingset_refaults_per_second` | gauge | `count_per_second` |  |
 | memory-depth | `vm.compaction_stalls_per_second` | gauge | `count_per_second` |  |
+| cpu-cores | `cpu.core_usage_percent` | gauge | `percent` | `cpu` |
+| cpu-cores | `cpu.core_softirq_percent` | gauge | `percent` | `cpu` |
+| cpu-cores | `cpu.core_steal_percent` | gauge | `percent` | `cpu` |
+| cpu-cores | `cpu.busiest_core_percent` | gauge | `percent` |  |
 
 #### memory-depth
 
@@ -190,6 +194,21 @@ Reads `/proc/meminfo` and `/proc/vmstat` and reports the memory that the default
 | `vm.compaction_stalls_per_second` | `compact_stall` | How often a process stalled to run memory compaction so that a huge page could be used. |
 
 A field or a counter that the kernel does not print is reported as `unsupported` with the reason `not_present`, one signal at a time. A missing or unreadable `/proc/vmstat` marks the five `vm.*` series of this collector `unsupported` or `denied`, and the `mem.*` series are still reported. A `meminfo` without any of the known fields is a parse error and the collector is `degraded`. A `vmstat` counter that goes backwards is an interruption of its series, like every other counter. The `vm.*` series appear from the second round.
+
+#### cpu-cores
+
+Reads the `cpuN` lines of `/proc/stat` and reports one share of the interval per core, the way the default `cpu` collector reports it for the whole host. The cost class is C0 by its source. It has not been timed on its own, and the file grows with the number of cores. The columns are those of [`proc.rst`](https://docs.kernel.org/filesystems/proc.html), section 1.7, in `USER_HZ` units.
+
+| Metric | Meaning |
+| --- | --- |
+| `cpu.core_usage_percent` | The share of the interval that the core spent neither idle nor waiting for I/O: `user`, `nice`, `system`, `irq`, `softirq` and `steal` over all columns. It counts `iowait` as idle time, as the aggregate `cpu.usage_percent` does. |
+| `cpu.core_softirq_percent` | The share spent servicing softirqs. A high value on one core while the others are low is how network receive work, which a single queue handles on one core, shows up. |
+| `cpu.core_steal_percent` | The share that the kernel documents as "involuntary wait": time that a hypervisor gave to something else. |
+| `cpu.busiest_core_percent` | The highest `cpu.core_usage_percent` over all cores, without a label. It is one series however many cores the host has, so a rule can watch for a single saturated core while the aggregate stays low. |
+
+There is no per-core `iowait` series. The kernel documents `iowait` as not reliable in `/proc/stat`, and says that for a multi-core CPU the value of each CPU "is difficult to calculate", because the task that waits is not running on any CPU. `cpu.iowait_percent` of the default collector is the aggregate and carries the same caveat.
+
+The label `cpu` is the core number. At most `collectors.cpu_cores.max_cpus` cores, the lowest numbered ones, get labeled series, 32 by default, and `0` keeps only `cpu.busiest_core_percent`. When the host lists more cores than that, the collector is `degraded` with the reason `limited` and a detail that gives both numbers, and the busiest core still covers all of them. At most 4,096 `cpuN` lines are read, which is also reported as `limited`. A core that goes offline is not listed in `/proc/stat`, so its series stop and are dropped when they go stale. When it returns, its series start again from the second round. A core whose counters go backwards is an interruption of its series and of `cpu.busiest_core_percent`, and the other cores are still reported. A file without a `cpuN` line, or with a line that has fewer than four counters or a counter that is not a number, is a parse error. Every series appears from the second round.
 
 ### Capabilities
 

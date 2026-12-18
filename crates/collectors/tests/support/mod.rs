@@ -45,13 +45,20 @@ fn populate_system(root: &Path, round: u64) {
         root,
         "proc/stat",
         &format!(
-            "cpu  {} 0 {} {} {} 0 0 {} 0 0\ncpu0 1 0 1 1 0 0 0 0 0 0\ncpu1 1 0 1 1 0 0 0 0 0 0\n\
+            "cpu  {} 0 {} {} {} 0 0 {} 0 0\ncpu0 {} 0 {} {} 0 0 {} 0 0 0\ncpu1 {} 0 {} {} 5 0 0 0 0 0\n\
              ctxt {}\nprocs_running 2\nprocs_blocked 1\n",
             1000 + 400 * round,
             500 + 100 * round,
             8000 + 400 * round,
             100 + 50 * round,
             50 * round,
+            100 + 300 * round,
+            50 + 50 * round,
+            400 + 100 * round,
+            20 * round,
+            200 + 100 * round,
+            100 + 20 * round,
+            800 + 300 * round,
             1000 + 2000 * round
         ),
     );

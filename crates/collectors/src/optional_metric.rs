@@ -19,6 +19,11 @@ define_metrics! {
     VM_RECLAIM_EFFICIENCY_PERCENT = gauge("vm.reclaim_efficiency_percent", Percent);
     VM_WORKINGSET_REFAULTS_PER_SECOND = gauge("vm.workingset_refaults_per_second", CountPerSecond);
     VM_COMPACTION_STALLS_PER_SECOND = gauge("vm.compaction_stalls_per_second", CountPerSecond);
+
+    CPU_CORE_USAGE_PERCENT = gauge("cpu.core_usage_percent", Percent);
+    CPU_CORE_SOFTIRQ_PERCENT = gauge("cpu.core_softirq_percent", Percent);
+    CPU_CORE_STEAL_PERCENT = gauge("cpu.core_steal_percent", Percent);
+    CPU_BUSIEST_CORE_PERCENT = gauge("cpu.busiest_core_percent", Percent);
 }
 
 pub fn optional_catalog() -> &'static [Metric] {

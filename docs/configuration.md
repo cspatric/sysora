@@ -153,6 +153,9 @@ socket = "/var/run/docker.sock"
 timeout = "500ms"
 retry = "30s"
 
+[collectors.cpu_cores]
+max_cpus = 32
+
 [observers.threshold]
 enabled = true
 defaults = true
@@ -271,12 +274,25 @@ The collectors in this list run in addition to the ones in `enabled`. They are o
 | --- | --- | --- |
 | `memory-depth` | `<proc>/meminfo`, `<proc>/vmstat` | `mem.committed_bytes`, `mem.commit_limit_bytes`, `mem.commit_ratio`, `mem.slab_*`, `mem.dirty_bytes`, `mem.writeback_bytes`, `mem.page_tables_bytes`, `mem.hardware_corrupted_bytes`, `vm.direct_reclaim_scan_pages_per_second`, `vm.kswapd_scan_pages_per_second`, `vm.reclaim_efficiency_percent`, `vm.workingset_refaults_per_second`, `vm.compaction_stalls_per_second` |
 
+| `cpu-cores` | `<proc>/stat` | `cpu.core_usage_percent`, `cpu.core_softirq_percent`, `cpu.core_steal_percent`, `cpu.busiest_core_percent` |
+
 The meaning of each metric, the kernel documentation it follows and the states it can report are in [Optional collectors](observability.md#optional-collectors).
 
 ```toml
 [collectors]
-optional = ["memory-depth"]
+optional = ["memory-depth", "cpu-cores"]
+
+[collectors.cpu_cores]
+max_cpus = 16
 ```
+
+The settings of an optional collector are in a table named after it, with the hyphen written as an underscore.
+
+#### `collectors.cpu_cores`
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `max_cpus` | integer | `32` | The number of cores that get labeled series, the lowest numbered first. `0` keeps only `cpu.busiest_core_percent`. A host with more cores is reported as `degraded` with the reason `limited`. |
 
 ### `collectors.filesystem`
 

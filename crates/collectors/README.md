@@ -44,6 +44,7 @@ The collectors below are off by default. `CollectorsSettings::optional` lists th
 | Name | Source | What it reports |
 | --- | --- | --- |
 | `memory-depth` | `/proc/meminfo`, `/proc/vmstat` | commit accounting, slab, dirty and writeback memory, page tables, corrupted memory, reclaim scan and efficiency, working set refaults and compaction stalls |
+| `cpu-cores` | `/proc/stat` | usage, softirq and steal shares per core, and the busiest core |
 
 `sysora_collectors::catalog()` lists every metric with its name, unit and kind. Names are dotted lower snake case, the unit follows the suffix (`_bytes`, `_percent`, `_seconds`, `_per_second`), and only counters end in `_total`.
 
