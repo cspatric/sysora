@@ -23,6 +23,7 @@ sysora-models = { path = "crates/models" }
 sysora-observers = { path = "crates/observers" }
 sysora-prompt = { path = "crates/prompt" }
 sysora-telemetry = { path = "crates/telemetry" }
+sysora-tool = { path = "crates/tool" }
 
 clap = { version = "4.6", features = ["derive", "env"] }
 clap_complete = "4.6"
