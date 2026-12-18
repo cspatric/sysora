@@ -22,6 +22,7 @@ sysora-models = { path = "crates/models" }
 sysora-observers = { path = "crates/observers" }
 sysora-prompt = { path = "crates/prompt" }
 sysora-provider = { path = "crates/provider" }
+sysora-provider-contract = { path = "crates/provider-contract" }
 sysora-secret = { path = "crates/secret" }
 sysora-telemetry = { path = "crates/telemetry" }
 
