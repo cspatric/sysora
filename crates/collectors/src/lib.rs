@@ -9,12 +9,15 @@ mod disk;
 mod error;
 mod filesystem;
 mod glob;
+mod input;
 mod limits;
 mod load;
 mod math;
 mod memory;
+mod memory_depth;
 pub mod metric;
 mod network;
+pub mod optional_metric;
 mod parse;
 mod pressure;
 mod probe;
@@ -39,8 +42,10 @@ pub use filesystem::{FilesystemCollector, FilesystemSettings};
 pub use limits::LimitsCollector;
 pub use load::LoadCollector;
 pub use memory::MemoryCollector;
+pub use memory_depth::MemoryDepthCollector;
 pub use metric::catalog;
 pub use network::{NetworkCollector, NetworkSettings};
+pub use optional_metric::optional_catalog;
 pub use pressure::PressureCollector;
 pub use process::ProcessCollector;
 pub use rate::{RateTracker, Step};
@@ -48,7 +53,7 @@ pub use set::{
     CapabilityChange, CollectionReport, CollectorFailure, CollectorHealth, CollectorSet,
     CollectorStatus, Discontinuity,
 };
-pub use settings::{CollectorKind, CollectorsSettings};
+pub use settings::{CollectorKind, CollectorsSettings, OptionalKind};
 pub use tcp::TcpCollector;
 pub use uptime::UptimeCollector;
 pub use vmstat::VmstatCollector;

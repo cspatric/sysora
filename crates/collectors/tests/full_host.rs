@@ -3,15 +3,24 @@ mod support;
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use sysora_collectors::{CollectorHealth, CollectorsSettings, catalog};
+use sysora_collectors::{
+    CollectorHealth, CollectorsSettings, OptionalKind, catalog, optional_catalog,
+};
 use sysora_host::HostPaths;
 use sysora_telemetry::Timestamp;
+
+fn everything() -> CollectorsSettings {
+    CollectorsSettings {
+        optional: OptionalKind::ALL.into_iter().collect(),
+        ..CollectorsSettings::default()
+    }
+}
 
 #[test]
 fn every_collector_runs_against_a_complete_host_and_the_catalog_is_exact() {
     let dir = tempfile::tempdir().unwrap();
     let paths = HostPaths::under(dir.path());
-    let mut collectors = CollectorsSettings::default().build();
+    let mut collectors = everything().build();
     let mut emitted = BTreeSet::new();
     for round in 0..2 {
         support::populate(dir.path(), round);
@@ -27,7 +36,8 @@ fn every_collector_runs_against_a_complete_host_and_the_catalog_is_exact() {
         assert_eq!(status.health, CollectorHealth::Healthy, "{}", status.name);
         assert!(status.last_samples > 0, "{}", status.name);
     }
-    let known: BTreeSet<String> = catalog().iter().map(|metric| metric.name().to_owned()).collect();
+    let known: BTreeSet<String> =
+        catalog().iter().chain(optional_catalog()).map(|metric| metric.name().to_owned()).collect();
     let unknown: Vec<&String> = emitted.difference(&known).collect();
     assert!(unknown.is_empty(), "emitted but not in the catalog: {unknown:?}");
     let optional = BTreeSet::from(["fs.inodes_used_percent".to_owned()]);
@@ -40,7 +50,7 @@ fn every_collector_runs_against_a_complete_host_and_the_catalog_is_exact() {
 fn an_empty_host_makes_every_collector_unavailable_without_samples() {
     let dir = tempfile::tempdir().unwrap();
     let paths = HostPaths::under(dir.path());
-    let mut collectors = CollectorsSettings::default().build();
+    let mut collectors = everything().build();
     let report = collectors.collect(&paths, Timestamp::EPOCH);
     assert_eq!(report.samples, Vec::new());
     assert_eq!(report.failures.len(), collectors.len());

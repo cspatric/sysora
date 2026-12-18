@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::fs;
 use std::io::{Read, Write};
 use std::os::unix::fs::PermissionsExt;
@@ -9,7 +10,9 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use sysora_host::HostPaths;
-use sysora_telemetry::{CapabilityState, GapReason, Reason, Sample, Timestamp};
+use sysora_telemetry::{
+    CapabilityState, GapReason, Metric, MetricKind, Reason, Sample, Timestamp, Unit,
+};
 use tempfile::TempDir;
 
 use crate::{CollectContext, Note};
@@ -138,6 +141,54 @@ pub(crate) fn value_where(samples: &[Sample], name: &str, key: &str, label: &str
 
 pub(crate) fn count(samples: &[Sample], name: &str) -> usize {
     samples.iter().filter(|sample| sample.metric.name() == name).count()
+}
+
+pub(crate) fn assert_catalog_conventions(catalog: &[Metric]) {
+    let names: BTreeSet<&str> = catalog.iter().map(Metric::name).collect();
+    assert_eq!(names.len(), catalog.len(), "metric names must be unique");
+    for metric in catalog {
+        let name = metric.name();
+        let mut segments = name.split('.');
+        let first = segments.next().unwrap_or_default();
+        let rest: Vec<&str> = segments.collect();
+        let mut characters = first.chars();
+        assert!(
+            characters.next().is_some_and(|c| c.is_ascii_lowercase())
+                && characters.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_'),
+            "{name}"
+        );
+        assert!(!rest.is_empty(), "{name}");
+        assert!(
+            rest.iter().all(|segment| {
+                !segment.is_empty()
+                    && segment
+                        .chars()
+                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+            }),
+            "{name}"
+        );
+        let expected = if name.ends_with("_bytes_per_second") {
+            Some(Unit::BytesPerSecond)
+        } else if name.ends_with("_per_second") {
+            Some(Unit::CountPerSecond)
+        } else if name.ends_with("_bytes") {
+            Some(Unit::Bytes)
+        } else if name.ends_with("_percent") {
+            Some(Unit::Percent)
+        } else if name.ends_with("_seconds") {
+            Some(Unit::Seconds)
+        } else {
+            None
+        };
+        if let Some(unit) = expected {
+            assert_eq!(metric.unit(), unit, "{name}");
+        }
+        assert_eq!(
+            metric.kind() == MetricKind::Counter,
+            name.ends_with("_total"),
+            "only counters end in _total: {name}"
+        );
+    }
 }
 
 pub(crate) fn assert_close(actual: f64, expected: f64) {

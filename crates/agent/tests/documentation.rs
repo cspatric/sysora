@@ -91,6 +91,7 @@ fn pairs(notes: &str) -> (BTreeMap<String, String>, Signal, (u32, u32)) {
 fn the_observability_guide_lists_every_metric_with_its_kind_and_unit() {
     let produced: BTreeMap<String, (String, String)> = sysora_collectors::catalog()
         .iter()
+        .chain(sysora_collectors::optional_catalog())
         .chain(sysora_agent::metric::catalog())
         .map(|metric| {
             let kind = match metric.kind() {

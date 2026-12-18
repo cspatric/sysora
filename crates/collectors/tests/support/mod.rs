@@ -14,13 +14,24 @@ fn populate_system(root: &Path, round: u64) {
     write(
         root,
         "proc/meminfo",
-        "MemTotal: 16384000 kB\nMemAvailable: 8192000 kB\nSwapTotal: 2097152 kB\nSwapFree: 1572864 kB\n",
+        "MemTotal: 16384000 kB\nMemAvailable: 8192000 kB\nSwapTotal: 2097152 kB\nSwapFree: 1572864 kB\n\
+         Dirty: 400 kB\nWriteback: 20 kB\nSlab: 500000 kB\nSReclaimable: 300000 kB\n\
+         SUnreclaim: 200000 kB\nPageTables: 40000 kB\nCommitLimit: 8192000 kB\n\
+         Committed_AS: 12288000 kB\nHardwareCorrupted: 0 kB\n",
     );
+    let scanned = 10_000 * (round + 1);
     write(
         root,
         "proc/vmstat",
         &format!(
-            "pgmajfault {faults}\npswpin {faults}\npswpout {faults}\nallocstall_normal {faults}\noom_kill {round}\n"
+            "pgmajfault {faults}\npswpin {faults}\npswpout {faults}\nallocstall_normal {faults}\noom_kill {round}\n\
+             pgscan_kswapd {scanned}\npgscan_direct {scanned}\npgsteal_kswapd {}\npgsteal_direct {}\n\
+             workingset_refault_anon {}\nworkingset_refault_file {}\ncompact_stall {}\n",
+            scanned / 2,
+            scanned / 4,
+            100 * round,
+            200 * round,
+            3 * round
         ),
     );
     let pressure = "some avg10=1.00 avg60=0.50 avg300=0.10 total=1\nfull avg10=0.50 avg60=0.20 avg300=0.05 total=1\n";

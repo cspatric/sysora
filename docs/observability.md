@@ -148,6 +148,49 @@ A collector never replaces a missing or impossible reading with a number. The ru
 - **Scope.** In a container, load, task counts, `vmstat`, PSI and `meminfo` describe the host unless the runtime virtualizes them, and connection tracking is per network namespace. `cpu.cores` and `load.per_core_1m` count the host's CPUs and not the cgroup quota.
 - **Input limits.** A file larger than 8 MiB is refused and marks its collector degraded with the reason `limited`. A number that cannot be a measurement, such as a load average that is not finite or negative, is a parse error. A `statvfs` available count with its top bit set reads as zero available, as `df` does.
 
+### Optional collectors
+
+The collectors above run by default. The ones below are **off by default**. A group of signals joins the default set only when experiment E2 of the [research plan](research-plan.md) shows that its cost is worth it, and that experiment has not run, so each group is opt-in. An operator lists the ones to run in `collectors.optional`, see [`collectors.optional`](configuration.md#collectorsoptional). A collector that is not listed does not run, declares nothing in the capability registry and has no series. A collector that is listed and cannot work says why in the registry: `unsupported` when the host does not have its files, `denied` when the agent may not read them, `degraded` when it works in part. A value that cannot be read is never replaced by a zero.
+
+| Collector | Metric | Kind | Unit | Labels |
+| --- | --- | --- | --- | --- |
+| memory-depth | `mem.committed_bytes` | gauge | `bytes` |  |
+| memory-depth | `mem.commit_limit_bytes` | gauge | `bytes` |  |
+| memory-depth | `mem.commit_ratio` | gauge | `ratio` |  |
+| memory-depth | `mem.slab_bytes` | gauge | `bytes` |  |
+| memory-depth | `mem.slab_reclaimable_bytes` | gauge | `bytes` |  |
+| memory-depth | `mem.slab_unreclaimable_bytes` | gauge | `bytes` |  |
+| memory-depth | `mem.dirty_bytes` | gauge | `bytes` |  |
+| memory-depth | `mem.writeback_bytes` | gauge | `bytes` |  |
+| memory-depth | `mem.page_tables_bytes` | gauge | `bytes` |  |
+| memory-depth | `mem.hardware_corrupted_bytes` | gauge | `bytes` |  |
+| memory-depth | `vm.direct_reclaim_scan_pages_per_second` | gauge | `count_per_second` |  |
+| memory-depth | `vm.kswapd_scan_pages_per_second` | gauge | `count_per_second` |  |
+| memory-depth | `vm.reclaim_efficiency_percent` | gauge | `percent` |  |
+| memory-depth | `vm.workingset_refaults_per_second` | gauge | `count_per_second` |  |
+| memory-depth | `vm.compaction_stalls_per_second` | gauge | `count_per_second` |  |
+
+#### memory-depth
+
+Reads `/proc/meminfo` and `/proc/vmstat` and reports the memory that the default `memory` collector leaves out. The cost class is C0 by its sources, two small procfs files; the collector has not been timed on its own. The definitions below are the kernel's, from [`proc.rst`](https://docs.kernel.org/filesystems/proc.html) for `/proc/meminfo`, from the `memory.stat` section of [`cgroup-v2.rst`](https://docs.kernel.org/admin-guide/cgroup-v2.html) for the reclaim counters, which `/proc/vmstat` prints under the same names for the whole system (`mm/vmstat.c`), and from [`transhuge.rst`](https://docs.kernel.org/admin-guide/mm/transhuge.html) for `compact_stall`.
+
+| Metric | Source | What the kernel says |
+| --- | --- | --- |
+| `mem.committed_bytes` | `Committed_AS` | The memory presently allocated on the system: the sum of what processes have allocated, "even if it has not been used by them as of yet". |
+| `mem.commit_limit_bytes` | `CommitLimit` | The memory that can be allocated, from `vm.overcommit_ratio`. "This limit is only adhered to if strict overcommit accounting is enabled (mode 2 in `vm.overcommit_memory`)". |
+| `mem.commit_ratio` | `Committed_AS` over `CommitLimit` | Computed by the agent, and it can be above 1. It says how close the kernel is to refusing allocations only when `vm.overcommit_memory` is 2. In mode 0 and mode 1 the limit is not enforced, and a ratio above 1 is normal. There is no value when `CommitLimit` is 0. |
+| `mem.slab_bytes`, `mem.slab_reclaimable_bytes`, `mem.slab_unreclaimable_bytes` | `Slab`, `SReclaimable`, `SUnreclaim` | The in-kernel data structures cache, the part "that might be reclaimed, such as caches", and the part "that cannot be reclaimed on memory pressure". A steady rise of the unreclaimable part is kernel memory that reclaim cannot give back. |
+| `mem.dirty_bytes`, `mem.writeback_bytes` | `Dirty`, `Writeback` | Memory "waiting to get written back to the disk" and memory "actively being written back". |
+| `mem.page_tables_bytes` | `PageTables` | Memory consumed by userspace page tables. |
+| `mem.hardware_corrupted_bytes` | `HardwareCorrupted` | RAM that the kernel identifies as corrupted. The kernel prints the line only when it is built with `CONFIG_MEMORY_FAILURE` (`fs/proc/meminfo.c`), and the series is `unsupported` on a kernel that does not. |
+| `vm.direct_reclaim_scan_pages_per_second` | `pgscan_direct` | Pages scanned by direct reclaim, which runs in the context of the task that needs memory. A task that does this waits for it. |
+| `vm.kswapd_scan_pages_per_second` | `pgscan_kswapd` | Pages scanned by the background reclaim thread. |
+| `vm.reclaim_efficiency_percent` | `pgsteal_*` over `pgscan_*` | Computed by the agent: the pages reclaimed by kswapd and direct reclaim, divided by the pages they scanned, over the interval. A low share while the scan rate is high means that reclaim works hard and frees little. It has no value when fewer than 100 pages were scanned in the interval, so an idle host has no value and not a misleading one, and it is capped at 100. |
+| `vm.workingset_refaults_per_second` | `workingset_refault_anon` plus `workingset_refault_file` | Refaults of pages that were evicted earlier: memory that reclaim took and the workload needed again. On a kernel before 5.9 the single `workingset_refault` counter is used. |
+| `vm.compaction_stalls_per_second` | `compact_stall` | How often a process stalled to run memory compaction so that a huge page could be used. |
+
+A field or a counter that the kernel does not print is reported as `unsupported` with the reason `not_present`, one signal at a time. A missing or unreadable `/proc/vmstat` marks the five `vm.*` series of this collector `unsupported` or `denied`, and the `mem.*` series are still reported. A `meminfo` without any of the known fields is a parse error and the collector is `degraded`. A `vmstat` counter that goes backwards is an interruption of its series, like every other counter. The `vm.*` series appear from the second round.
+
 ### Capabilities
 
 Every collector, and every signal inside one, has a capability state: `available`, `degraded`, `unsupported`, `denied`, `disabled` or `stuck`. Each state has a reason code, a detail and the time since it holds. A collector that the configuration leaves out is declared `disabled`. The agent logs a change once, at a level that matches its severity, and `sysora status` lists everything that is not available. The status file carries the whole registry. A file that gates one series and that the kernel refuses is reported as a `denied` signal naming the series and the path, and the other series of the collector are still reported; a missing file is silent, because many kernels do not have it. The design is in [ADR 0011](adr/0011-explicit-data-quality-and-capability-registry.md).

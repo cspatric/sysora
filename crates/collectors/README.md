@@ -37,6 +37,14 @@ assert_eq!(collectors.status().len(), collectors.len());
 | `cgroup` | cgroup v2 files | memory working set against its limit, OOM kills, CPU usage and throttling, pids, pressure |
 | `process` | `/proc/self` | the agent's own memory, CPU, open files and threads |
 
+### Optional collectors
+
+The collectors below are off by default. `CollectorsSettings::optional` lists the ones to run, and the TOML key is `collectors.optional`. A collector that is not listed does not run and declares nothing. `sysora_collectors::optional_catalog()` lists their metrics, and `catalog()` stays the list of the default ones.
+
+| Name | Source | What it reports |
+| --- | --- | --- |
+| `memory-depth` | `/proc/meminfo`, `/proc/vmstat` | commit accounting, slab, dirty and writeback memory, page tables, corrupted memory, reclaim scan and efficiency, working set refaults and compaction stalls |
+
 `sysora_collectors::catalog()` lists every metric with its name, unit and kind. Names are dotted lower snake case, the unit follows the suffix (`_bytes`, `_percent`, `_seconds`, `_per_second`), and only counters end in `_total`.
 
 Rates and percentages that need two readings are produced from the second round on. The interval of a rate is measured on a monotonic clock that each collector reads at its own turn, so a wall clock step, forwards or backwards, cannot distort a rate. The wall clock only stamps the samples.

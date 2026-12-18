@@ -74,6 +74,7 @@ enabled = [
     "cgroup",
     "process",
 ]
+optional = []
 
 [collectors.filesystem]
 mounts_file = "self/mounts"
@@ -257,6 +258,25 @@ At the defaults the points of all series take at most 360 × 4096 × 16 bytes, a
 | `process` | `<proc>/self/statm`, `stat`, `status`, `fd` | `agent.memory_rss_bytes`, `agent.cpu_percent`, `agent.open_files`, `agent.threads` |
 
 Rates and percentages that depend on the previous round, such as `cpu.usage_percent` and every `*_per_second` metric, appear from the second round. The full list of metrics, with their units and labels, is in [Observability](observability.md#what-the-v01-agent-collects).
+
+### `collectors.optional`
+
+The collectors in this list run in addition to the ones in `enabled`. They are off by default, because the experiment that decides whether a group of signals joins the default set (E2 in the [research plan](research-plan.md)) has not run. A collector that is not listed does not run, has no series and is not declared in the capability registry, so `sysora status` is the same as without it. A listed collector that cannot work reports `unsupported`, `denied` or `degraded` with a reason, and never a zero. Each runs after the 13 core collectors, in the order of the table, and isolates its failures like them.
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `optional` | array of strings | `[]` | The optional collectors to run. An unknown name is an error. |
+
+| Name | Reads | Metrics |
+| --- | --- | --- |
+| `memory-depth` | `<proc>/meminfo`, `<proc>/vmstat` | `mem.committed_bytes`, `mem.commit_limit_bytes`, `mem.commit_ratio`, `mem.slab_*`, `mem.dirty_bytes`, `mem.writeback_bytes`, `mem.page_tables_bytes`, `mem.hardware_corrupted_bytes`, `vm.direct_reclaim_scan_pages_per_second`, `vm.kswapd_scan_pages_per_second`, `vm.reclaim_efficiency_percent`, `vm.workingset_refaults_per_second`, `vm.compaction_stalls_per_second` |
+
+The meaning of each metric, the kernel documentation it follows and the states it can report are in [Optional collectors](observability.md#optional-collectors).
+
+```toml
+[collectors]
+optional = ["memory-depth"]
+```
 
 ### `collectors.filesystem`
 

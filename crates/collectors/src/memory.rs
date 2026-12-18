@@ -51,7 +51,7 @@ impl MemInfo {
     }
 }
 
-fn bytes_of(path: &Path, key: &str, value: &str) -> Result<u64, CollectError> {
+pub(crate) fn bytes_of(path: &Path, key: &str, value: &str) -> Result<u64, CollectError> {
     let mut tokens = value.split_whitespace();
     let number: u64 = parse_number(path, key, tokens.next().unwrap_or_default())?;
     match tokens.next() {
