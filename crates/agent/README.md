@@ -34,16 +34,36 @@ assert_eq!(agent.ticks(), 1);
 
 `Agent::tick` is the whole pipeline for one instant, and `Agent::run` calls it on a fixed cadence until a `Shutdown` is requested.
 
-1. The collectors read the host and the agent adds its own vitals (see below).
-2. The samples go into the `SeriesStore`, a bounded set of ring buffers.
+1. The collectors that are due read the host, and the agent adds its own vitals (see below). A source that waits for its period, or that the governor paused, does not run.
+2. The samples go into the `SeriesStore`, a bounded set of ring buffers, grouped by the owner that produced them.
 3. Every observer in the `Pipeline` looks at the round: thresholds, forecasts, anomaly and shift detectors, and every model that was installed with the agent. A model is one more observer, not a separate system.
 4. Findings are grouped into incidents per domain.
-5. Findings and incident changes become records and are published to every sink, tagged with the resource the agent runs on.
-6. The status file is rewritten and stale series are evicted.
+5. Findings and incident changes become records and are queued for every sink, tagged with the resource the agent runs on. Each sink has its own bounded queue and its own thread.
+6. The governor reads what the round cost the agent, and moves it to another level when a budget says so.
+7. The status file is rewritten and stale series are evicted.
 
-`run` keeps a deadline schedule, so a slow round does not shift the cadence. A round that overruns the interval skips the missed rounds instead of bursting.
+The agent times each stage (collect, store, evaluate, deliver and status) with the thread CPU clock, and publishes the numbers as series.
 
-Nothing in a round can stop the agent. A collector that fails is isolated and backs off, an observer that panics is disabled after three faults in a row, a sink that fails is counted and skipped, and a status file that cannot be written is logged once. The agent reports each of these on itself.
+`run` keeps a deadline schedule, so a slow round does not shift the cadence. A round that overruns the interval skips the missed rounds instead of bursting. It returns `Exit::Signal` when a `Shutdown` was requested, and `Exit::Governor` when the governor asked the agent to stop because its memory stayed over the hard cap at the safe level, with the reason in the status file.
+
+Nothing in a round can stop the agent. A collector that fails is isolated and backs off, an observer that panics is disabled after three faults in a row, a sink that fails or never answers is counted and skipped, and a status file that cannot be written is logged once. The agent reports each of these on itself.
+
+## Governor and schedules
+
+Every collector has a cost class, and every source runs every `n` rounds, between a floor and a ceiling. The governor measures the agent itself and moves it between four levels:
+
+| Level | Sources | Models |
+| --- | --- | --- |
+| `Normal` | as configured | run |
+| `Conserve` | C2 and C3 slower | run |
+| `Minimal` | C2 and C3 paused, C1 slower | stopped |
+| `Safe` | only C0 runs | stopped |
+
+`Agent::level` and `Agent::governor` expose the state, `Level::allows_tools` and `Level::allows_investigations` say what the rest of the agent may start, and `Agent::request_collection` makes one source run in the next round whatever its period. Every change is a log line, a finding of the observer `governor`, a move of the series `agent.governor_level` and an entry of the status file, and a paused source is reported as paused by the governor, never as a source that measured nothing. The rules, the thresholds and the defaults are in [Resource budgets](../../docs/budgets.md#the-governor), and the keys in [Configuration](../../docs/configuration.md#budget).
+
+## Bounded flow
+
+The records of a round go to a bounded queue for each sink, `flow.sink_queue_records` long, that a thread of the sink drains. A full queue drops the oldest record, or the new one with `flow.drop = "newest"`, and counts the drop in `agent.sink_dropped_total`. A round waits at most `flow.settle` for the sinks that were idle, and never for a sink that is busy, so a sink that stops answering cannot stall the rounds. `Agent::stop` waits at most `flow.flush_timeout` for the queues to drain and counts the records of a sink that did not finish as abandoned.
 
 ## Recording and replay
 
@@ -59,7 +79,7 @@ Records are one JSON object per line. `record` says what it is, and `resource` i
 
 An incident record carries the whole incident with every member finding, and `change` is `opened`, `updated` or `resolved`.
 
-Sinks implement `Sink`. The built in ones write JSON lines to stdout or to a size rotated file, and `MemorySink` collects records for tests. Delivery is best effort per sink: a failing sink drops the records of that round and is retried on the next one, and `agent.sink_errors_total` counts the loss.
+Sinks implement `Sink`. The built in ones write JSON lines to stdout or to a size rotated file, and `MemorySink` collects records for tests. Delivery is best effort per sink: a failing sink loses the batch that failed and is retried with the next one, and `agent.sink_errors_total` counts the loss. A sink is called from a thread of its own, so it needs no locking of its own, and one that panics is counted as a failed batch.
 
 ## Vitals
 
@@ -77,7 +97,7 @@ Each round the agent publishes what it knows about itself as ordinary series, so
 | `agent.open_incidents` | incidents currently open |
 | `agent.models_loaded`, `agent.models_rejected` | models of the installed pack that run and that were refused |
 
-The collectors add the process level numbers `agent.memory_rss_bytes`, `agent.cpu_percent`, `agent.open_files` and `agent.threads`. The default rules raise findings in the `agent` domain when these leave their budgets. `sysora_agent::metric::catalog()` lists the vitals above.
+The collectors add the process level numbers `agent.memory_rss_bytes`, `agent.cpu_percent`, `agent.open_files` and `agent.threads`. The default rules raise findings in the `agent` domain when these leave their budgets. `sysora_agent::metric::catalog()` lists the vitals above, and the series of the governor, the stages, the sinks, the models and the caps, with their labels, are in [Observability](../../docs/observability.md#governor-and-budgets).
 
 ## Models
 
@@ -95,7 +115,7 @@ $ cargo run -p sysora-agent --example custom_observer -- 80
 
 ## Status file
 
-When `status.enabled` is set, the agent rewrites `status.path` after every round, atomically, with a JSON `StatusReport`: version, state, the process id (`pid`), collector health, observer statistics, models, sinks, store counters and the open incidents. `StatusReport::liveness` calls the agent stale when the file is older than three intervals, and a stopped agent writes `running: false`. This is what `sysora health` reads, so it works as a container or Kubernetes probe without opening a port. `pid` is optional, so a file from an earlier version still loads, and `sysora agent start` and `sysora stop` use it to find the agent.
+When `status.enabled` is set, the agent rewrites `status.path` after every round, atomically, with a JSON `StatusReport`: version, state, the process id (`pid`), collector health, observer statistics, models, sinks, store counters and the open incidents. It also carries the `governor` section (level, reason, budgets, the last window, the measurements that are missing), the `schedule` of every source with its class, multiple and pause, the `flow` of every sink, the time of every `stages`, the `caps` with their limits and hits, and `stopped_reason` when the governor stopped the agent. Every one of them is optional, so a file from an earlier version still loads. `StatusReport::liveness` calls the agent stale when the file is older than three intervals, and a stopped agent writes `running: false`. This is what `sysora health` reads, so it works as a container or Kubernetes probe without opening a port. `pid` is optional, so a file from an earlier version still loads, and `sysora agent start` and `sysora stop` use it to find the agent.
 
 ## Configuration
 
@@ -156,6 +176,9 @@ assert!(matches!(config.sinks[0], SinkConfig::Stdout {}));
 | `sinks` | where records go: `stdout` or `file` with rotation |
 | `status` | the status file and whether it is written |
 | `logging` | the level and the format (`text` or `json`) of the agent's own logs on stderr |
+| `schedule` | the cadence of each cost class and the overrides of single collectors |
+| `budget` | the CPU, memory, round and queue budgets and the thresholds of the governor |
+| `flow` | the length and the drop policy of the sink queues, and the waits of delivery |
 
 ## Cloud and containers
 
@@ -164,7 +187,7 @@ The agent is meant to run as a `DaemonSet` or as a service on a virtual machine.
 - `Environment::detect` finds the cloud provider, the orchestrator, the container runtime and the pod identity from files and environment variables only. It never calls a metadata service, so nothing leaves the host.
 - Records go to stdout and logs go to stderr, which is what every container platform collects.
 - With `hostPID`, a mount of the node's `/sys` and `/`, and `paths.sys`, `paths.root` and `collectors.filesystem.mounts_file` pointed at them, one pod observes its whole node. Keep `paths.proc` as `/proc` with `hostPID: true`.
-- Memory is bounded by the store limits and the model budget, and the agent needs no privileges beyond read access to those files.
+- Memory is bounded by the store limits, the sink queues and the model budget, and the governor holds the agent to its budget. The agent needs no privileges beyond read access to those files.
 
 ## Embedding
 
