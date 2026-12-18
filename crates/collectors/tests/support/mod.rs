@@ -76,7 +76,7 @@ fn populate_io(root: &Path, round: u64) {
         root,
         "proc/diskstats",
         &format!(
-            "8 0 sda {} 0 {} {} {} 0 {} {} 0 {} {} 0 0 0 0 0 0\n",
+            "8 0 sda {} 0 {} {} {} 0 {} {} 0 {} {} {} 0 {} {} {} {}\n",
             1000 + 100 * round,
             20_000 + 2000 * round,
             500 + 20 * round,
@@ -84,7 +84,12 @@ fn populate_io(root: &Path, round: u64) {
             80_000 + 8000 * round,
             1500 + 200 * round,
             900 + 1000 * round,
-            2000 + 4000 * round
+            2000 + 4000 * round,
+            10 + 5 * round,
+            1000 + 800 * round,
+            20 + 10 * round,
+            100 + 50 * round,
+            200 + 150 * round
         ),
     );
     write(
@@ -101,6 +106,17 @@ fn populate_io(root: &Path, round: u64) {
             20 + 20 * round,
             round,
             round
+        ),
+    );
+    write(
+        root,
+        "proc/mdstat",
+        &format!(
+            "Personalities : [raid1] [raid5]\nmd0 : active raid5 sdd1[3] sdc1[1] sdb2[0] sda2[2](F)\n      \
+             3906762240 blocks super 1.2 level 5, 512k chunk, algorithm 2 [4/3] [UUU_]\n      \
+             [>....................]  recovery = {}.5% (46143228/1953381120) finish=480.4min speed=66139K/sec\n\n\
+             unused devices: <none>\n",
+            2 + round
         ),
     );
     write(root, "sys/class/net/eth0/operstate", "up\n");

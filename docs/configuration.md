@@ -276,6 +276,9 @@ The collectors in this list run in addition to the ones in `enabled`. They are o
 
 | `cpu-cores` | `<proc>/stat` | `cpu.core_usage_percent`, `cpu.core_softirq_percent`, `cpu.core_steal_percent`, `cpu.busiest_core_percent` |
 
+| `disk-depth` | `<proc>/diskstats`, `<sys>/block`, with the keys of [`collectors.disk`](#collectorsdisk) | `disk.discard_*`, `disk.flush_*` |
+| `raid` | `<proc>/mdstat` | `raid.*` |
+
 The meaning of each metric, the kernel documentation it follows and the states it can report are in [Optional collectors](observability.md#optional-collectors).
 
 ```toml

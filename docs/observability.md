@@ -173,6 +173,17 @@ The collectors above run by default. The ones below are **off by default**. A gr
 | cpu-cores | `cpu.core_softirq_percent` | gauge | `percent` | `cpu` |
 | cpu-cores | `cpu.core_steal_percent` | gauge | `percent` | `cpu` |
 | cpu-cores | `cpu.busiest_core_percent` | gauge | `percent` |  |
+| disk-depth | `disk.discard_bytes_per_second` | gauge | `bytes_per_second` | `device` |
+| disk-depth | `disk.discard_ops_per_second` | gauge | `count_per_second` | `device` |
+| disk-depth | `disk.discard_latency_seconds` | gauge | `seconds` | `device` |
+| disk-depth | `disk.flush_ops_per_second` | gauge | `count_per_second` | `device` |
+| disk-depth | `disk.flush_latency_seconds` | gauge | `seconds` | `device` |
+| raid | `raid.active` | gauge | `count` | `array` |
+| raid | `raid.broken` | gauge | `count` | `array` |
+| raid | `raid.disks` | gauge | `count` | `array` |
+| raid | `raid.degraded_disks` | gauge | `count` | `array` |
+| raid | `raid.failed_members` | gauge | `count` | `array` |
+| raid | `raid.sync_progress_percent` | gauge | `percent` | `array`, `action` |
 
 #### memory-depth
 
@@ -209,6 +220,35 @@ Reads the `cpuN` lines of `/proc/stat` and reports one share of the interval per
 There is no per-core `iowait` series. The kernel documents `iowait` as not reliable in `/proc/stat`, and says that for a multi-core CPU the value of each CPU "is difficult to calculate", because the task that waits is not running on any CPU. `cpu.iowait_percent` of the default collector is the aggregate and carries the same caveat.
 
 The label `cpu` is the core number. At most `collectors.cpu_cores.max_cpus` cores, the lowest numbered ones, get labeled series, 32 by default, and `0` keeps only `cpu.busiest_core_percent`. When the host lists more cores than that, the collector is `degraded` with the reason `limited` and a detail that gives both numbers, and the busiest core still covers all of them. At most 4,096 `cpuN` lines are read, which is also reported as `limited`. A core that goes offline is not listed in `/proc/stat`, so its series stop and are dropped when they go stale. When it returns, its series start again from the second round. A core whose counters go backwards is an interruption of its series and of `cpu.busiest_core_percent`, and the other cores are still reported. A file without a `cpuN` line, or with a line that has fewer than four counters or a counter that is not a number, is a parse error. Every series appears from the second round.
+
+#### disk-depth
+
+Reads `/proc/diskstats` once more and reports the discard and flush fields that the default `disk` collector leaves out. It selects devices with the keys of [`collectors.disk`](configuration.md#collectorsdisk), so the two collectors describe the same disks. The cost class is C0 by its source, and it has not been timed on its own. The fields are those of [`iostats.rst`](https://docs.kernel.org/admin-guide/iostats.html): 12 to 15 for discards (completed, merged, sectors, milliseconds) and 16 and 17 for flushes (completed, milliseconds).
+
+| Metric | Meaning |
+| --- | --- |
+| `disk.discard_bytes_per_second` | Sectors discarded, at 512 bytes each, per second. |
+| `disk.discard_ops_per_second` | Discards completed per second. |
+| `disk.discard_latency_seconds` | The time spent in discards divided by the discards completed in the interval. There is no value in an interval without a completed discard. |
+| `disk.flush_ops_per_second` | Flush requests completed per second. The kernel says that the block layer combines flush requests and runs at most one at a time, so this counts the flushes that the disk executed, and that they are "not tracked for partitions". |
+| `disk.flush_latency_seconds` | The time spent in flushes divided by the flushes completed in the interval. |
+
+The devices that print fewer than 18 fields have no discard counters, and those that print fewer than 20 have no flush counters. When no selected device has them, the three discard series, or the two flush series, are `unsupported` with the reason `not_present`, and nothing is reported in their place. The time columns are 32 bit in the kernel's output, so a wrap is bridged as in the default collector, and any other decrease is a reset that interrupts the series of that group on that device. A device that has discard fields and no flush fields reports the first group only. Every series appears from the second round.
+
+#### raid
+
+Reads `/proc/mdstat`, the status of the Linux software RAID driver. The file exists when the `md` driver is present. A host without it has this collector `unsupported`, and that is the normal state of most hosts. A host with the driver and no array reports no series and the collector is `available`. The format is the one that `md_seq_show` and `status_resync` print in `drivers/md/md.c`, with the device status of `raid1.c`, `raid5.c` (which also serves RAID 6) and `raid10.c`; the tests use that format and no real array, so the collector was **not verified on a host with an array**. The cost class is C0 by its source.
+
+| Metric | Meaning |
+| --- | --- |
+| `raid.active` | 1 when the array is `active`, 0 when it is `inactive` or `broken`. A read-only array is active. |
+| `raid.broken` | 1 when the kernel prints `broken`, the state it sets when the array cannot work with the devices that are left. |
+| `raid.disks` | The first number of `[n/m]`, the devices that the array is configured for. |
+| `raid.degraded_disks` | `n` minus `m`. The kernel prints `m` as the configured devices minus the degraded ones, so a non-zero value is a missing or failed device. |
+| `raid.failed_members` | The members flagged `(F)`, which the kernel prints for a faulty device. |
+| `raid.sync_progress_percent` | The progress of a `resync`, `recovery`, `reshape` or `check`, from the percentage on the progress line, with the label `action`. Absent when nothing runs. `resync=PENDING`, `resync=DELAYED` and the `REMOTE` forms print no percentage, so they have no value. |
+
+An array of a level that prints no `[n/m]`, such as RAID 0 or linear, has no `raid.disks` and no `raid.degraded_disks`, and an inactive array has none either. The label `array` is the name of the array, limited to letters, digits, `_` and `-`, 32 bytes at most. At most 64 arrays are reported, and more are marked `limited`. An entry that cannot be read, such as an unknown state, marks the collector `degraded` with the reason `malformed` and the other arrays are still reported. A file that does not start with the `Personalities` line is a parse error.
 
 ### Capabilities
 

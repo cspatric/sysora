@@ -24,6 +24,19 @@ define_metrics! {
     CPU_CORE_SOFTIRQ_PERCENT = gauge("cpu.core_softirq_percent", Percent);
     CPU_CORE_STEAL_PERCENT = gauge("cpu.core_steal_percent", Percent);
     CPU_BUSIEST_CORE_PERCENT = gauge("cpu.busiest_core_percent", Percent);
+
+    DISK_DISCARD_BYTES_PER_SECOND = gauge("disk.discard_bytes_per_second", BytesPerSecond);
+    DISK_DISCARD_OPS_PER_SECOND = gauge("disk.discard_ops_per_second", CountPerSecond);
+    DISK_DISCARD_LATENCY_SECONDS = gauge("disk.discard_latency_seconds", Seconds);
+    DISK_FLUSH_OPS_PER_SECOND = gauge("disk.flush_ops_per_second", CountPerSecond);
+    DISK_FLUSH_LATENCY_SECONDS = gauge("disk.flush_latency_seconds", Seconds);
+
+    RAID_ACTIVE = gauge("raid.active", Count);
+    RAID_BROKEN = gauge("raid.broken", Count);
+    RAID_DISKS = gauge("raid.disks", Count);
+    RAID_DEGRADED_DISKS = gauge("raid.degraded_disks", Count);
+    RAID_FAILED_MEMBERS = gauge("raid.failed_members", Count);
+    RAID_SYNC_PROGRESS_PERCENT = gauge("raid.sync_progress_percent", Percent);
 }
 
 pub fn optional_catalog() -> &'static [Metric] {

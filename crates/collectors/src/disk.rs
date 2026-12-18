@@ -14,7 +14,7 @@ use crate::metric::{
 use crate::parse::{owned, read_text};
 use crate::{CollectContext, CollectError, Collector, Step};
 
-const SECTOR_BYTES: u64 = 512;
+pub(crate) const SECTOR_BYTES: u64 = 512;
 const MIN_FIELDS: usize = 14;
 const TIME_WRAP: u64 = 1 << 32;
 const TIME_HALF: u64 = TIME_WRAP / 2;
@@ -91,7 +91,7 @@ struct DiskRates {
     write_latency: Option<f64>,
 }
 
-fn time_advance(earlier: u64, now: u64) -> Option<u64> {
+pub(crate) fn time_advance(earlier: u64, now: u64) -> Option<u64> {
     if now >= earlier {
         Some(now - earlier)
     } else if (TIME_HALF..TIME_WRAP).contains(&earlier) && now < TIME_HALF {
@@ -138,21 +138,28 @@ impl DiskCollector {
     }
 
     fn select(&self, paths: &HostPaths, text: &str) -> Vec<(String, DiskCounters)> {
-        let block = paths.sys_path("block");
-        let partitions_visible = self.settings.include_partitions || !block.is_dir();
-        text.lines()
-            .filter_map(parse_line)
-            .filter(|(name, _)| {
-                !self
-                    .settings
-                    .exclude_prefixes
-                    .iter()
-                    .any(|prefix| name.starts_with(prefix.as_str()))
-            })
-            .filter(|(name, _)| partitions_visible || block.join(name.replace('/', "!")).exists())
-            .take(self.settings.max_devices)
+        selected_lines(&self.settings, paths, text)
+            .into_iter()
+            .filter_map(|(_, line)| parse_line(line))
             .collect()
     }
+}
+
+pub(crate) fn selected_lines<'a>(
+    settings: &DiskSettings,
+    paths: &HostPaths,
+    text: &'a str,
+) -> Vec<(String, &'a str)> {
+    let block = paths.sys_path("block");
+    let partitions_visible = settings.include_partitions || !block.is_dir();
+    text.lines()
+        .filter_map(|line| parse_line(line).map(|(name, _)| (name, line)))
+        .filter(|(name, _)| {
+            !settings.exclude_prefixes.iter().any(|prefix| name.starts_with(prefix.as_str()))
+        })
+        .filter(|(name, _)| partitions_visible || block.join(name.replace('/', "!")).exists())
+        .take(settings.max_devices)
+        .collect()
 }
 
 fn emit(buffer: &mut SampleBuffer, device: &str, rates: &DiskRates) {

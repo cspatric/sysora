@@ -6,10 +6,10 @@ use sysora_telemetry::{CapabilityState, Reason, ReasonCode, Timestamp};
 
 use crate::{
     CgroupCollector, CgroupSettings, Collector, CollectorSet, CpuCollector, CpuCoresCollector,
-    CpuCoresSettings, DiskCollector, DiskSettings, FilesystemCollector, FilesystemSettings,
-    LimitsCollector, LoadCollector, MemoryCollector, MemoryDepthCollector, NetworkCollector,
-    NetworkSettings, PressureCollector, ProcessCollector, TcpCollector, UptimeCollector,
-    VmstatCollector,
+    CpuCoresSettings, DiskCollector, DiskDepthCollector, DiskSettings, FilesystemCollector,
+    FilesystemSettings, LimitsCollector, LoadCollector, MemoryCollector, MemoryDepthCollector,
+    NetworkCollector, NetworkSettings, PressureCollector, ProcessCollector, RaidCollector,
+    TcpCollector, UptimeCollector, VmstatCollector,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -77,15 +77,19 @@ impl fmt::Display for CollectorKind {
 pub enum OptionalKind {
     MemoryDepth,
     CpuCores,
+    DiskDepth,
+    Raid,
 }
 
 impl OptionalKind {
-    pub const ALL: [Self; 2] = [Self::MemoryDepth, Self::CpuCores];
+    pub const ALL: [Self; 4] = [Self::MemoryDepth, Self::CpuCores, Self::DiskDepth, Self::Raid];
 
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::MemoryDepth => "memory-depth",
             Self::CpuCores => "cpu-cores",
+            Self::DiskDepth => "disk-depth",
+            Self::Raid => "raid",
         }
     }
 }
@@ -147,6 +151,8 @@ impl CollectorsSettings {
         match kind {
             OptionalKind::MemoryDepth => Box::new(MemoryDepthCollector::new()),
             OptionalKind::CpuCores => Box::new(CpuCoresCollector::new(self.cpu_cores.clone())),
+            OptionalKind::DiskDepth => Box::new(DiskDepthCollector::new(self.disk.clone())),
+            OptionalKind::Raid => Box::new(RaidCollector::new()),
         }
     }
 

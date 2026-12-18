@@ -45,6 +45,8 @@ The collectors below are off by default. `CollectorsSettings::optional` lists th
 | --- | --- | --- |
 | `memory-depth` | `/proc/meminfo`, `/proc/vmstat` | commit accounting, slab, dirty and writeback memory, page tables, corrupted memory, reclaim scan and efficiency, working set refaults and compaction stalls |
 | `cpu-cores` | `/proc/stat` | usage, softirq and steal shares per core, and the busiest core |
+| `disk-depth` | `/proc/diskstats` | discard and flush rates and latencies per disk |
+| `raid` | `/proc/mdstat` | array state, disks, degraded disks, failed members and resync progress |
 
 `sysora_collectors::catalog()` lists every metric with its name, unit and kind. Names are dotted lower snake case, the unit follows the suffix (`_bytes`, `_percent`, `_seconds`, `_per_second`), and only counters end in `_total`.
 
