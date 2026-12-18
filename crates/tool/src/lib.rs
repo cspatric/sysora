@@ -25,7 +25,7 @@ pub use grant::{
 };
 pub use registry::{
     Admission, MAX_ARGUMENT_BYTES, MAX_SEARCH_RESULTS, MAX_TOOLS, Prepared, Refusal, Registry,
-    RegistryError, ToolSummary,
+    RegistryError, ToolFacts, ToolSummary,
 };
 pub use risk::{Cost, ParseNameError, Provenance, RiskClass, Sensitivity};
 pub use schema::{

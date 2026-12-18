@@ -65,6 +65,13 @@ pub enum Refusal {
     DescriptorChanged,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ToolFacts {
+    pub risk: RiskClass,
+    pub sensitivity: Sensitivity,
+    pub reversible: bool,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct ToolSummary {
     pub name: String,
@@ -215,6 +222,14 @@ impl Registry {
             input_schema: entry.snapshot.input.to_json_schema(),
             output_schema: entry.snapshot.output.to_json_schema(),
         }
+    }
+
+    pub fn facts(&self, name: &str) -> Option<ToolFacts> {
+        self.read().get(name).map(|entry| ToolFacts {
+            risk: entry.risk,
+            sensitivity: entry.snapshot.output_sensitivity,
+            reversible: entry.snapshot.reversible,
+        })
     }
 
     pub fn describe(&self, grant: &Grant, now: Timestamp) -> Vec<ToolSummary> {
@@ -503,6 +518,20 @@ mod tests {
 
     fn now() -> Timestamp {
         Timestamp::from_unix_millis(1_000)
+    }
+
+    #[test]
+    fn the_facts_of_a_tool_are_the_ones_the_registry_enforces() {
+        let mut probe = Probe::external("ext.tool", RiskClass::Read);
+        probe.descriptor.output_sensitivity = Sensitivity::Restricted;
+        probe.descriptor.reversible = true;
+        let registry = Registry::new();
+        registry.register(Arc::new(probe), Admission::External { classified: None }).unwrap();
+        let facts = registry.facts("ext.tool").unwrap();
+        assert_eq!(facts.risk, RiskClass::Privileged);
+        assert_eq!(facts.sensitivity, Sensitivity::Restricted);
+        assert!(facts.reversible);
+        assert_eq!(registry.facts("missing"), None);
     }
 
     #[test]
