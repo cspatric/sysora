@@ -6,6 +6,7 @@ use sysora_collectors::CollectorHealth;
 use sysora_models::{MemoryBudget, ModelPack};
 use sysora_telemetry::{Timestamp, count_as_f64};
 
+use super::governance;
 use crate::{CliError, ConfigSource, Context, Outcome, render};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,7 +36,7 @@ pub(crate) struct Check {
 }
 
 impl Check {
-    fn new(level: Level, name: impl Into<String>, detail: impl Into<String>) -> Self {
+    pub(super) fn new(level: Level, name: impl Into<String>, detail: impl Into<String>) -> Self {
         Self { level, name: name.into(), detail: detail.into() }
     }
 }
@@ -56,8 +57,22 @@ pub(crate) fn diagnose(context: &Context, at: Timestamp) -> Vec<Check> {
     checks.extend(collector_checks(config, at));
     checks.extend(model_checks(config));
     checks.push(status_check(config, at));
+    checks.extend(agent_checks(config, at));
     checks.push(sink_check(config));
     checks
+}
+
+fn agent_checks(config: &Config, at: Timestamp) -> Vec<Check> {
+    if !config.status.enabled {
+        return Vec::new();
+    }
+    let Ok(report) = StatusFile::new(&config.status.path).read() else {
+        return Vec::new();
+    };
+    match report.liveness(at) {
+        Liveness::Alive => governance::checks(&report, at),
+        Liveness::Stale | Liveness::Stopped => governance::stopped(&report).into_iter().collect(),
+    }
 }
 
 fn configuration_check(source: &ConfigSource) -> Check {
@@ -225,12 +240,12 @@ mod tests {
     use std::fs;
     use std::path::Path;
 
-    use sysora_agent::{Config, ModelsConfig, StatusConfig};
+    use sysora_agent::{Agent, Config, ModelsConfig, StatusConfig};
     use sysora_host::HostPaths;
     use sysora_telemetry::Timestamp;
 
     use super::{Check, Level, diagnose, execute, write_report};
-    use crate::testing::{write_paced_pack, write_pack};
+    use crate::testing::{Host, at, write_paced_pack, write_pack};
     use crate::{ConfigSource, Context, Outcome};
 
     fn context_for(dir: &Path) -> Context {
@@ -363,6 +378,35 @@ mod tests {
         assert_eq!(model.level, Level::Warn);
         assert!(model.detail.contains("1000 ms apart"), "{}", model.detail);
         assert!(model.detail.contains("every 10000 ms"), "{}", model.detail);
+    }
+
+    #[test]
+    fn a_running_agent_that_degraded_itself_is_a_warning_with_its_paused_sources() {
+        let host = Host::new();
+        let config = host.agent_config();
+        let mut agent = Agent::new(config.clone()).unwrap();
+        for round in 0..8 {
+            host.set_cpu_ticks(round * 5_000);
+            agent.tick(at(round));
+        }
+        let context = Context { config, source: ConfigSource::Defaults };
+        let checks = diagnose(&context, at(8));
+        assert_eq!(find(&checks, "status").level, Level::Pass);
+        let governor = find(&checks, "governor");
+        assert_eq!(governor.level, Level::Warn);
+        assert!(governor.detail.starts_with("safe for "), "{}", governor.detail);
+        assert_eq!(find(&checks, "source cgroup").level, Level::Warn);
+        assert!(checks.iter().all(|check| check.level != Level::Fail));
+    }
+
+    #[test]
+    fn a_calm_running_agent_adds_a_passing_governor_check_and_no_pause() {
+        let host = Host::new();
+        let config = host.run_agent(&[(30, 3)]);
+        let context = Context { config, source: ConfigSource::Defaults };
+        let checks = diagnose(&context, at(3));
+        assert_eq!(find(&checks, "governor").level, Level::Pass);
+        assert!(checks.iter().all(|check| !check.name.starts_with("source ")));
     }
 
     #[test]

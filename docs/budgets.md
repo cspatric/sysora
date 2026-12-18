@@ -160,7 +160,7 @@ If the agent cannot read `/proc/self`, it cannot measure its own CPU and memory.
 | Inference | The count and the latency of each model, taken from its observer | `agent.model_inferences_total{model}` and `agent.model_latency_seconds{model}` |
 | Caps | The items that each cap refused or left out, in every round | `agent.caps_hit_total{cap}` |
 
-All of these are ordinary series of the store, so the budgets can be checked on a running host without extra tooling, and a rule can watch them. They are listed in [Observability](observability.md#governor-and-budgets). The status file carries the same numbers with their limits.
+All of these are ordinary series of the store, so the budgets can be checked on a running host without extra tooling, and a rule can watch them. They are listed in [Observability](observability.md#governor-and-budgets). The status file carries the same numbers with their limits, and [`sysora status`](cli.md#status) and [`sysora doctor`](cli.md#doctor) show them.
 
 The sum of the capacities that are declared, as in the memory table above, is compared with the resident size only by a person: nothing in the agent does it. CI runs no footprint test yet, and the nightly workflow runs only the robustness test of the collectors. The footprint is measured by hand with `scripts/footprint.sh`, or `make footprint`, see [Observability](observability.md#first-measurement), and the ignored test `recorder_cost` times the recorder, see [Recording and replay](recording.md#what-it-costs).
 

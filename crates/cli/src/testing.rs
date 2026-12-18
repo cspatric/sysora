@@ -64,6 +64,17 @@ impl Host {
         .unwrap();
     }
 
+    pub(crate) fn set_cpu_ticks(&self, ticks: u64) {
+        let own = self.path().join("proc/self");
+        fs::create_dir_all(&own).unwrap();
+        fs::write(
+            own.join("stat"),
+            format!("1 (sysora) S 0 0 0 0 0 0 0 0 0 0 {ticks} 0 0 0 0 0 0 0 0 0 0 0\n"),
+        )
+        .unwrap();
+        fs::write(own.join("statm"), "100 1500 0 0 0 0 0\n").unwrap();
+    }
+
     pub(crate) fn agent_config(&self) -> Config {
         Config {
             paths: HostPaths::under(self.path()),

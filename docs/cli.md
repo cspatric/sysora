@@ -632,7 +632,7 @@ SIGINT and SIGTERM end the wait between two rounds. `diagnose` then prints the r
 $ sysora run --config /etc/sysora/sysora.toml
 ```
 
-Runs the agent: collect, observe, publish, write the status file, and wait for the next round. It stops on SIGINT or SIGTERM. On the way out it flushes the sinks, writes a final status with `running` set to false, and exits 0. A configuration that is invalid, or a sink that cannot be opened, stops it before the first round with exit 1.
+Runs the agent: collect, observe, publish, write the status file, and wait for the next round. It stops on SIGINT or SIGTERM. On the way out it flushes the sinks, writes a final status with `running` set to false, and exits 0. A configuration that is invalid, or a sink that cannot be opened, stops it before the first round with exit 1. The agent also stops itself, with exit 1, when the [governor](budgets.md#the-governor) finds its memory still at the hard cap after three windows at the safe level. The final status then has `running` set to false and the reason in `stopped_reason`, and a supervisor that restarts on failure, as the systemd unit and the DaemonSet do, starts a fresh agent.
 
 Records go to stdout, or to the sinks in `[[sinks]]`. Logs go to stderr. A start looks like this in the `text` format:
 
@@ -739,7 +739,15 @@ open incidents
 - **collectors.** `healthy`, `degraded` (failing, and skipped for a growing number of rounds, up to 32) or `unavailable` (the data source is missing or cannot be read, and the collector has never worked), with the number of runs and failures, the samples of the last run, how long it took, and the last error.
 - **capabilities.** Every source or signal that is not `available`, with its state (`degraded`, `unsupported`, `denied`, `disabled` or `stuck`), how long that has held and the reason code with its detail. It says `every source is available` when there is nothing to list. A collector that the configuration leaves out is `disabled`. The JSON report has the whole registry.
 - **observers.** Rounds run and findings produced per observer, and whether it is `active` or `disabled` after repeated faults. `EVALUATED`, `INSUFFICIENT` and `UNAVAILABLE` count the series evaluations of each outcome: a series with too little history, or with data that is stale, is counted and its finding is held, not cleared. A model appears as `model:<id>`.
+- **stopped.** Only when the governor stopped the agent: `stopped by the governor: <reason>`.
+- **governor.** The level (`normal`, `conserve`, `minimal` or `safe`), how long it has held, the windows measured with their size in rounds, and the level changes since the start. At a level other than normal the next line is the reason. `last window` is the use over budget of the last window: the CPU with its percentage of a core, the memory, the mean round against its limit and the fullest queue. `not measured: cpu and memory` appears when the agent cannot read its own `/proc/self` files, and `stopped by the governor: the models` when the level stopped the models. With the governor turned off the line says `off, budget.governor is false`, and a file from an agent without a governor says `not reported by this version of the agent`.
+- **schedule.** Each source with its cost class, its multiple of the interval (`EVERY`), the period that results, and `runs`. A source that is paused shows `paused by governor: <reason>` and a dash for the multiple and the period, never a period of zero.
+- **flow.** The queue of each sink: the records waiting of its capacity, the highest depth reached, and the records enqueued, delivered, dropped, the failed batches, the records abandoned when stopping, and the latency of the last batch, with a dash before the first delivery.
+- **stages.** The wall time of the last round for each of its five stages, and the exponential average of the CPU that the stage used, as a share of one core.
+- **caps.** Every cap with its limit and the items it refused or left out so far.
 - **open incidents.** Each open incident with its domain, current and peak severity, how long it has been open, and how many of its findings are still active.
+
+The new sections are in the text format only for an agent that reports them, and the JSON report has all of them as the fields `governor`, `schedule`, `flow`, `stages`, `caps` and `stopped_reason`.
 
 ## `health`
 
@@ -804,6 +812,8 @@ The values here are examples.
 | `[info]` | A fact, not a problem. For example, a collector whose data source does not exist here, such as `cgroup` on a host without cgroup v2, shows its reason as `info`. So does a missing model pack, as in a build from source before `models install`: the agent then runs on its statistical observers alone. So does the `configuration` line when no configuration file exists: the agent then runs on its built-in defaults, and the line points to [`sysora init`](#init). |
 | `[warn]` | Something to look at: a degraded collector, a model that the loader rejected, a stale or unreadable status file, no sink configured. |
 | `[FAIL]` | The agent cannot do its job: no collector has a data source (usually `/proc` is not mounted where `paths.proc` points), or the model pack is present but its manifest is invalid. |
+
+When the status file shows an agent that is running, `doctor` adds what the agent says about itself: a `governor` check (`[ ok ]` at the normal level, `[warn]` with the level, how long it holds and the reason at any other, `[info]` when it is off), a `governor measurements` warning when the agent cannot measure its own CPU or memory, one `source <name>` warning for each paused source with who paused it and why, one `sink <name>` warning for a sink that dropped records, abandoned records or failed batches, and one `cap <name>` warning for each cap that refused or left out items. A stopped agent that stopped itself shows a `governor` warning with the reason. None of them fails the command, because a degraded agent is protecting itself and is still observing.
 
 When a configuration file was found, the first line is `[ ok ]` and names it, as in `valid (/home/me/.config/sysora/sysora.toml)`. A file that exists and is invalid fails the command before the report. The collectors run once, so rate metrics have no value yet and `disk` says so. The `environment` line is what detection found. [deployment.md](deployment.md#cloud-notes) explains it for AWS, GCP and Azure.
 

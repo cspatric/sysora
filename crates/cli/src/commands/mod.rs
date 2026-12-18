@@ -9,6 +9,7 @@ mod completions;
 mod config;
 mod diagnose;
 mod doctor;
+mod governance;
 mod health;
 mod incidents;
 mod models;

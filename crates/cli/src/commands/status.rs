@@ -3,6 +3,7 @@ use std::io::{self, Write};
 use sysora_agent::{CollectorState, Config, Liveness, ModelsStatus, StatusFile, StatusReport};
 use sysora_telemetry::{CapabilityState, Timestamp, count_as_f64, lossy_f64};
 
+use super::governance;
 use crate::args::{Format, FormatArgs};
 use crate::render::{self, Table};
 use crate::{CliError, Outcome};
@@ -77,6 +78,7 @@ fn write_text(out: &mut dyn Write, report: &StatusReport, now: Timestamp) -> io:
             writeln!(out, "             rejected {}: {}", rejected.id, rejected.reason)?;
         }
     }
+    governance::write_summary(out, report, now)?;
     let sinks: Vec<String> = report
         .sinks
         .iter()
@@ -110,7 +112,11 @@ fn write_text(out: &mut dyn Write, report: &StatusReport, now: Timestamp) -> io:
             + report.store.rejected_out_of_order
     )?;
     write_collectors(out, report)?;
+    governance::write_schedule(out, report)?;
     write_capabilities(out, report, now)?;
+    governance::write_flow(out, report)?;
+    governance::write_stages(out, report)?;
+    governance::write_caps(out, report)?;
     write_observers(out, report)?;
     write_incidents(out, report, now)
 }
@@ -270,6 +276,22 @@ mod tests {
         assert!(text.contains("threshold"), "{text}");
         assert!(text.contains("open incidents\n"), "{text}");
         assert!(text.contains("memory-"), "{text}");
+    }
+
+    #[test]
+    fn the_text_report_shows_the_governor_the_schedule_the_stages_and_the_caps() {
+        let dir = tempfile::tempdir().unwrap();
+        let (config, now) = run_agent(dir.path(), 30);
+        let mut out = Vec::new();
+        write_text(&mut out, &report_of(&config), now).unwrap();
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.contains("governor     normal"), "{text}");
+        assert!(text.contains("\nschedule\n"), "{text}");
+        assert!(text.contains("memory      C0     1      10s     runs"), "{text}");
+        assert!(text.contains("\nstages\n"), "{text}");
+        assert!(text.contains("collect"), "{text}");
+        assert!(text.contains("\ncaps\n"), "{text}");
+        assert!(text.contains("store.max_series"), "{text}");
     }
 
     #[test]
