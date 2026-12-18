@@ -23,6 +23,7 @@ sysora-observers = { path = "crates/observers" }
 sysora-prompt = { path = "crates/prompt" }
 sysora-provider = { path = "crates/provider" }
 sysora-provider-anthropic = { path = "crates/provider-anthropic" }
+sysora-provider-bedrock = { path = "crates/provider-bedrock" }
 sysora-provider-contract = { path = "crates/provider-contract" }
 sysora-provider-http = { path = "crates/provider-http" }
 sysora-provider-ollama = { path = "crates/provider-ollama" }
@@ -32,6 +33,7 @@ sysora-telemetry = { path = "crates/telemetry" }
 
 clap = { version = "4.6", features = ["derive", "env"] }
 clap_complete = "4.6"
+hmac = "0.13"
 rustix = { version = "1.1", default-features = false, features = ["fs", "param", "std"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 safetensors = "0.8"

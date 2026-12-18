@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::Path;
 
-const READERS: [&str; 2] = ["secret", "provider-http"];
+const READERS: [&str; 3] = ["secret", "provider-http", "provider-bedrock"];
 const NEEDLES: [&str; 2] = [".expose_bytes(", ".expose_text("];
 
 #[cfg(test)]
