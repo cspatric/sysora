@@ -573,14 +573,16 @@ The default rule `storage.read_only` is an onset rule, because the root of a con
 
 ### Forecast rules
 
-A forecast rule fits a straight line through the newest `window` points and estimates when the series reaches `limit`. It raises a finding when that time is within the horizon.
+A forecast rule fits a straight line through the newest `window` points and estimates when the series reaches `limit`. It raises a finding when that time is within the horizon. The line is fitted by least squares unless the rule asks for the `robust` estimator, see [Exhaustion forecasts](observers.md#exhaustion-forecasts).
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `limit` | number | `0.0` | The value the series is heading for. Always set it. |
 | `window` | integer | `120` | Points used for the fit. At least `min_points`. |
 | `min_points` | integer, at least 3 | `30` | Fewer points than this and the rule stays quiet. |
-| `min_r_squared` | number, 0 to 1 | `0.8` | How well the line must fit. A noisy series with a weak trend stays quiet. |
+| `min_r_squared` | number, 0 to 1 | `0.8` | How well the line must fit. A noisy series with a weak trend stays quiet. Used by `least_squares` only. |
+| `min_span` | duration | `"0s"` | Time from the oldest to the newest point of the window that the rule needs before it forecasts. A shorter history counts as insufficient, like too few points. `"0s"` asks for nothing beyond `min_points`. |
+| `estimator` | string | `"least_squares"` | `"least_squares"` is the line of every earlier release. `"robust"` fits the median of the slopes between all pairs of points, ignores bursts, and adds a range of earliest and latest time that is labeled uncalibrated. |
 | `warning_within` | duration | `"24h"` | Warning when the limit is expected within this time. |
 | `critical_within` | duration, above 0 | `"1h"` | Critical when the limit is expected within this time. Not above `warning_within`. |
 
@@ -598,6 +600,26 @@ min_r_squared = 0.9
 warning_within = "12h"
 critical_within = "2h"
 ```
+
+With `estimator = "robust"`, a window as long as the store keeps is the useful choice. At the default store of 360 points and a 10 second interval that is one hour, and `min_span` makes the rule wait for it.
+
+```toml
+[[observers.forecast.rules]]
+id = "custom.data_volume_robust_forecast"
+description = "The data volume is filling up"
+metric = "fs.avail_bytes"
+labels = { mount = "/var/lib/data" }
+domain = "storage"
+limit = 0.0
+estimator = "robust"
+window = 360
+min_points = 60
+min_span = "30m"
+warning_within = "12h"
+critical_within = "2h"
+```
+
+The robust estimator needs a slope that its 80% range keeps away from zero, so `min_r_squared` has no effect on it. A raised finding has `earliest_seconds` and `latest_seconds` in its evidence, and its summary ends with `(range 1h 20m to 2h 5m, uncalibrated)`. No probability is shown.
 
 ### Anomaly rules
 

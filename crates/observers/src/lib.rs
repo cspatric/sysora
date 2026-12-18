@@ -5,6 +5,7 @@ mod baseline;
 mod config;
 mod defaults;
 mod episodes;
+mod exhaustion;
 mod finding;
 mod forecast;
 mod format;
@@ -24,6 +25,9 @@ pub use baseline::Direction;
 pub use config::{ConfigError, ObserverSection, ObserversConfig};
 pub use defaults::{default_anomaly_rules, default_forecast_rules, default_threshold_rules};
 pub use episodes::{Episodes, Hysteresis, Transition, Vanished};
+pub use exhaustion::{
+    Calibration, Estimate, Estimator, Interval, Projection, Requirements, Shortfall, project,
+};
 pub use finding::{Domain, EvidenceWindow, Finding, Phase, Severity, Subject};
 pub use forecast::{ForecastObserver, ForecastRule};
 pub use incident::{

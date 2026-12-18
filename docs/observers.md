@@ -150,6 +150,67 @@ A held episode is not raised, lowered or cleared, and its raise count is neither
 
 The pipeline sums the outcomes per observer, and `sysora status` shows them as `EVALUATED`, `INSUFFICIENT` and `UNAVAILABLE`.
 
+## Exhaustion forecasts
+
+A forecast rule estimates when a series reaches its `limit`. The rule chooses an estimator with `estimator`, and the default is the one of every earlier release, so a rule that says nothing behaves as before.
+
+| Estimator | What it fits | What it answers besides the time | When it stays quiet |
+| --- | --- | --- | --- |
+| `least_squares` | A line through the newest `window` points by least squares | Nothing | The fit is below `min_r_squared`, or the line does not head for the limit |
+| `robust` | The Theil–Sen line: the median of the slopes between all pairs of points, over at most 128 points, a longer window being thinned to the median of equal buckets | An earliest and a latest time, from the 80% range of that slope (the rank interval of Sen, widened for the lag-one autocorrelation of the residuals) | The 80% range of the slope reaches zero or the wrong side of it, or the median slope does not head for the limit |
+
+A forecast ends in one of five states, and the rule never turns a missing answer into a number.
+
+| State | Meaning | What the rule does |
+| --- | --- | --- |
+| Insufficient | Fewer than `min_points` points, or a history shorter than `min_span`, since the series started or since its last interruption | Counts the series as insufficient and holds its episode, as in [Missing and short data](#missing-and-short-data) |
+| Unavailable | The newest point is stale, the window holds one instant, or, for `robust`, a value is not finite | Counts the series as unavailable and holds its episode |
+| Unclear | The data do not support a trend: the fit is below `min_r_squared`, or the range of the robust slope includes zero | Counts as evaluated and quiet |
+| Receding | The trend is flat or moves away from the limit | Counts as evaluated and quiet |
+| Approaching | The limit is reached in `seconds_remaining` | Raises or updates a finding when the time is within `warning_within` or `critical_within` |
+
+A finding from the `robust` estimator has `earliest_seconds` and `latest_seconds` next to `seconds_remaining` in its evidence, and its summary ends with the range, as in `will reach 0 in about 3h 20m (range 2h 10m to 5h 40m, uncalibrated)`. The range is labeled uncalibrated because no measurement shows that it covers the real time at the rate its construction suggests, and so no probability is printed next to it. The severity is judged on `seconds_remaining`, not on the early edge of the range.
+
+### What the experiment E5 shows on synthetic fixtures
+
+The experiment E5 of the [research plan](research-plan.md#e5-exhaustion-forecasting) compares forecasts at lead times of 1, 6 and 24 hours before a resource is exhausted. `crates/observers/tests/exhaustion_e5.rs` runs it on traces that the test generates, with fixed seeds. Four families fill a resource: a line, a line with bursts of temporary files, a sawtooth of log rotation on a rising base, and steps of batch writes, 40 traces each, with a noise of 0.05% of the capacity (quiet) or 0.2% (noisy), autocorrelated at 0.9. Five families never fill it, 30 days each, two traces per family: flat, a daily swing of 8% of the capacity, a bounded rotation sawtooth, plateaus with bursts, and a bounded random walk. Each candidate forecasts the time to exhaustion at each lead. A forecast that gives no time counts as an error of 100%, and so does any error above 100%.
+
+| Candidate | History it reads |
+| --- | --- |
+| v0.1 | `least_squares` on 30 minutes at 10 seconds, with the shipped storage rule: `min_points` 60, `min_r_squared` 0.9 |
+| robust on the store | `robust` on one hour at 10 seconds, the longest history the store keeps today |
+| robust on a tier | `robust` on 6 hours of one-minute means, which the test computes and the agent does not keep yet |
+
+Median relative error of the predicted time, and how many of the 160 cases per lead got a time:
+
+| Noise | Candidate | 1 h lead | 6 h lead | 24 h lead |
+| --- | --- | --- | --- | --- |
+| Quiet | v0.1 | 9% (93) | 44% (94) | 44% (95) |
+| Quiet | robust on the store | 4% (115) | 35% (114) | 32% (111) |
+| Quiet | robust on a tier | 3% (148) | 1% (159) | 1% (158) |
+| Noisy | v0.1 | 100% (3) | 100% (2) | 100% (1) |
+| Noisy | robust on the store | 17% (110) | 38% (111) | 41% (105) |
+| Noisy | robust on a tier | 11% (153) | 3% (158) | 2% (158) |
+
+Coverage of the range, in percent of the cases that got one, at the 1, 6 and 24 hour leads: robust on the store 93, 69 and 68 (quiet) and 94, 70 and 72 (noisy), robust on a tier 51, 89 and 94 (quiet) and 48, 92 and 96 (noisy).
+
+False alarm episodes per fixture host-month, averaged over the five families that never fill the resource, with an episode raised after two evaluations two minutes apart: 40, 39 and 30 for v0.1, robust on the store and robust on a tier at the quiet noise, and 95, 49 and 30 at the noisy one. In every case the bounded rotation sawtooth gives most of them, 134 per month for each candidate at the quiet noise, because a ramp that resets before the disk fills looks like a fill to any trend over six hours or less.
+
+Read against the acceptance criterion of E5, and only on these fixtures:
+
+- **Error.** Robust on a tier has at least 25% lower median error than v0.1 at every lead, at both noise levels. Robust on the store has it at the noisy level and not at the quiet one, where its error at the 6 hour lead is 22% lower. At the noisy level v0.1 answers 1 to 3 cases of 160, because its fit gate of 0.9 over 30 minutes of noisy data is rarely met, so that margin says more about the gate than about the estimator.
+- **False alarms.** At least half fewer than v0.1 only for robust on a tier at the noisy level (30 against 95). At the quiet level it is 26% fewer.
+- **Coverage.** No candidate covers between 75% and 85% of the cases at every lead, so the range keeps its label uncalibrated, whatever the fixture says for a single lead.
+- **Where it fails.** The sawtooth and steps families remain the hard cases. On the sawtooth, robust on a tier has a median error of 26% to 100%, depending on the lead and the noise, and on steps the one-hour history of the store holds too few of them to give a time in most cases.
+
+None of this is a measurement on a real host. The fixtures are written for this test, the noise level is an assumption that decides whether v0.1 answers at all, no recorded trace and no public trace was used, and the one-minute tier does not exist in the agent. The default of every forecast rule stays `least_squares`. The damped trend and the quantile network that E5 lists as candidates were not built. To repeat the run, which takes about four minutes in release mode:
+
+```sh
+cargo test --release -p sysora-observers --test exhaustion_e5 -- --ignored --nocapture
+```
+
+A smaller run of the same code is part of the normal test suite and checks that the experiment is reproducible, that the criterion is applied as the plan states it, and that every candidate finds the exact time on a noise-free line.
+
 ## Incidents and cooldown
 
 The `IncidentTracker` groups the findings of one domain into one incident, so a node that runs out of memory produces one incident and not one alert per symptom.
