@@ -1,6 +1,6 @@
 [package]
 name = "sysora-redact"
-description = "Secret redaction and egress policy for data that leaves the agent"
+description = "Secret redaction, log fingerprinting and egress policy for data that leaves the agent"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,6 +13,7 @@ readme = "README.md"
 
 [dependencies]
 serde.workspace = true
+sha2.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]

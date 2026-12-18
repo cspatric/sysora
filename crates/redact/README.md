@@ -6,6 +6,7 @@ The crate has no network code, reads no file, starts no thread and contains no `
 
 - `Redactor` masks secrets in a line or a whole text and reports what it masked, by kind and by count, never the secret.
 - `LineRedactor` does the same one line at a time and remembers an open private key block between lines.
+- `Fingerprinter` and `FingerprintBook` turn a log line into a stable template and hash, with a bounded number of templates and a counted overflow.
 - `EgressPolicy` answers one question: may data go to this destination.
 - `Redact` is the small trait that callers such as the Hub spool, notifications and provider egress take, so they do not depend on the engine.
 
@@ -155,6 +156,39 @@ assert_eq!(report.total(), 1);
 ```
 
 `Report` counts by kind and merges, so a caller that redacts many fields accumulates one report. It serializes to JSON without empty parts and holds counts, never text.
+
+## Log fingerprints
+
+A fingerprint groups log lines that say the same thing with different numbers. `Fingerprinter` redacts the line first, so a secret never reaches a template, then replaces the variable parts and collapses whitespace:
+
+| Placeholder | Replaces |
+| --- | --- |
+| `<ts>` | `2026-12-18T10:00:00.123Z` and `2026-12-18 10:00:00+02:00` style timestamps |
+| `<ip>` | IPv4 addresses |
+| `<uuid>` | UUIDs |
+| `<hex>` | Hexadecimal runs of 8 or more characters that contain a digit |
+| `<tok>` | Alphanumeric runs of 20 or more characters that mix at least two of lower case, upper case and digits and contain a digit |
+| `<n>` | Any other run of digits |
+
+The hash is the first 8 bytes of SHA-256 over `sysora-fingerprint-v`, the version as a big endian `u32`, a zero byte and the template, written as 16 hexadecimal digits. `FINGERPRINT_VERSION` changes when the rules change, so stored hashes can be told apart.
+
+```rust
+use sysora_redact::{FingerprintBook, Fingerprinter, Observation, Redactor};
+
+let fingerprinter = Fingerprinter::new(Redactor::default());
+let first = fingerprinter.fingerprint("worker 17 retry 3 for 192.0.2.10 failed");
+let second = fingerprinter.fingerprint("worker 4 retry 9 for 198.51.100.7 failed");
+
+assert_eq!(first.template, "worker <n> retry <n> for <ip> failed");
+assert_eq!(first.hash, second.hash);
+
+let mut book = FingerprintBook::new(1024);
+assert_eq!(book.observe(&first), Observation::New);
+assert_eq!(book.observe(&second), Observation::Known);
+assert_eq!(book.summary(10).top[0].count, 2);
+```
+
+Bounds: a line is cut at `DEFAULT_MAX_LINE_BYTES` (4096) before it is looked at, a template at `DEFAULT_MAX_TEMPLATE_BYTES` (256), and a `FingerprintBook` keeps at most `max_templates` templates (`DEFAULT_MAX_TEMPLATES`, 1024). Lines whose template does not fit are counted in `overflow_lines` and never stored, so a source that prints a new message every time cannot grow the book. `summary(top)` is ordered by count and then by hash, so it is deterministic.
 
 ## Egress policy
 

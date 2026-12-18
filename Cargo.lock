@@ -605,6 +605,7 @@ version = "0.1.0-alpha.3"
 dependencies = [
  "serde",
  "serde_json",
+ "sha2",
  "thiserror",
  "toml",
 ]
