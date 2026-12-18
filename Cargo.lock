@@ -607,6 +607,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "sysora-provider"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "sysora-secret",
+ "sysora-telemetry",
+ "thiserror",
+]
+
+[[package]]
 name = "sysora-secret"
 version = "0.1.0-alpha.3"
 dependencies = [

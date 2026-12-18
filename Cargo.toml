@@ -21,6 +21,7 @@ sysora-host = { path = "crates/host" }
 sysora-models = { path = "crates/models" }
 sysora-observers = { path = "crates/observers" }
 sysora-prompt = { path = "crates/prompt" }
+sysora-provider = { path = "crates/provider" }
 sysora-secret = { path = "crates/secret" }
 sysora-telemetry = { path = "crates/telemetry" }
 
