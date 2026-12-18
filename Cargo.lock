@@ -567,6 +567,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "sysora-graph"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "sysora-fixtures",
+ "sysora-telemetry",
+ "thiserror",
+ "toml",
+]
+
+[[package]]
 name = "sysora-host"
 version = "0.1.0-alpha.3"
 dependencies = [
