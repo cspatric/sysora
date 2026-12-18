@@ -15,7 +15,7 @@ mod repo;
 mod rev;
 mod status;
 #[cfg(test)]
-mod testkit;
+pub(crate) mod testkit;
 mod tree;
 
 pub use blame::{BlameCommit, BlameLine, BlameOptions, BlameOutcome};

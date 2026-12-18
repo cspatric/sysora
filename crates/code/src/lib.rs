@@ -1,9 +1,11 @@
 #![doc = include_str!("../README.md")]
 
 mod git;
+mod patch;
 mod path;
 mod root;
 mod search;
+mod workspace;
 
 pub use git::{
     AuthorSummary, BlameCommit, BlameLine, BlameOptions, BlameOutcome, Change, Commit, DiffOptions,
@@ -12,6 +14,11 @@ pub use git::{
     Repository, RepositoryInfo, Signature, Status, StatusEntry, StatusKind, StatusOptions, Tag,
     TreeEntry, TreeFile, TreeListing, Truncation, summarize_authors, summarize_files,
 };
+pub use patch::{
+    AppliedFile, ApplyAction, ApplyOptions, ApplyReport, FileChange, FileContent, FileKind,
+    FilePatch, Hunk, HunkLine, LineOp, MAX_CONTEXT, Patch, PatchError, PatchLimits, apply_patch,
+    diff_workspace, generate_patch, parse_patch,
+};
 pub use path::{MAX_COMPONENT_BYTES, MAX_PATH_BYTES, PathError, RelativePath, is_plain_name};
 pub use root::{
     EntryKind, Metadata, RootError, Walk, WalkEntry, WalkLimits, WorkspaceRoot, WriteMode,
@@ -19,3 +26,4 @@ pub use root::{
 pub use search::{
     SearchError, SearchMatch, SearchOptions, SearchOutcome, SearchTruncation, search_worktree,
 };
+pub use workspace::{MaterializeOptions, MaterializeReport, WorkspaceError};

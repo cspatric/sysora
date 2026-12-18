@@ -33,3 +33,23 @@ fn recent(path: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
 ## Search
 
 `search_worktree` and `Repository::search_tree` search a directory or a commit tree with a regular expression engine that runs in time linear in the input. Patterns, files, bytes, matches, line length and time are all bounded, binary files are skipped, `.git` is never entered and symbolic links are never followed. The outcome says which bound stopped the search.
+
+## Workspaces and patches
+
+- `Repository::materialize` writes a tree into an empty `WorkspaceRoot`. `.git` is never written, a symbolic link is created only when its target stays inside the workspace and every skipped link and submodule is reported.
+- `parse_patch` reads a git-style unified diff strictly: both `a/` and `b/` prefixes, hunk counts that match, only modes 100644 and 100755, no binary patches, no copies, no links or submodules, bounded size, files, hunks and lines. Every path goes through `RelativePath` before it is used, so a traversal, an absolute path, a protected `.git` spelling or an invisible character is refused at parse time.
+- `apply_patch` plans every file in memory and writes only if all of them apply. Writes go through `WorkspaceRoot`, never follow a link and replace files instead of writing through hard links. A failure while writing is rolled back. Options select a dry run, a reversal and a bounded line offset (zero by default).
+- `generate_patch` and `diff_workspace` write the same format, including renames found as exact content moves, and refuse binary files, oversized files and new links.
+
+```no_run
+use sysora_code::{ApplyOptions, PatchLimits, WorkspaceRoot, apply_patch, parse_patch};
+
+fn dry_run(root: &std::path::Path, text: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
+    let patch = parse_patch(text, &PatchLimits::default())?;
+    let workspace = WorkspaceRoot::open(root)?;
+    let options = ApplyOptions { dry_run: true, ..ApplyOptions::default() };
+    let report = apply_patch(&patch, &workspace, &options)?;
+    println!("{} files would change", report.files.len());
+    Ok(())
+}
+```
