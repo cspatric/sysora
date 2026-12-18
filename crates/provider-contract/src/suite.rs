@@ -216,14 +216,14 @@ impl Rig {
     }
 }
 
-fn ask() -> Request {
+pub fn ask() -> Request {
     Request::new(vec![
         Message::system("You observe hosts."),
         Message::user("How full is the disk?", Sensitivity::Aggregate),
     ])
 }
 
-fn with_tool(mut request: Request) -> Request {
+pub fn with_tool(mut request: Request) -> Request {
     request.tools.push(ToolSpec {
         name: "lookup_usage".to_owned(),
         description: "Return the disk usage of a path".to_owned(),
@@ -238,6 +238,40 @@ fn with_tool(mut request: Request) -> Request {
 
 fn silent() -> impl FnMut(&StreamEvent) -> ControlFlow<()> {
     |_| ControlFlow::Continue(())
+}
+
+pub fn gateway(
+    provider: Arc<dyn Provider>,
+    model: &str,
+    declared: DeclaredCapabilities,
+) -> Gateway {
+    let retry = RetryPolicy::new(1, Duration::from_millis(1), Duration::from_millis(4))
+        .expect("a valid retry policy");
+    Gateway::builder()
+        .jitter_seed(3)
+        .endpoint(EndpointSpec {
+            name: "p".to_owned(),
+            provider,
+            model: model.to_owned(),
+            class: DataClass::Local,
+            ceiling: None,
+            limits: Limits {
+                timeout: Duration::from_secs(5),
+                max_response_bytes: 1 << 20,
+                max_concurrent: 2,
+                retry,
+            },
+            declared,
+        })
+        .role(RoleSpec {
+            name: "r".to_owned(),
+            provider: "p".to_owned(),
+            model: None,
+            budget: sysora_provider::Budget::default(),
+            fallbacks: Vec::new(),
+        })
+        .build()
+        .expect("the gateway builds")
 }
 
 pub fn chat_round_trip(harness: &dyn Harness) {
@@ -497,11 +531,11 @@ pub fn no_secret_reaches_any_output(harness: &dyn Harness) {
         redactor.watch(&Secret::from_text(value));
     }
     let mut outputs: Vec<String> = Vec::new();
-    let mut rig = Rig::new(
-        harness,
-        script(harness, &["chat", "err_401", "err_400_echo", "health"]),
-        Options::default(),
-    );
+    let mut names = vec!["chat", "err_401", "err_400_echo", "health"];
+    if harness.support().discovery {
+        names.push("discovery");
+    }
+    let mut rig = Rig::new(harness, script(harness, &names), Options::default());
     let done = rig.complete(&ask()).expect("the chat succeeds");
     outputs.push(format!("{done:?} {:?}", done.response));
     for _ in 0..2 {

@@ -1,6 +1,7 @@
 #![doc = include_str!("../README.md")]
 
 pub mod live;
+mod macros;
 pub mod server;
 pub mod suite;
 pub mod transcript;

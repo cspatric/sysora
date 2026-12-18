@@ -30,7 +30,7 @@ struct ReplySpec {
     headers: BTreeMap<String, String>,
     json: Option<Value>,
     text: Option<String>,
-    sse: Option<Vec<String>>,
+    sse: Option<Vec<Value>>,
     ndjson: Option<Vec<Value>>,
     chunk_bytes: Option<usize>,
     pause_millis: Option<u64>,
@@ -105,12 +105,30 @@ fn exchange(spec: &ExchangeSpec) -> Exchange {
     }
 }
 
+fn sse_frame(frame: &Value) -> String {
+    match frame {
+        Value::String(text) => text.clone(),
+        Value::Object(map)
+            if map.len() == 2
+                && map.get("event").is_some_and(Value::is_string)
+                && map.contains_key("data") =>
+        {
+            let name = map.get("event").and_then(Value::as_str).unwrap_or_default();
+            let data = map.get("data").map(Value::to_string).unwrap_or_default();
+            format!("event: {name}\ndata: {data}")
+        }
+        other => format!("data: {other}"),
+    }
+}
+
 fn reply(spec: &ReplySpec) -> Reply {
     let (bytes, content_type) = if let Some(value) = &spec.json {
         (value.to_string().into_bytes(), "application/json")
     } else if let Some(frames) = &spec.sse {
-        let mut text = frames.join("\n\n");
-        text.push_str("\n\n");
+        let mut text = String::new();
+        for frame in frames {
+            let _ = write!(text, "{}\n\n", sse_frame(frame));
+        }
         (text.into_bytes(), "text/event-stream")
     } else if let Some(lines) = &spec.ndjson {
         let mut text = String::new();
@@ -153,13 +171,20 @@ mod tests {
         ]},
         "stream": {"exchanges": [
             {"reply": {"sse": ["data: one", "data: two"], "chunk_bytes": 5}}
+        ]},
+        "structured": {"exchanges": [
+            {"reply": {"sse": [
+                {"event": "message_start", "data": {"type": "message_start"}},
+                {"delta": "text"},
+                "data: [DONE]"
+            ]}}
         ]}
     }"#;
 
     #[test]
     fn a_transcript_becomes_scripted_exchanges_with_substitutions() {
         let transcripts = Transcripts::parse(SAMPLE, &[("KEY", "k-1")]);
-        assert_eq!(transcripts.names(), ["chat", "stream"]);
+        assert_eq!(transcripts.names(), ["chat", "stream", "structured"]);
         let chat = transcripts.script("chat");
         assert_eq!(chat.len(), 1);
         assert_eq!(chat[0].expect.headers, [("authorization".to_owned(), "Bearer k-1".to_owned())]);
@@ -182,6 +207,19 @@ mod tests {
         let joined: Vec<u8> = chunks.iter().flat_map(|chunk| chunk.data.clone()).collect();
         assert_eq!(String::from_utf8(joined).unwrap(), "data: one\n\ndata: two\n\n");
         assert!(chunks.iter().all(|chunk| chunk.data.len() <= 5));
+    }
+
+    #[test]
+    fn a_frame_can_be_text_an_event_with_data_or_plain_data() {
+        let transcripts = Transcripts::parse(SAMPLE, &[]);
+        let structured = transcripts.script("structured");
+        let Body::Bytes(bytes) = &structured[0].reply.body else {
+            panic!("expected bytes");
+        };
+        assert_eq!(
+            String::from_utf8(bytes.clone()).unwrap(),
+            "event: message_start\ndata: {\"type\":\"message_start\"}\n\ndata: {\"delta\":\"text\"}\n\ndata: [DONE]\n\n"
+        );
     }
 
     #[test]

@@ -11,7 +11,7 @@ The crate has four parts.
 | `suite` | The scenarios every adapter runs through a `Gateway` and checks against the same neutral expectations: a chat, a tool call and its result, streaming text and streaming tool calls, the mapping of HTTP statuses to the error taxonomy, redaction of an error that echoes the key, retries and the audit, replies that are invalid, too large or never finish, an endpoint that is not there, health and discovery, a key that is read again when it is used, and an adversarial check that no secret value reaches any output. |
 | `live` | An optional suite that talks to a real endpoint when `SYSORA_LIVE_<ADAPTER>_ENDPOINT` and `SYSORA_LIVE_<ADAPTER>_MODEL` are set, and reports that it was skipped otherwise. |
 
-An adapter implements `Harness`, ships its transcripts and calls the scenarios from its own tests.
+An adapter implements `Harness`, ships its transcripts and runs every scenario from its own tests with one line, `contract_tests!(Harness)`, which expands to one test per scenario.
 
 ```rust
 use sysora_provider_contract::{Body, Exchange, Expect, MockServer, Reply};
