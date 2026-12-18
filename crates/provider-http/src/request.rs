@@ -23,6 +23,7 @@ pub struct Request<'a> {
     pub url: &'a str,
     pub headers: Vec<(&'a str, HeaderValue<'a>)>,
     pub body: Option<&'a [u8]>,
+    pub watched: Vec<&'a Secret>,
     pub timeout: Duration,
     pub max_response_bytes: usize,
     pub cancel: &'a Cancel,
@@ -40,6 +41,7 @@ impl<'a> Request<'a> {
             url,
             headers: Vec::new(),
             body: None,
+            watched: Vec::new(),
             timeout,
             max_response_bytes,
             cancel,
@@ -58,6 +60,7 @@ impl<'a> Request<'a> {
             url,
             headers: vec![("content-type", HeaderValue::Plain("application/json"))],
             body: Some(body),
+            watched: Vec::new(),
             timeout,
             max_response_bytes,
             cancel,
@@ -79,6 +82,12 @@ impl<'a> Request<'a> {
     #[must_use]
     pub fn secret_header(mut self, name: &'a str, secret: &'a Secret) -> Self {
         self.headers.push((name, HeaderValue::Secret(secret)));
+        self
+    }
+
+    #[must_use]
+    pub fn watch(mut self, secret: &'a Secret) -> Self {
+        self.watched.push(secret);
         self
     }
 
@@ -140,6 +149,18 @@ mod tests {
                 .secret_header("x-api-key", &secret);
         assert!(keyed.carries_secret());
         assert!(!format!("{keyed:?}").contains("0123456789"));
+    }
+
+    #[test]
+    fn a_watched_value_is_not_a_header_and_never_prints() {
+        let cancel = Cancel::new();
+        let secret = Secret::from_text("AKIAEXAMPLE0123456789");
+        let request =
+            Request::get("http://127.0.0.1/", Duration::from_secs(1), 10, &cancel).watch(&secret);
+        assert_eq!(request.watched.len(), 1);
+        assert!(request.headers.is_empty());
+        assert!(!request.carries_secret());
+        assert!(!format!("{request:?}").contains("0123456789"));
     }
 
     #[test]

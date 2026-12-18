@@ -42,6 +42,22 @@ pub fn check_url(url: &str, carries_secret: bool) -> Result<(), ProviderError> {
     Ok(())
 }
 
+pub fn host_header(url: &str) -> Result<String, ProviderError> {
+    let uri: Uri = url.parse().map_err(|_| refuse("the endpoint URL is not valid"))?;
+    let default = match uri.scheme_str() {
+        Some("https") => 443,
+        Some("http") => 80,
+        _ => return Err(refuse("the endpoint URL must start with http:// or https://")),
+    };
+    let Some(authority) = uri.authority() else {
+        return Err(refuse("the endpoint URL has no host"));
+    };
+    Ok(match authority.port_u16() {
+        Some(port) if port != default => format!("{}:{port}", authority.host()),
+        _ => authority.host().to_owned(),
+    })
+}
+
 pub fn encode_segment(text: &str) -> String {
     let mut encoded = String::with_capacity(text.len());
     for byte in text.bytes() {
@@ -62,7 +78,29 @@ pub fn join(base: &str, path: &str) -> String {
 mod tests {
     use sysora_provider::ErrorKind;
 
-    use super::{check_url, encode_segment, is_loopback_host, join};
+    use super::{check_url, encode_segment, host_header, is_loopback_host, join};
+
+    #[test]
+    fn the_host_header_carries_a_port_only_when_it_is_not_the_default_of_the_scheme() {
+        let cases = [
+            (
+                "https://bedrock-runtime.us-east-1.amazonaws.com",
+                "bedrock-runtime.us-east-1.amazonaws.com",
+            ),
+            ("https://example.com:443/v1", "example.com"),
+            ("https://example.com:8443/v1", "example.com:8443"),
+            ("http://example.com:80", "example.com"),
+            ("http://127.0.0.1:11434", "127.0.0.1:11434"),
+            ("http://[::1]:8080", "[::1]:8080"),
+            ("http://[::1]", "[::1]"),
+        ];
+        for (url, expected) in cases {
+            assert_eq!(host_header(url).unwrap(), expected, "{url}");
+        }
+        for url in ["ftp://example.com", "example.com", "/path", "https://"] {
+            assert_eq!(host_header(url).unwrap_err().kind(), ErrorKind::Misconfigured, "{url}");
+        }
+    }
 
     #[test]
     fn a_path_segment_keeps_unreserved_characters_and_encodes_the_rest() {

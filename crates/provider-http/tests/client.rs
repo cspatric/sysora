@@ -172,6 +172,69 @@ fn an_error_body_that_echoes_the_credential_is_redacted_and_bounded() {
 }
 
 #[test]
+fn a_watched_value_that_is_not_a_header_is_redacted_from_an_error_body() {
+    let id = "AKIAEXAMPLE0123456789";
+    let body = format!("the access key {id} is not known");
+    let reply = Reply { status: 403, headers: Vec::new(), body: Body::Bytes(body.into_bytes()) };
+    let server = MockServer::start(vec![exchange(Expect::default(), reply)]);
+    let url = server.url();
+    let watched = Secret::from_text(id);
+    let cancel = Cancel::new();
+    let (timeout, max) = limits();
+    let error = HttpClient::new()
+        .send(&Request::get(&url, timeout, max, &cancel).watch(&watched))
+        .unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Unauthorized);
+    assert!(!format!("{error} {error:?}").contains(id), "{error}");
+    server.finish();
+    let reply = Reply { status: 400, headers: Vec::new(), body: Body::Bytes(body_for(id)) };
+    let server = MockServer::start(vec![exchange(Expect::default(), reply)]);
+    let url = server.url();
+    let error = HttpClient::new()
+        .send(&Request::get(&url, timeout, max, &cancel).watch(&watched))
+        .unwrap_err();
+    assert!(!error.message().contains(id), "{error}");
+    assert!(error.message().contains("[redacted]"), "{error}");
+    server.finish();
+}
+
+fn body_for(id: &str) -> Vec<u8> {
+    format!("{{\"message\": \"unknown access key {id}\"}}").into_bytes()
+}
+
+#[test]
+fn an_explicit_host_header_replaces_the_default_one_and_is_sent_once() {
+    let server = MockServer::start(vec![exchange(Expect::default(), ok_json(&json!({})))]);
+    let url = server.url();
+    let cancel = Cancel::new();
+    let (timeout, max) = limits();
+    let request = Request::get(&url, timeout, max, &cancel).header("host", "signed.example.test");
+    assert!(HttpClient::new().send(&request).is_ok());
+    let received = server.finish();
+    let hosts: Vec<&str> = received[0]
+        .headers
+        .iter()
+        .filter(|(name, _)| name == "host")
+        .map(|(_, value)| value.as_str())
+        .collect();
+    assert_eq!(hosts, ["signed.example.test"]);
+}
+
+#[test]
+fn without_an_explicit_host_header_the_default_matches_what_host_header_computes() {
+    let server = MockServer::start(vec![exchange(Expect::default(), ok_json(&json!({})))]);
+    let url = server.url();
+    let cancel = Cancel::new();
+    let (timeout, max) = limits();
+    assert!(HttpClient::new().send(&Request::get(&url, timeout, max, &cancel)).is_ok());
+    let received = server.finish();
+    assert_eq!(
+        received[0].header("host"),
+        Some(sysora_provider_http::host_header(&url).unwrap().as_str())
+    );
+}
+
+#[test]
 fn a_redirect_is_not_followed_so_the_credential_stays_with_its_host() {
     let reply = Reply {
         status: 302,

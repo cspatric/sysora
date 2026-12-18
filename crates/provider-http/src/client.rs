@@ -184,6 +184,9 @@ fn redactor_for(request: &Request<'_>) -> Redactor {
             redactor.watch(secret);
         }
     }
+    for secret in &request.watched {
+        redactor.watch(secret);
+    }
     redactor
 }
 
