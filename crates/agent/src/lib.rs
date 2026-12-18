@@ -1,15 +1,22 @@
 #![doc = include_str!("../README.md")]
 
 mod agent;
+mod announce;
 mod budget;
 mod cadence;
+mod caps;
 mod config;
 mod error;
+mod flow;
 mod governor;
 mod jsonl;
+mod meter;
 pub mod metric;
 mod models;
+mod planner;
+mod profile;
 mod publisher;
+mod queue;
 mod recorder;
 mod replay;
 mod schedule;
@@ -19,30 +26,34 @@ mod status;
 mod tick;
 mod trace;
 
-pub use agent::{Agent, AgentBuilder};
+pub use agent::{Agent, AgentBuilder, Exit};
 pub use budget::{BudgetConfig, BudgetProblem};
-pub use cadence::{
-    AdaptiveSettings, Cadence, MAX_MULTIPLE, ScheduleConfig, SchedulePolicy, ScheduleProblem,
-    SourceOverride,
-};
+pub use cadence::{Cadence, MAX_MULTIPLE, ScheduleConfig, ScheduleProblem, SourceOverride};
 pub use config::{
     AgentSection, Config, LogFormat, LoggingConfig, ModelsConfig, RecorderConfig, SinkConfig,
     StatusConfig, StoreConfig,
 };
 pub use error::{AgentError, ConfigError, ConfigProblem, SinkError, StatusError, TraceError};
+pub use flow::{
+    FlowConfig, FlowProblem, MAX_FLUSH_TIMEOUT, MAX_SETTLE, MAX_SINK_QUEUE_RECORDS,
+    RECORD_BYTES_ESTIMATE, SinkFlow,
+};
 pub use governor::{
     Change, ExitRequest, Governor, GovernorReport, Level, Limits, Pressure, Reading, Stretch,
     WindowSummary,
 };
 pub use jsonl::{JsonLinesSink, RotatingFile};
 pub use models::ModelsStatus;
+pub use profile::{EMA_WEIGHT, Stage, StageReport};
 pub use publisher::SinkStatus;
+pub use queue::DropPolicy;
 pub use recorder::RecorderStatus;
 pub use replay::{ReplayReport, replay};
 pub use shutdown::Shutdown;
 pub use sink::{Header, MemorySink, RECORD_SCHEMA, Record, Resource, Sink};
 pub use status::{
-    CollectorReport, CollectorState, Liveness, StatusFile, StatusReport, StoreReport,
+    CapReport, CollectorReport, CollectorState, GovernorStatus, Liveness, Measured, Shed,
+    SourceSchedule, StatusFile, StatusReport, StoreReport,
 };
 pub use tick::TickReport;
 pub use trace::{Observation, TRACE_SCHEMA, TraceHeader, TraceReader, TraceStats, TraceWriter};

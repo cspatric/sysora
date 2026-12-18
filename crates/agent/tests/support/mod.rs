@@ -41,6 +41,15 @@ impl FakeHost {
         );
     }
 
+    pub fn set_usage(&self, cpu_ticks: u64, rss_bytes: u64) {
+        let page = u64::try_from(rustix::param::page_size()).unwrap();
+        self.write(
+            "proc/self/stat",
+            &format!("1 (sysora) S 0 0 0 0 0 0 0 0 0 0 {cpu_ticks} 0 0 0 0 0 0 0 0 0 0 0\n"),
+        );
+        self.write("proc/self/statm", &format!("100 {} 0 0 0 0 0\n", rss_bytes / page));
+    }
+
     pub fn config(&self) -> Config {
         Config {
             paths: HostPaths::under(self.root()),

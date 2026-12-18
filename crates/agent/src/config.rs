@@ -9,7 +9,7 @@ use sysora_event_engine::StoreLimits;
 use sysora_host::HostPaths;
 use sysora_observers::ObserversConfig;
 
-use crate::{BudgetConfig, ConfigError, ConfigProblem, ScheduleConfig};
+use crate::{BudgetConfig, ConfigError, ConfigProblem, FlowConfig, ScheduleConfig};
 
 const MINIMUM_INTERVAL: Duration = Duration::from_secs(1);
 const LOG_LEVELS: [&str; 5] = ["error", "warn", "info", "debug", "trace"];
@@ -161,6 +161,7 @@ pub struct Config {
     pub logging: LoggingConfig,
     pub schedule: ScheduleConfig,
     pub budget: BudgetConfig,
+    pub flow: FlowConfig,
 }
 
 impl Default for Config {
@@ -178,6 +179,7 @@ impl Default for Config {
             logging: LoggingConfig::default(),
             schedule: ScheduleConfig::default(),
             budget: BudgetConfig::default(),
+            flow: FlowConfig::default(),
         }
     }
 }
@@ -249,6 +251,7 @@ impl Config {
         self.observers.validate()?;
         self.schedule.validate()?;
         self.budget.validate()?;
+        self.flow.validate()?;
         Ok(())
     }
 }

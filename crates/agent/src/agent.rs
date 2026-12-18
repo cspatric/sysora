@@ -1,3 +1,4 @@
+use std::collections::{BTreeMap, VecDeque};
 use std::fmt;
 use std::process;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -7,20 +8,41 @@ use sysora_cloud::{Environment, Sources};
 use sysora_collectors::{CapabilityChange, CollectorSet, Discontinuity};
 use sysora_event_engine::SeriesStore;
 use sysora_observers::{
-    Finding, Incident, IncidentChange, IncidentEvent, IncidentTracker, Observer, Pipeline, Update,
+    Finding, Incident, IncidentChange, IncidentEvent, IncidentTracker, Observer, ObserverStats,
+    Pipeline, Update,
 };
-use sysora_telemetry::{CapabilityState, Sample, Timestamp};
+use sysora_telemetry::{CapabilityState, Sample, Timestamp, count_as_f64, lossy_f64};
 use tracing::{debug, info, warn};
 
-use crate::metric::{LastTick, Vitals};
+use crate::announce::finding_of;
+use crate::caps::{self, Caps};
+use crate::meter::SelfMeter;
+use crate::metric::{
+    BUDGET_RATIO, GovernorVitals, Labeled, LastTick, MODEL_INFERENCES_TOTAL, MODEL_LATENCY_SECONDS,
+    SINK_DROPPED_TOTAL, SINK_LATENCY_SECONDS, SINK_QUEUE_DEPTH, Vitals,
+};
+use crate::planner::Planner;
+use crate::profile::{Profile, Stage, Stopwatch};
 use crate::publisher::Publisher;
 use crate::recorder::Recorder;
 use crate::schedule::Schedule;
-use crate::status::{CollectorReport, StoreReport};
+use crate::status::{CollectorReport, GovernorStatus, Measured, Shed, SourceSchedule, StoreReport};
 use crate::{
-    AgentError, Config, ConfigError, Header, ModelsStatus, Observation, Record, Resource, Shutdown,
-    Sink, SinkConfig, StatusFile, StatusReport, TickReport, TraceHeader, models,
+    AgentError, Change, Config, ConfigError, ExitRequest, Governor, Header, Level, ModelsStatus,
+    Observation, Reading, Record, Resource, Shutdown, Sink, SinkConfig, StatusFile, StatusReport,
+    TickReport, TraceHeader, models,
 };
+
+const AGENT_OWNER: &str = "agent";
+const OBSERVERS_OWNER: &str = "observers";
+const MODEL_PREFIX: &str = "model:";
+const RECENT_CHANGES: usize = 16;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Exit {
+    Signal,
+    Governor(ExitRequest),
+}
 
 pub struct AgentBuilder {
     config: Config,
@@ -66,6 +88,7 @@ impl AgentBuilder {
             config.sinks.clear();
             config.status.enabled = false;
             config.recorder.enabled = false;
+            config.budget.governor = false;
         }
         config.validate().map_err(ConfigError::Invalid)?;
         let environment = environment
@@ -78,6 +101,7 @@ impl AgentBuilder {
         let mut sinks =
             config.sinks.iter().map(SinkConfig::build).collect::<Result<Vec<_>, _>>()?;
         sinks.extend(extra);
+        let publisher = Publisher::new(sinks, &config.flow).map_err(AgentError::Workers)?;
         let status_file = config.status.enabled.then(|| StatusFile::new(&config.status.path));
         let (started_at, boot_id, resource) = if let Some(header) = &replay {
             (header.started_at, header.boot_id.clone(), header.resource.clone())
@@ -99,12 +123,20 @@ impl AgentBuilder {
                 Recorder::open(&config.recorder, header)
             })
             .transpose()?;
+        let mut collectors = config.collectors.build();
+        let mut store = SeriesStore::new(config.store.limits());
+        let mut planner =
+            Planner::new(collectors.sources(), &config.schedule, config.agent.interval);
+        planner.apply(Level::Normal, &mut collectors, &mut store);
+        let governor =
+            Governor::new(&config.budget, config.agent.interval, models.status.used_bytes());
+        let caps = declared_caps(&config);
         Ok(Agent {
             resource,
-            collectors: config.collectors.build(),
-            store: SeriesStore::new(config.store.limits()),
+            collectors,
+            store,
             incidents: IncidentTracker::new(config.observers.incidents.clone()),
-            publisher: Publisher::new(sinks),
+            publisher,
             models: models.status,
             status_file,
             status_failing: false,
@@ -116,6 +148,16 @@ impl AgentBuilder {
             last_tick: None,
             pipeline,
             environment,
+            meter: SelfMeter::new(config.paths.clone()),
+            planner,
+            governor,
+            profile: Profile::default(),
+            caps,
+            models_seen: BTreeMap::new(),
+            changes: VecDeque::new(),
+            models_paused: false,
+            sink_errors_seen: 0,
+            stopped_reason: None,
             config,
         })
     }
@@ -151,6 +193,16 @@ pub struct Agent {
     sequence: u64,
     ticks: u64,
     last_tick: Option<TickReport>,
+    meter: SelfMeter,
+    planner: Planner,
+    governor: Governor,
+    profile: Profile,
+    caps: Caps,
+    models_seen: BTreeMap<String, u64>,
+    changes: VecDeque<Change>,
+    models_paused: bool,
+    sink_errors_seen: u64,
+    stopped_reason: Option<String>,
 }
 
 impl Agent {
@@ -198,45 +250,91 @@ impl Agent {
         self.snapshot(at, true)
     }
 
+    pub fn governor(&self) -> &Governor {
+        &self.governor
+    }
+
+    pub fn level(&self) -> Level {
+        self.governor.level()
+    }
+
+    pub fn request_collection(&mut self, collector: &str) -> bool {
+        self.collectors.request(collector)
+    }
+
     pub fn tick(&mut self, at: Timestamp) -> TickReport {
         let started = Instant::now();
+        let interval = self.config.agent.interval;
+        let collecting = Stopwatch::start();
         let collection = self.collectors.collect(&self.config.paths, at);
+        self.profile.record(Stage::Collect, collecting.lap(), interval);
         let mut collector_errors = 0;
         for failure in collection.failures.iter().filter(|failure| !failure.unavailable) {
             collector_errors += 1;
             warn!(collector = failure.collector, message = %failure.message, "a collector failed");
         }
         collection.changes.iter().for_each(log_capability_change);
-        let mut samples = collection.samples;
-        samples.extend(self.vitals().samples(at));
-        if let Some(recorder) = &mut self.recorder {
-            recorder.record(at, &samples, &collection.discontinuities);
+        for capped in &collection.capped {
+            if let Some(cap) = collector_cap(capped.collector) {
+                self.caps.add(cap, u64::try_from(capped.not_measured).unwrap_or(u64::MAX));
+            }
         }
-        self.analyze(at, &samples, &collection.discontinuities, collector_errors, started)
+        let mut owners: Vec<(&'static str, usize)> = collection
+            .runs
+            .iter()
+            .filter(|run| run.samples > 0)
+            .map(|run| (run.collector, run.samples))
+            .collect();
+        let discontinuities = collection.discontinuities;
+        let mut samples = collection.samples;
+        let vitals = self.vitals().samples(at);
+        owners.push((AGENT_OWNER, vitals.len()));
+        samples.extend(vitals);
+        if let Some(recorder) = &mut self.recorder {
+            recorder.record(at, &samples, &discontinuities);
+        }
+        let mut report =
+            self.analyze(at, &samples, &owners, &discontinuities, collector_errors, started);
+        self.settle(at, &mut report);
+        report
     }
 
     pub fn replay(&mut self, observation: &Observation) -> TickReport {
         let started = Instant::now();
-        self.analyze(observation.at, &observation.samples, &observation.discontinuities, 0, started)
+        let report = self.analyze(
+            observation.at,
+            &observation.samples,
+            &[],
+            &observation.discontinuities,
+            0,
+            started,
+        );
+        self.last_tick = Some(report);
+        self.write_status(observation.at, true);
+        report
     }
 
     fn analyze(
         &mut self,
         at: Timestamp,
         samples: &[Sample],
+        owners: &[(&str, usize)],
         interruptions: &[Discontinuity],
         collector_errors: usize,
         started: Instant,
     ) -> TickReport {
+        let interval = self.config.agent.interval;
+        let storing = Stopwatch::start();
         for discontinuity in interruptions {
             self.store.interrupt(&discontinuity.key, at, discontinuity.reason);
         }
         let discontinuities = interruptions.len();
-        self.store.ingest(samples);
-        let interval = self.config.agent.interval;
+        self.ingest(samples, owners);
+        let mut store_lap = storing.lap();
+        let evaluating = Stopwatch::start();
         let update = Update::new(at, samples, &self.store).max_age(interval + interval / 2);
         let output = self.pipeline.observe(&update);
-        self.store.ingest(&output.samples);
+        self.store.ingest_owned(OBSERVERS_OWNER, &output.samples);
         for fault in &output.faults {
             warn!(observer = %fault.observer, message = %fault.message, "an observer failed");
         }
@@ -245,9 +343,18 @@ impl Agent {
         let observer_faults = output.faults.len();
         let findings = output.findings.len();
         let incident_events = events.len();
+        self.profile.record(Stage::Evaluate, evaluating.lap(), interval);
+        let delivering = Stopwatch::start();
         let records = self.records(output.findings, events);
-        let sink_errors = self.publisher.publish(&records);
+        self.publisher.publish(&records);
+        let workers = self.publisher.take_worker_cpu();
+        self.profile.record_with(Stage::Deliver, delivering.lap(), workers, interval);
+        let sink_errors = self.take_sink_errors();
+        let evicting = Stopwatch::start();
         self.store.evict_stale(at, self.config.store.stale_after);
+        store_lap = store_lap.plus(evicting.lap());
+        self.profile.record(Stage::Store, store_lap, interval);
+        self.count_caps();
         self.ticks += 1;
         let report = TickReport {
             at,
@@ -260,8 +367,6 @@ impl Agent {
             sink_errors,
             duration: started.elapsed(),
         };
-        self.last_tick = Some(report);
-        self.write_status(at, true);
         debug!(
             samples = report.samples,
             findings = report.findings,
@@ -272,7 +377,76 @@ impl Agent {
         report
     }
 
-    pub fn run(&mut self, shutdown: &Shutdown) {
+    fn ingest(&mut self, samples: &[Sample], owners: &[(&str, usize)]) {
+        let mut rest = samples;
+        for (owner, count) in owners {
+            let (batch, tail) = rest.split_at(rest.len().min(*count));
+            self.store.ingest_owned(owner, batch);
+            rest = tail;
+        }
+        self.store.ingest(rest);
+    }
+
+    fn take_sink_errors(&mut self) -> usize {
+        let errors = self.publisher.errors();
+        let fresh = errors.saturating_sub(self.sink_errors_seen);
+        self.sink_errors_seen = errors;
+        usize::try_from(fresh).unwrap_or(usize::MAX)
+    }
+
+    fn count_caps(&mut self) {
+        let totals = self.store.totals();
+        self.caps.raise_to(caps::STORE_SERIES, totals.rejected_by_series_limit);
+        self.caps.raise_to(caps::STORE_OWNER_QUOTA, totals.rejected_by_owner_quota);
+        self.caps.raise_to(caps::SINK_QUEUE, self.publisher.dropped());
+    }
+
+    fn settle(&mut self, at: Timestamp, report: &mut TickReport) {
+        let usage = self.meter.read(at);
+        let reading = Reading {
+            cpu_seconds: usage.cpu_seconds,
+            wall: usage.wall,
+            rss_bytes: usage.rss_bytes,
+            round: report.duration,
+            queue_fill: self.publisher.fullest(),
+        };
+        if let Some(change) = self.governor.observe(&reading, at) {
+            self.announce(change, at, report);
+        }
+        self.last_tick = Some(*report);
+        let writing = Stopwatch::start();
+        self.write_status(at, true);
+        self.profile.record(Stage::Status, writing.lap(), self.config.agent.interval);
+    }
+
+    fn announce(&mut self, change: Change, at: Timestamp, report: &mut TickReport) {
+        log_level_change(&change);
+        self.apply_level(change.to);
+        let finding = finding_of(&change);
+        if self.changes.len() >= RECENT_CHANGES {
+            self.changes.pop_front();
+        }
+        self.changes.push_back(change);
+        let events = self.incidents.record(at, std::slice::from_ref(&finding));
+        events.iter().for_each(log_incident);
+        report.findings += 1;
+        report.incident_events += events.len();
+        let records = self.records(vec![finding], events);
+        self.publisher.publish(&records);
+        report.sink_errors += self.take_sink_errors();
+    }
+
+    fn apply_level(&mut self, level: Level) {
+        let applied = self.planner.apply(level, &mut self.collectors, &mut self.store);
+        let pause_models = !level.runs_models();
+        if pause_models != self.models_paused {
+            self.pipeline.set_paused(MODEL_PREFIX, pause_models);
+            self.models_paused = pause_models;
+        }
+        debug!(level = %level, changed = applied.changed, paused = applied.paused, "the plan was applied");
+    }
+
+    pub fn run(&mut self, shutdown: &Shutdown) -> Exit {
         info!(
             version = env!("CARGO_PKG_VERSION"),
             interval = ?self.config.agent.interval,
@@ -283,13 +457,24 @@ impl Agent {
         );
         self.write_status(Timestamp::now(), true);
         let mut schedule = Schedule::new(Instant::now(), self.config.agent.interval);
-        while !shutdown.wait(schedule.due_in(Instant::now())) {
+        let exit = loop {
+            if shutdown.wait(schedule.due_in(Instant::now())) {
+                break Exit::Signal;
+            }
             self.tick(Timestamp::now());
+            if let Some(request) = self.governor.exit_request() {
+                warn!(reason = %request.reason, "the governor asked the agent to stop");
+                break Exit::Governor(request.clone());
+            }
             if schedule.advance(Instant::now()) {
                 warn!(interval = ?self.config.agent.interval, "a round took longer than the interval, missed rounds were skipped");
             }
+        };
+        if let Exit::Governor(request) = &exit {
+            self.stopped_reason = Some(request.reason.clone());
         }
         self.stop();
+        exit
     }
 
     pub fn stop(&mut self) {
@@ -298,9 +483,14 @@ impl Agent {
         info!(ticks = self.ticks, "the agent stopped");
     }
 
-    fn vitals(&self) -> Vitals {
+    fn vitals(&mut self) -> Vitals {
         let stats = self.pipeline.stats();
         let totals = self.store.totals();
+        let mut labeled = self.profile.labeled();
+        labeled.extend(self.caps.labeled());
+        labeled.extend(self.flow_labeled());
+        labeled.extend(self.model_labeled(&stats));
+        labeled.extend(self.budget_labeled());
         Vitals {
             last_tick: self.last_tick.map(|tick| LastTick {
                 duration: tick.duration,
@@ -317,7 +507,88 @@ impl Agent {
             open_incidents: self.incidents.open_count(),
             models_loaded: self.models.loaded_count(),
             models_rejected: self.models.rejected_count(),
+            governor: Some(GovernorVitals {
+                level: self.governor.level().number(),
+                transitions: self.governor.transitions(),
+            }),
+            sources_paused: self.paused_sources(),
+            labeled,
         }
+    }
+
+    fn paused_sources(&self) -> usize {
+        self.collectors.status().iter().filter(|status| status.pause.is_some()).count()
+    }
+
+    fn flow_labeled(&self) -> Vec<Labeled> {
+        let mut labeled = Vec::new();
+        for flow in self.publisher.flows() {
+            labeled.push(Labeled::new(
+                &SINK_QUEUE_DEPTH,
+                "sink",
+                flow.name.clone(),
+                count_as_f64(flow.depth),
+            ));
+            labeled.push(Labeled::new(
+                &SINK_DROPPED_TOTAL,
+                "sink",
+                flow.name.clone(),
+                lossy_f64(flow.dropped),
+            ));
+            if let Some(micros) = flow.last_latency_micros {
+                labeled.push(Labeled::new(
+                    &SINK_LATENCY_SECONDS,
+                    "sink",
+                    flow.name,
+                    lossy_f64(micros) / 1_000_000.0,
+                ));
+            }
+        }
+        labeled
+    }
+
+    fn model_labeled(&mut self, stats: &[ObserverStats]) -> Vec<Labeled> {
+        let mut labeled = Vec::new();
+        for observer in stats {
+            let Some(id) = observer.name.strip_prefix(MODEL_PREFIX) else {
+                continue;
+            };
+            labeled.push(Labeled::new(
+                &MODEL_INFERENCES_TOTAL,
+                "model",
+                id,
+                lossy_f64(observer.evaluated),
+            ));
+            let before = self.models_seen.insert(observer.name.clone(), observer.evaluated);
+            if before.is_some_and(|seen| observer.evaluated > seen) {
+                labeled.push(Labeled::new(
+                    &MODEL_LATENCY_SECONDS,
+                    "model",
+                    id,
+                    lossy_f64(observer.last_duration_micros) / 1_000_000.0,
+                ));
+            }
+        }
+        labeled
+    }
+
+    fn budget_labeled(&self) -> Vec<Labeled> {
+        let Some(window) = self.governor.last_window() else {
+            return Vec::new();
+        };
+        let limits = self.governor.limits();
+        let queue = window.queue_fill / limits.queue_fill.max(f64::MIN_POSITIVE);
+        [
+            ("cpu", window.cpu_ratio),
+            ("memory", window.memory_ratio),
+            ("round", Some(window.round_ratio)),
+            ("queue", Some(queue)),
+        ]
+        .into_iter()
+        .filter_map(|(resource, ratio)| {
+            ratio.map(|ratio| Labeled::new(&BUDGET_RATIO, "resource", resource, ratio))
+        })
+        .collect()
     }
 
     fn header(&mut self) -> Header {
@@ -339,17 +610,19 @@ impl Agent {
     }
 
     fn snapshot(&self, at: Timestamp, running: bool) -> StatusReport {
+        let interval = self.config.agent.interval;
+        let collectors = self.collectors.status();
         StatusReport {
             version: env!("CARGO_PKG_VERSION").to_owned(),
             running,
             pid: Some(process::id()),
             started_at: self.started_at,
             updated_at: at,
-            interval: self.config.agent.interval,
+            interval,
             ticks: self.ticks,
             environment: self.environment.clone(),
             last_tick: self.last_tick,
-            collectors: self.collectors.status().iter().map(CollectorReport::from).collect(),
+            collectors: collectors.iter().map(CollectorReport::from).collect(),
             capabilities: self.collectors.capabilities().reports(),
             observers: self.pipeline.stats(),
             models: self.models.clone(),
@@ -357,6 +630,27 @@ impl Agent {
             recorder: self.recorder.as_ref().map(Recorder::status),
             store: StoreReport::of(&self.store),
             incidents: self.incidents.open_incidents().cloned().collect(),
+            governor: Some(self.governor_status()),
+            schedule: collectors
+                .iter()
+                .map(|status| SourceSchedule::of(status, interval))
+                .collect(),
+            flow: self.publisher.flows(),
+            stages: self.profile.reports(),
+            caps: self.caps.reports(),
+            stopped_reason: self.stopped_reason.clone(),
+        }
+    }
+
+    fn governor_status(&self) -> GovernorStatus {
+        GovernorStatus {
+            report: self.governor.report(),
+            measured: Measured {
+                cpu: self.meter.measures_cpu(),
+                memory: self.meter.measures_memory(),
+            },
+            shed: Shed { models: self.models_paused, tiers: false },
+            recent: self.changes.iter().cloned().collect(),
         }
     }
 
@@ -410,6 +704,37 @@ fn boot_id(started_at: Timestamp) -> String {
     static BOOTS: AtomicU64 = AtomicU64::new(0);
     let boot = BOOTS.fetch_add(1, Ordering::Relaxed);
     format!("{:x}-{:x}-{boot:x}", started_at.as_unix_millis(), process::id())
+}
+
+fn declared_caps(config: &Config) -> Caps {
+    let mut caps = Caps::default();
+    let limit = |value: usize| u64::try_from(value).unwrap_or(u64::MAX);
+    caps.declare(caps::STORE_SERIES, limit(config.store.max_series));
+    caps.declare(caps::SINK_QUEUE, limit(config.flow.sink_queue_records));
+    let collectors = &config.collectors;
+    caps.declare(caps::FILESYSTEM_MOUNTS, limit(collectors.filesystem.max_mounts));
+    caps.declare(caps::CGROUP_CGROUPS, limit(collectors.cgroup.max_cgroups));
+    caps.declare(caps::DISK_DEVICES, limit(collectors.disk.max_devices));
+    caps.declare(caps::NETWORK_INTERFACES, limit(collectors.network.max_interfaces));
+    caps
+}
+
+fn collector_cap(collector: &str) -> Option<&'static str> {
+    match collector {
+        "filesystem" => Some(caps::FILESYSTEM_MOUNTS),
+        "cgroup" => Some(caps::CGROUP_CGROUPS),
+        "disk" => Some(caps::DISK_DEVICES),
+        "network" => Some(caps::NETWORK_INTERFACES),
+        _ => None,
+    }
+}
+
+fn log_level_change(change: &Change) {
+    if change.to > change.from {
+        warn!(from = %change.from, to = %change.to, reason = %change.reason, "the governor degraded the agent");
+    } else {
+        info!(from = %change.from, to = %change.to, reason = %change.reason, "the governor restored the agent");
+    }
 }
 
 fn log_capability_change(change: &CapabilityChange) {

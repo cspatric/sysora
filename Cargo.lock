@@ -480,6 +480,7 @@ dependencies = [
 name = "sysora-agent"
 version = "0.1.0-alpha.3"
 dependencies = [
+ "rustix",
  "safetensors",
  "serde",
  "serde_json",

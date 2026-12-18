@@ -30,6 +30,13 @@ impl ModelsStatus {
             _ => 0,
         }
     }
+
+    pub fn used_bytes(&self) -> u64 {
+        match self {
+            Self::Loaded(summary) => u64::try_from(summary.used_bytes).unwrap_or(u64::MAX),
+            _ => 0,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -150,6 +157,8 @@ mod tests {
         assert_eq!(status.rejected_count(), 1);
         assert_eq!(status.loaded_count(), 0);
         assert_eq!(ModelsStatus::Disabled.rejected_count(), 0);
+        assert_eq!(ModelsStatus::Disabled.used_bytes(), 0);
+        assert_eq!(status.used_bytes(), 0);
     }
 
     #[test]

@@ -319,6 +319,14 @@ impl Governor {
         self.limits
     }
 
+    pub fn transitions(&self) -> u64 {
+        self.transitions
+    }
+
+    pub fn last_window(&self) -> Option<WindowSummary> {
+        self.last_window
+    }
+
     pub fn reconfigure(
         &mut self,
         config: &BudgetConfig,

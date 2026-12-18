@@ -36,6 +36,8 @@ pub enum ConfigProblem {
     Schedule(#[from] crate::ScheduleProblem),
     #[error(transparent)]
     Budget(#[from] crate::BudgetProblem),
+    #[error(transparent)]
+    Flow(#[from] crate::FlowProblem),
 }
 
 #[derive(Debug, Error)]
@@ -138,4 +140,6 @@ pub enum AgentError {
     Trace(#[from] TraceError),
     #[error("cannot install the signal handlers: {0}")]
     Signals(#[source] io::Error),
+    #[error("cannot start a sink thread: {0}")]
+    Workers(#[source] io::Error),
 }

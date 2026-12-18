@@ -6,23 +6,6 @@ use thiserror::Error;
 
 pub const MAX_MULTIPLE: u32 = 360;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SchedulePolicy {
-    #[default]
-    Fixed,
-    Adaptive,
-}
-
-impl SchedulePolicy {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Fixed => "fixed",
-            Self::Adaptive => "adaptive",
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Cadence {
@@ -55,39 +38,46 @@ pub struct SourceOverride {
     pub ceiling: Option<u32>,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct AdaptiveSettings {
-    pub quiet_runs: u32,
-    pub quiet_change: f64,
-    pub active_change: f64,
-}
-
-impl Default for AdaptiveSettings {
-    fn default() -> Self {
-        Self { quiet_runs: 6, quiet_change: 0.02, active_change: 0.10 }
+impl SourceOverride {
+    pub fn over(self, base: Cadence) -> Cadence {
+        Cadence {
+            every: self.every.unwrap_or(base.every),
+            floor: self.floor.unwrap_or(base.floor),
+            ceiling: self.ceiling.unwrap_or(base.ceiling),
+        }
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
+#[serde(from = "RawSchedule")]
 pub struct ScheduleConfig {
-    pub policy: SchedulePolicy,
     pub classes: BTreeMap<CostClass, Cadence>,
     pub collectors: BTreeMap<String, SourceOverride>,
-    pub adaptive: AdaptiveSettings,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct RawSchedule {
+    classes: BTreeMap<CostClass, SourceOverride>,
+    collectors: BTreeMap<String, SourceOverride>,
+}
+
+impl From<RawSchedule> for ScheduleConfig {
+    fn from(raw: RawSchedule) -> Self {
+        let classes = CostClass::ALL
+            .into_iter()
+            .map(|class| {
+                let base = Self::default_cadence(class);
+                (class, raw.classes.get(&class).map_or(base, |named| named.over(base)))
+            })
+            .collect();
+        Self { classes, collectors: raw.collectors }
+    }
 }
 
 impl Default for ScheduleConfig {
     fn default() -> Self {
-        let classes =
-            CostClass::ALL.into_iter().map(|class| (class, Self::default_cadence(class))).collect();
-        Self {
-            policy: SchedulePolicy::Fixed,
-            classes,
-            collectors: BTreeMap::new(),
-            adaptive: AdaptiveSettings::default(),
-        }
+        RawSchedule::default().into()
     }
 }
 
@@ -105,12 +95,6 @@ pub enum ScheduleProblem {
     UnknownCollector(String),
     #[error("schedule.classes has no entry for {0}")]
     MissingClass(CostClass),
-    #[error("schedule.adaptive.quiet_runs must be at least 1")]
-    NoQuietRuns,
-    #[error(
-        "schedule.adaptive needs 0 <= quiet_change < active_change, found {quiet} and {active}"
-    )]
-    ChangeThresholds { quiet: f64, active: f64 },
 }
 
 fn collector_names() -> String {
@@ -130,14 +114,7 @@ impl ScheduleConfig {
     pub fn cadence_of(&self, collector: &str, class: CostClass) -> Cadence {
         let base =
             self.classes.get(&class).copied().unwrap_or_else(|| Self::default_cadence(class));
-        let Some(over) = self.collectors.get(collector) else {
-            return base;
-        };
-        Cadence {
-            every: over.every.unwrap_or(base.every),
-            floor: over.floor.unwrap_or(base.floor),
-            ceiling: over.ceiling.unwrap_or(base.ceiling),
-        }
+        self.collectors.get(collector).map_or(base, |named| named.over(base))
     }
 
     pub fn validate(&self) -> Result<(), ScheduleProblem> {
@@ -165,13 +142,6 @@ impl ScheduleConfig {
                 });
             }
         }
-        if self.adaptive.quiet_runs == 0 {
-            return Err(ScheduleProblem::NoQuietRuns);
-        }
-        let (quiet, active) = (self.adaptive.quiet_change, self.adaptive.active_change);
-        if !(quiet.is_finite() && active.is_finite() && 0.0 <= quiet && quiet < active) {
-            return Err(ScheduleProblem::ChangeThresholds { quiet, active });
-        }
         Ok(())
     }
 }
@@ -187,12 +157,11 @@ fn ordered(cadence: Cadence) -> bool {
 mod tests {
     use sysora_collectors::CostClass;
 
-    use super::{Cadence, ScheduleConfig, SchedulePolicy, ScheduleProblem};
+    use super::{Cadence, ScheduleConfig, ScheduleProblem};
 
     #[test]
-    fn by_default_every_source_runs_in_every_round_under_the_fixed_policy() {
+    fn by_default_every_source_runs_in_every_round() {
         let config = ScheduleConfig::default();
-        assert_eq!(config.policy, SchedulePolicy::Fixed);
         assert!(config.validate().is_ok());
         for class in CostClass::ALL {
             assert_eq!(config.cadence_of("anything", class).every, 1, "{class}");
@@ -211,17 +180,13 @@ mod tests {
     #[test]
     fn a_class_table_overrides_only_what_it_names() {
         let config: ScheduleConfig = toml::from_str(
-            r#"
-            policy = "adaptive"
-
+            "
             [classes.C2]
             every = 3
-            floor = 1
             ceiling = 6
-            "#,
+            ",
         )
         .unwrap();
-        assert_eq!(config.policy, SchedulePolicy::Adaptive);
         assert_eq!(
             config.cadence_of("cgroup", CostClass::C2),
             Cadence { every: 3, floor: 1, ceiling: 6 }
@@ -230,6 +195,8 @@ mod tests {
             config.cadence_of("memory", CostClass::C0),
             Cadence { every: 1, floor: 1, ceiling: 1 }
         );
+        assert_eq!(config.classes.len(), 4);
+        assert!(config.validate().is_ok());
     }
 
     #[test]
@@ -300,25 +267,10 @@ mod tests {
     }
 
     #[test]
-    fn the_adaptive_thresholds_must_be_ordered_and_finite() {
-        let mut config = ScheduleConfig::default();
-        config.adaptive.quiet_runs = 0;
-        assert_eq!(config.validate(), Err(ScheduleProblem::NoQuietRuns));
-        let mut config = ScheduleConfig::default();
-        config.adaptive.quiet_change = 0.5;
-        config.adaptive.active_change = 0.1;
-        assert!(matches!(config.validate(), Err(ScheduleProblem::ChangeThresholds { .. })));
-        let mut config = ScheduleConfig::default();
-        config.adaptive.active_change = f64::NAN;
-        assert!(matches!(config.validate(), Err(ScheduleProblem::ChangeThresholds { .. })));
-    }
-
-    #[test]
     fn unknown_keys_are_rejected() {
-        assert!(toml::from_str::<ScheduleConfig>("policy = \"fixed\"\nspeed = 1").is_err());
+        assert!(toml::from_str::<ScheduleConfig>("speed = 1").is_err());
         assert!(toml::from_str::<ScheduleConfig>("[classes.C2]\nevery = 2\nspeed = 1").is_err());
         assert!(toml::from_str::<ScheduleConfig>("[collectors.disk]\nspeed = 1").is_err());
-        assert!(toml::from_str::<ScheduleConfig>("policy = \"surprising\"").is_err());
     }
 
     #[test]
