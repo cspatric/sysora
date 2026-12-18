@@ -45,6 +45,7 @@ struct Slot {
     stats: ObserverStats,
     consecutive_panics: u32,
     open: BTreeMap<String, Finding>,
+    paused: bool,
 }
 
 #[derive(Default)]
@@ -82,7 +83,13 @@ impl Pipeline {
             disabled: false,
             last_fault: None,
         };
-        self.slots.push(Slot { observer, stats, consecutive_panics: 0, open: BTreeMap::new() });
+        self.slots.push(Slot {
+            observer,
+            stats,
+            consecutive_panics: 0,
+            open: BTreeMap::new(),
+            paused: false,
+        });
     }
 
     pub fn len(&self) -> usize {
@@ -97,10 +104,29 @@ impl Pipeline {
         self.slots.iter().map(|slot| slot.stats.clone()).collect()
     }
 
+    pub fn set_paused(&mut self, name_prefix: &str, paused: bool) -> usize {
+        let mut changed = 0;
+        for slot in &mut self.slots {
+            if slot.stats.name.starts_with(name_prefix) && slot.paused != paused {
+                slot.paused = paused;
+                changed += 1;
+            }
+        }
+        changed
+    }
+
+    pub fn paused(&self) -> Vec<String> {
+        self.slots.iter().filter(|slot| slot.paused).map(|slot| slot.stats.name.clone()).collect()
+    }
+
     pub fn observe(&mut self, update: &Update<'_>) -> PipelineOutput {
         let mut result = PipelineOutput::default();
         for slot in &mut self.slots {
             if slot.stats.disabled {
+                continue;
+            }
+            if slot.paused {
+                slot.release(update.at, &mut result);
                 continue;
             }
             let started = Instant::now();
@@ -144,6 +170,15 @@ impl Slot {
         for message in faults {
             self.record_fault(&message);
             result.faults.push(Fault { observer: self.stats.name.clone(), message });
+        }
+    }
+
+    fn release(&mut self, at: Timestamp, result: &mut PipelineOutput) {
+        for (_, mut finding) in std::mem::take(&mut self.open) {
+            finding.phase = Phase::Cleared;
+            finding.at = at;
+            finding.summary = format!("{}: observer paused", finding.rule);
+            result.findings.push(finding);
         }
     }
 
@@ -386,5 +421,54 @@ mod tests {
         assert!(pipeline.is_empty());
         let result = run(&mut pipeline, &Harness::new());
         assert_eq!(result.findings, Vec::new());
+    }
+
+    #[test]
+    fn a_paused_observer_does_not_run_and_the_others_do() {
+        let mut pipeline = Pipeline::new()
+            .with(Scripted::new("model:one", vec![vec![], vec![]]))
+            .with(Scripted::new("threshold", vec![vec![], vec![]]));
+        let harness = Harness::new();
+        run(&mut pipeline, &harness);
+        assert_eq!(pipeline.set_paused("model:", true), 1);
+        let result = run(&mut pipeline, &harness);
+        assert_eq!(result.samples.len(), 1);
+        let runs: Vec<u64> = pipeline.stats().iter().map(|stats| stats.runs).collect();
+        assert_eq!(runs, [1, 2]);
+        assert_eq!(pipeline.paused(), ["model:one"]);
+    }
+
+    #[test]
+    fn pausing_clears_what_the_observer_left_open_exactly_once() {
+        let mut pipeline =
+            Pipeline::new().with(Scripted::new("model:one", vec![vec![Phase::Raised]]));
+        let harness = Harness::new();
+        run(&mut pipeline, &harness);
+        pipeline.set_paused("model:", true);
+        let cleared = run(&mut pipeline, &harness);
+        assert_eq!(cleared.findings.len(), 1);
+        assert_eq!(cleared.findings[0].phase, Phase::Cleared);
+        assert!(cleared.findings[0].summary.contains("paused"));
+        assert_eq!(run(&mut pipeline, &harness).findings, Vec::new());
+    }
+
+    #[test]
+    fn resuming_runs_the_observer_again_and_pausing_twice_changes_nothing() {
+        let mut pipeline = Pipeline::new().with(Scripted::new("model:one", vec![vec![]; 4]));
+        let harness = Harness::new();
+        assert_eq!(pipeline.set_paused("model:", true), 1);
+        assert_eq!(pipeline.set_paused("model:", true), 0);
+        run(&mut pipeline, &harness);
+        assert_eq!(pipeline.stats()[0].runs, 0);
+        assert_eq!(pipeline.set_paused("model:", false), 1);
+        run(&mut pipeline, &harness);
+        assert_eq!(pipeline.stats()[0].runs, 1);
+        assert_eq!(pipeline.paused(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_prefix_that_matches_nothing_pauses_nothing() {
+        let mut pipeline = Pipeline::new().with(Scripted::new("threshold", vec![vec![]]));
+        assert_eq!(pipeline.set_paused("model:", true), 0);
     }
 }

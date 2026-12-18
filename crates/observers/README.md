@@ -91,6 +91,10 @@ cooldown = "5m"
 
 `ObserversConfig::pipeline` validates every rule, reports the id of the first invalid one, and builds the pipeline together with any loaded models.
 
+## Pausing observers
+
+`Pipeline::set_paused(prefix, paused)` stops or resumes every observer whose name starts with the prefix and returns how many it matched, and `Pipeline::paused` lists the ones that are paused. A paused observer is skipped in every round and does not publish. Each finding it had open is emitted once as `Cleared`, with a summary that ends in `observer paused`, so a finding never stays open on something that is no longer evaluated. A resumed observer is evaluated again from the next round. The agent uses it to stop the model observers (`model:` prefix) at the levels of the governor that do not run models.
+
 ## Models
 
 ```rust,ignore
