@@ -15,6 +15,7 @@ publish = false
 [workspace.dependencies]
 sysora-agent = { path = "crates/agent" }
 sysora-cloud = { path = "crates/cloud" }
+sysora-cognition = { path = "crates/cognition" }
 sysora-collectors = { path = "crates/collectors" }
 sysora-event-engine = { path = "crates/event-engine" }
 sysora-fixtures = { path = "crates/fixtures" }
@@ -22,6 +23,7 @@ sysora-graph = { path = "crates/graph" }
 sysora-host = { path = "crates/host" }
 sysora-models = { path = "crates/models" }
 sysora-observers = { path = "crates/observers" }
+sysora-probes = { path = "crates/probes" }
 sysora-prompt = { path = "crates/prompt" }
 sysora-telemetry = { path = "crates/telemetry" }
 

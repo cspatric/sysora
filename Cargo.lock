@@ -485,11 +485,15 @@ dependencies = [
  "serde_json",
  "signal-hook",
  "sysora-cloud",
+ "sysora-cognition",
  "sysora-collectors",
  "sysora-event-engine",
+ "sysora-fixtures",
+ "sysora-graph",
  "sysora-host",
  "sysora-models",
  "sysora-observers",
+ "sysora-probes",
  "sysora-telemetry",
  "tempfile",
  "thiserror",
@@ -533,6 +537,20 @@ dependencies = [
  "sysora-host",
  "sysora-telemetry",
  "tempfile",
+]
+
+[[package]]
+name = "sysora-cognition"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "rustix",
+ "serde",
+ "serde_json",
+ "sysora-fixtures",
+ "sysora-graph",
+ "sysora-probes",
+ "sysora-telemetry",
+ "thiserror",
 ]
 
 [[package]]
@@ -612,6 +630,20 @@ dependencies = [
  "sysora-telemetry",
  "thiserror",
  "toml",
+]
+
+[[package]]
+name = "sysora-probes"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "rustix",
+ "serde",
+ "serde_json",
+ "sysora-fixtures",
+ "sysora-graph",
+ "sysora-host",
+ "sysora-telemetry",
+ "tempfile",
 ]
 
 [[package]]
