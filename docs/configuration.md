@@ -160,6 +160,9 @@ max_cpus = 32
 max_records_per_round = 4096
 max_events_per_round = 64
 
+[collectors.units]
+max_units = 1024
+
 [observers.threshold]
 enabled = true
 defaults = true
@@ -280,6 +283,13 @@ The collectors in this list run in addition to the ones in `enabled`. They are o
 | `cpu-cores` | `<proc>/stat` | `cpu.core_usage_percent`, `cpu.core_softirq_percent`, `cpu.core_steal_percent`, `cpu.busiest_core_percent` |
 | `disk-depth` | `<proc>/diskstats`, `<sys>/block`, with the keys of [`collectors.disk`](#collectorsdisk) | `disk.discard_*`, `disk.flush_*` |
 | `raid` | `<proc>/mdstat` | `raid.*` |
+| `network-depth` | `<proc>/net/snmp`, `<proc>/net/netstat`, `<proc>/net/softnet_stat` | `net.udp_*`, `net.tcp_listen_*`, `net.tcp_timeouts_per_second`, `net.softnet_*` and more, see [`network-depth`](observability.md#network-depth) |
+| `sockets` | `<proc>/net/tcp`, `tcp6`, `udp`, `udp6` | `net.tcp_sockets`, `net.tcp_*queue*`, `net.udp_sockets`, `net.udp_recv_queue_*` |
+| `conntrack` | `<proc>/net/stat/nf_conntrack` | `net.conntrack_*` |
+| `units` | the cgroup v2 tree under `paths.cgroup`, with the keys of [`collectors.units`](#collectorsunits) | `unit.*` |
+| `hardware` | `<sys>/class/hwmon`, `<sys>/class/thermal`, `<sys>/class/power_supply`, `<sys>/devices/system/edac`, `<sys>/devices/system/cpu` | `hw.*` |
+| `http-checks` | the endpoints of [`collectors.http_checks`](#collectorshttp_checks) | `http.check_*` |
+| `git-changes` | the repositories of [`collectors.git`](#collectorsgit) | `git.*` |
 | `kernel-log` | `/dev/kmsg` under the host root, `<proc>/sys/kernel/random/boot_id` | `kernel.log_*_total`. Needs `CAP_SYSLOG` when `kernel.dmesg_restrict` is 1, see [Kernel log](deployment.md#kernel-log). |
 
 The meaning of each metric, the kernel documentation it follows and the states it can report are in [Optional collectors](observability.md#optional-collectors).
@@ -306,6 +316,52 @@ The settings of an optional collector are in a table named after it, with the hy
 | --- | --- | --- | --- |
 | `max_records_per_round` | integer | `4096` | The most records read from `/dev/kmsg` in one round. A value of `0` reads one record and a value above `65536` is capped to it. What is left is read in the next round. |
 | `max_events_per_round` | integer | `64` | The most events kept in one round. A value of `0` keeps one and a value above `1024` is capped. Events over the cap are counted in `kernel.log_events_unreported_total`. |
+
+#### `collectors.units`
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `max_units` | integer | `1024` | The most cgroup directories visited in a round. A value of `0` visits one and a value above `8192` is capped. A larger tree is reported as `degraded` with the reason `limited`. |
+
+#### `collectors.http_checks`
+
+Used only when `http-checks` is in `optional`, and then validated at start: a bad endpoint fails the configuration.
+
+```toml
+[collectors]
+optional = ["http-checks"]
+
+[[collectors.http_checks.endpoints]]
+name = "web"
+url = "http://127.0.0.1:8080/health"
+timeout = "1s"
+```
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `endpoints` | array of tables | `[]` | At most 8. |
+| `endpoints.name` | string | required | 1 to 32 letters, digits, `_` or `-`, unique. It becomes the label `endpoint`. |
+| `endpoints.url` | string | required | `http://` followed by an IP address or `localhost`, an optional port and an optional path. `https://`, user information, a query and a fragment are refused. |
+| `endpoints.timeout` | duration | `"1s"` | Above zero and at most `5s`. |
+
+#### `collectors.git`
+
+Used only when `git-changes` is in `optional`, and then validated at start.
+
+```toml
+[collectors]
+optional = ["git-changes"]
+
+[[collectors.git.repositories]]
+name = "app"
+path = "/srv/app"
+```
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `repositories` | array of tables | `[]` | At most 4. |
+| `repositories.name` | string | required | 1 to 32 letters, digits, `_` or `-`, unique. It becomes the label `repo`. |
+| `repositories.path` | string | required | The absolute path of the working tree, or of a bare repository, under the host root. |
 
 ### `collectors.filesystem`
 

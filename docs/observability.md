@@ -8,13 +8,13 @@ Sysora must observe hosts **without depending on OpenTelemetry** and without req
 
 | Source | Signals | In v0.1 |
 |---|---|---|
-| eBPF (Aya) | Selected events for processes, network, disk, scheduling and latencies | Conceptual |
+| eBPF (Aya) | Selected events for processes, network, disk, scheduling and latencies | Conceptual. Not built: the build environment has no `bpf-linker`, no `clang` and no privilege to load a program, see [ADR 0027](adr/0027-ebpf-not-built-until-it-can-be-compiled-and-run.md). |
 | `/proc`, `/sys`, cgroups v2, PSI | CPU, RSS, memory, pressure, I/O, limits and OOM | Implemented for the host and for cgroups. The only RSS is the agent's own. There is no per-process data. |
-| journald, log files | Errors, restarts and application messages | Conceptual |
-| systemd | Service states and events | Conceptual |
+| journald, log files | Errors, restarts and application messages | Partly. The kernel log (`/dev/kmsg`) is read by the optional `kernel-log` collector. journald and application log files are Conceptual, see [ADR 0026](adr/0026-context-sources-beyond-the-kernel.md). |
+| systemd | Service states and events | Partly. The optional `units` collector derives running and frozen units from cgroup paths. Failed units, restarts and events need D-Bus, which is not built, see [ADR 0026](adr/0026-context-sources-beyond-the-kernel.md). |
 | Docker/containerd, Kubernetes (optional) | Metadata, lifecycle, resources and events | Partly. The container runtime, the orchestrator and the pod, namespace and node names are detected offline. Lifecycle and events are Conceptual. |
-| Git, deployment metadata, Tree-sitter | Commits, diffs, code structure, versions | Conceptual |
-| HTTP health checks, native metrics | Availability, latency, service-specific signals | Conceptual |
+| Git, deployment metadata, Tree-sitter | Commits, diffs, code structure, versions | Partly. The optional `git-changes` collector reads the age of the last `HEAD` move. Commits, diffs and code structure are Conceptual. |
+| HTTP health checks, native metrics | Availability, latency, service-specific signals | Partly. The optional `http-checks` collector checks listed `http://` endpoints. Native metrics are Conceptual. |
 | OTLP/OpenTelemetry, optional SDKs | Traces, exceptions, spans and business context | Conceptual |
 
 The sources in this table are read, or will be read, by Sysora's own collectors. **No exporter, collector sidecar, Prometheus or Grafana is needed**; see [Self-contained by design](architecture.md#self-contained-by-design).
@@ -184,6 +184,53 @@ The collectors above run by default. The ones below are **off by default**. A gr
 | raid | `raid.degraded_disks` | gauge | `count` | `array` |
 | raid | `raid.failed_members` | gauge | `count` | `array` |
 | raid | `raid.sync_progress_percent` | gauge | `percent` | `array`, `action` |
+| network-depth | `net.udp_in_errors_per_second` | gauge | `count_per_second` |  |
+| network-depth | `net.udp_rcvbuf_errors_per_second` | gauge | `count_per_second` |  |
+| network-depth | `net.udp_sndbuf_errors_per_second` | gauge | `count_per_second` |  |
+| network-depth | `net.tcp_listen_overflows_per_second` | gauge | `count_per_second` |  |
+| network-depth | `net.tcp_listen_drops_per_second` | gauge | `count_per_second` |  |
+| network-depth | `net.tcp_timeouts_per_second` | gauge | `count_per_second` |  |
+| network-depth | `net.tcp_backlog_drops_per_second` | gauge | `count_per_second` |  |
+| network-depth | `net.tcp_abort_on_memory_per_second` | gauge | `count_per_second` |  |
+| network-depth | `net.tcp_memory_pressures_per_second` | gauge | `count_per_second` |  |
+| network-depth | `net.tcp_rcvq_drops_per_second` | gauge | `count_per_second` |  |
+| network-depth | `net.tcp_syncookies_sent_per_second` | gauge | `count_per_second` |  |
+| network-depth | `net.ip_in_no_routes_per_second` | gauge | `count_per_second` |  |
+| network-depth | `net.ip_in_csum_errors_per_second` | gauge | `count_per_second` |  |
+| network-depth | `net.softnet_processed_per_second` | gauge | `count_per_second` |  |
+| network-depth | `net.softnet_dropped_per_second` | gauge | `count_per_second` |  |
+| network-depth | `net.softnet_time_squeezed_per_second` | gauge | `count_per_second` |  |
+| network-depth | `net.softnet_backlog_max` | gauge | `count` |  |
+| sockets | `net.tcp_sockets` | gauge | `count` | `state` |
+| sockets | `net.tcp_recv_queue_bytes` | gauge | `bytes` |  |
+| sockets | `net.tcp_send_queue_bytes` | gauge | `bytes` |  |
+| sockets | `net.tcp_recv_queue_max_bytes` | gauge | `bytes` |  |
+| sockets | `net.tcp_send_queue_max_bytes` | gauge | `bytes` |  |
+| sockets | `net.tcp_accept_queue_max` | gauge | `count` |  |
+| sockets | `net.udp_sockets` | gauge | `count` |  |
+| sockets | `net.udp_recv_queue_bytes` | gauge | `bytes` |  |
+| sockets | `net.udp_recv_queue_max_bytes` | gauge | `bytes` |  |
+| conntrack | `net.conntrack_entries` | gauge | `count` |  |
+| conntrack | `net.conntrack_insert_failed_per_second` | gauge | `count_per_second` |  |
+| conntrack | `net.conntrack_drop_per_second` | gauge | `count_per_second` |  |
+| conntrack | `net.conntrack_early_drop_per_second` | gauge | `count_per_second` |  |
+| conntrack | `net.conntrack_invalid_per_second` | gauge | `count_per_second` |  |
+| units | `unit.count` | gauge | `count` | `kind` |
+| units | `unit.populated_count` | gauge | `count` | `kind` |
+| units | `unit.template_instances` | gauge | `count` |  |
+| units | `unit.user_slices` | gauge | `count` |  |
+| units | `unit.frozen_count` | gauge | `count` |  |
+| hardware | `hw.temperature_millicelsius` | gauge | `count` | `sensor` |
+| hardware | `hw.edac_corrected_errors_total` | counter | `count` |  |
+| hardware | `hw.edac_uncorrected_errors_total` | counter | `count` |  |
+| hardware | `hw.thermal_throttle_events_total` | counter | `count` |  |
+| hardware | `hw.power_supply_capacity_percent` | gauge | `percent` | `supply` |
+| hardware | `hw.power_supply_online` | gauge | `count` | `supply` |
+| http-checks | `http.check_up` | gauge | `count` | `endpoint` |
+| http-checks | `http.check_status` | gauge | `count` | `endpoint` |
+| http-checks | `http.check_latency_seconds` | gauge | `seconds` | `endpoint` |
+| git-changes | `git.head_age_seconds` | gauge | `seconds` | `repo` |
+| git-changes | `git.head_detached` | gauge | `count` | `repo` |
 | kernel-log | `kernel.log_records_total` | counter | `count` |  |
 | kernel-log | `kernel.log_dropped_total` | counter | `count` |  |
 | kernel-log | `kernel.log_malformed_total` | counter | `count` |  |
@@ -261,6 +308,22 @@ Reads `/proc/mdstat`, the status of the Linux software RAID driver. The file exi
 
 An array of a level that prints no `[n/m]`, such as RAID 0 or linear, has no `raid.disks` and no `raid.degraded_disks`, and an inactive array has none either. The label `array` is the name of the array, limited to letters, digits, `_` and `-`, 32 bytes at most. At most 64 arrays are reported, and more are marked `limited`. An entry that cannot be read, such as an unknown state, marks the collector `degraded` with the reason `malformed` and the other arrays are still reported. A file that does not start with the `Personalities` line is a parse error.
 
+#### units
+
+Derives the state of systemd units from the cgroup v2 tree under the cgroup root, with no D-Bus call and no `systemctl`. Every directory is a cgroup, and systemd names them after the unit, so the suffix gives the kind: `service`, `scope`, `slice`, `socket` or `mount`, and anything else is `other`. `unit.count` and `unit.populated_count` have one series for each kind, from the `populated` flag of the unit's `cgroup.events` ([`cgroup-v2.rst`](https://docs.kernel.org/admin-guide/cgroup-v2.html)). `unit.template_instances` counts services with a `@` in the name (`getty@tty1.service`), `unit.user_slices` the `user-<uid>.slice` directories under `user.slice` (no user id is reported), and `unit.frozen_count` the cgroups with `frozen 1`. A host without cgroup v2 is `unsupported`. The walk is breadth first, at most 6 levels deep and at most `max_units` directories (default 1024, limits 1 to 8192, see [`collectors.units`](configuration.md#collectorsunits)); a larger tree marks the round `degraded` with the reason `limited` and the counts are partial. **What this cannot see:** a unit that is stopped, failed or never started has no cgroup, so failed units, restart counts and the exit status are not visible from the tree, and a restart shows only as a service whose `populated` flag changes. Those states need the systemd D-Bus API, which is not built, see [ADR 0026](adr/0026-context-sources-beyond-the-kernel.md). Names are used only to classify and are never reported.
+
+#### hardware
+
+Reads the sensors that Linux exposes through sysfs, each optional: `hwmon` temperatures (`temp<N>_input`, in thousandths of a degree Celsius as [`sysfs-interface.rst`](https://docs.kernel.org/hwmon/sysfs-interface.html) defines them) and thermal zones (`thermal_zone*/temp`, [`sysfs-api.rst`](https://docs.kernel.org/driver-api/thermal/sysfs-api.html)) as `hw.temperature_millicelsius` with the label `sensor`, which is the chip and the sensor label or `zone/<type>`; the corrected and uncorrected error counts of the memory controllers (`edac/mc*/ce_count`, `ue_count`, [`edac.rst`](https://docs.kernel.org/driver-api/edac.html)); the sum of `core_throttle_count` over the CPUs that have `thermal_throttle`, which is a counter of thermal throttling events; and the capacity and the online state of power supplies (`class/power_supply`, a capacity over 100 is not reported). Sysora's unit set has no temperature unit, so the temperature is a `count` of millidegrees. A host with none of these files, which is common in a virtual machine, has the collector `unsupported`. At most 64 sensors and 16 supplies are read, and a sensor that cannot be read, or that reads a negative value, gives no value and marks the round `degraded`. SMART data is **not read**: it needs a privileged device ioctl and has no read-only sysfs path. The tests use fake trees, so the collector was **not verified against real sensors**.
+
+#### http-checks
+
+Checks the endpoints that the operator lists, and nothing else. For each one it opens a TCP connection, sends one `GET` with `Connection: close` and reads only the status line (at most 8 KiB are read). The client is the standard library's `TcpStream`: there is **no TLS**, so only `http://` URLs are accepted, and no redirects are followed. The host must be an IP address or `localhost`, so no name lookup is ever made (a lookup cannot be bounded in time), the URL may have no user information, query or fragment, and the path is printable ASCII. At most 8 endpoints with unique names are allowed and each has a timeout of at most 5 s (default 1 s); the endpoints run in parallel, so a round takes at most the longest timeout. `http.check_up` is 1 for a status below 400 and 0 for any other status or when the connection fails or times out, because an endpoint that is down is a measurement and not a missing value. `http.check_status` and `http.check_latency_seconds` (connect, send and the status line) exist only when a status line was read. An answer that is not an HTTP/1.x status line gives no value and marks the round `degraded`. This is the one collector that makes a network connection, an exception to [ADR 0008](adr/0008-cloud-native-agent-contract.md) that [ADR 0026](adr/0026-context-sources-beyond-the-kernel.md) records; it is off by default and sends nothing but the request above to the addresses listed. Tested against local listeners only.
+
+#### git-changes
+
+Reads the Git metadata of the repositories that the operator lists, directly from the files, without running `git` and without hooks. It reads `HEAD` (4 KiB at most) and the last 64 KiB of `logs/HEAD`, the reflog that Git writes when `HEAD` moves (a commit, checkout, pull or reset). `git.head_age_seconds` is the time since the last move, which is the best evidence that a deploy or a change preceded an incident, and `git.head_detached` is 1 when `HEAD` is an object id and not a branch. At most 4 repositories are listed, by absolute path under the host root; a bare repository is read in place. A reflog line holds the committer's name and address and the action message; only the two object ids and the time are parsed, and the rest is dropped and never stored, in line with the data classes of [ADR 0015](adr/0015-model-providers-data-classes-and-egress.md): commit messages and author names are not collected. A repository without a reflog reports only `git.head_detached`. **Not built:** reading commit objects, which are zlib compressed and need an inflate dependency, so there are no commit ids, files changed or version tags. The time of the last move is the reflog's, which a clone does not carry.
+
 #### kernel-log
 
 Reads `/dev/kmsg`, the kernel ring buffer, and turns the lines that mean a fault into typed events and counters. The record format is the one of the [`dev-kmsg` ABI](https://www.kernel.org/doc/Documentation/ABI/testing/dev-kmsg): one record per `read`, `priority,sequence,microseconds,flags;message`, then optional ` KEY=value` lines, with every byte below `0x20` or above `0x7e` and every backslash escaped as `\xHH`. The device is opened read-only and non-blocking. An empty buffer returns `EAGAIN`, which ends the round, and an overrun returns `EPIPE`, after which the reader goes on at the oldest record that is left. Records that the kernel overwrote before the agent read them are counted in `kernel.log_dropped_total` from the gap in the sequence numbers.
@@ -298,6 +361,51 @@ Each event also carries its evidence: `boot_id`, `sequence` and `kernel_micros`,
 | `kernel.log_allocation_failures_total` | `allocation_failure` events. |
 
 All eleven counters are reported every round, including the zeros of a quiet kernel, because the collector read the log and found nothing. They start at zero when the agent starts and are not related to the counters of `/proc/vmstat` such as `oom_kill`, which the default `vmstat` collector reports separately. The cost class is C1: a read per record, bounded by the settings above; it has not been timed on a real kernel.
+
+#### network-depth
+
+Reads `/proc/net/snmp`, `/proc/net/netstat` and `/proc/net/softnet_stat` and reports the counters that tell why packets or connections are lost, which the default `network` and `tcp` collectors do not show. Every counter becomes a rate per second from the second round on; a counter that goes backwards is a reset and gives no value for that round. The definitions are the kernel's, from [`snmp_counter.rst`](https://docs.kernel.org/networking/snmp_counter.html) and `net/core/net-procfs.c`.
+
+| Metric | Source | Meaning |
+| --- | --- | --- |
+| `net.udp_in_errors_per_second`, `net.udp_rcvbuf_errors_per_second`, `net.udp_sndbuf_errors_per_second` | `Udp: InErrors`, `RcvbufErrors`, `SndbufErrors` | UDP datagrams refused. The buffer errors mean a socket buffer was full. |
+| `net.tcp_listen_overflows_per_second`, `net.tcp_listen_drops_per_second` | `TcpExt: ListenOverflows`, `ListenDrops` | A SYN dropped because the accept queue was full, and every SYN dropped while listening, which also includes a failed allocation. |
+| `net.tcp_timeouts_per_second` | `TcpExt: TCPTimeouts` | Retransmission timeouts. |
+| `net.tcp_backlog_drops_per_second`, `net.tcp_rcvq_drops_per_second` | `TCPBacklogDrop`, `TCPRcvQDrop` | Packets dropped because a socket's backlog or receive queue was full. |
+| `net.tcp_abort_on_memory_per_second`, `net.tcp_memory_pressures_per_second` | `TCPAbortOnMemory`, `TCPMemoryPressures` | Connections reset for lack of memory and entries into TCP memory pressure. |
+| `net.tcp_syncookies_sent_per_second` | `SyncookiesSent` | SYN cookies sent, which the kernel does when the SYN queue is full. |
+| `net.ip_in_no_routes_per_second`, `net.ip_in_csum_errors_per_second` | `IpExt: InNoRoutes`, `InCsumErrors` | Packets with no route and packets with a bad checksum. |
+| `net.softnet_processed_per_second`, `net.softnet_dropped_per_second`, `net.softnet_time_squeezed_per_second` | `softnet_stat` columns 1 to 3 | Packets processed in the receive softirq, packets dropped because a CPU's backlog was full, and times the softirq ran out of budget. Summed over the CPUs from the 32 bit counters of each CPU, so a wrap of one counter is not a reset. A change in the number of CPU rows rebases the rate without a value. |
+| `net.softnet_backlog_max` | `softnet_stat` column 12 | The longest receive backlog over the CPUs. Kernels that do not print it have the signal `unsupported`. |
+
+A column that the kernel does not print is `unsupported` for that metric alone. A file that cannot be parsed marks the collector `degraded` for the round and the other files are still read. The tests use the formats of the kernel sources and fixtures only, so the collector was **not verified against a live kernel under load**.
+
+#### sockets
+
+Reads `/proc/net/tcp`, `tcp6`, `udp` and `udp6`, which the kernel documents as [deprecated in favor of `tcp_diag`](https://docs.kernel.org/networking/proc_net_tcp.html). `net.tcp_sockets` has one series for each of the twelve TCP states in the `state` label. The queues come from the `tx_queue:rx_queue` column (`net/ipv4/tcp_ipv4.c`): for a listening socket `rx_queue` is the accept queue length, reported as `net.tcp_accept_queue_max`; for the others `tx_queue` is the bytes written and not yet acknowledged and `rx_queue` the bytes received and not yet read. The totals and the largest single value are reported; there is no series for each socket. For UDP, `rx_queue` is the memory allocated for received datagrams. Both address families are added together, and a host without IPv6 is complete with the IPv4 files. A family whose files are all missing is `unsupported` for its metrics. At most 131072 socket lines are read from a file, and a longer file marks the collector `degraded` with the reason `limited`; a line that cannot be read marks it `degraded` with the reason `malformed`. The netlink `sock_diag` interface, which gives the accept queue limit and per-socket details, is **not built**: it needs a netlink socket and the tests have no fake for it.
+
+#### conntrack
+
+Reads `/proc/net/stat/nf_conntrack`, which the `nf_conntrack` module creates. The columns are found by their header names, because their set differs between kernels (`searched` became `clashres`, `delete_list` became `chainlength`). `net.conntrack_entries` is the current number of tracked connections, equal in every CPU row. The rates sum the 32 bit counters of every CPU: `insert_failed`, `drop`, `early_drop` and `invalid`. A non-zero `drop` or `insert_failed` means that the table was full or an insert failed. The fill level against the limit is already reported by the default `limits` collector as `kernel.conntrack_percent`, from `nf_conntrack_count` and `nf_conntrack_max`, so this collector does not repeat it. A host without the module has every signal `unsupported`.
+
+Cloud network allowance counters (for example the packets dropped for exceeding a provider's bandwidth or packets-per-second allowance) are read through the `ETHTOOL_GSTATS` ioctl, which needs `unsafe` code that this workspace forbids. They are **not supported** and there is no code for them.
+
+### Event-driven sources
+
+`sysora_collectors::watch` has the machinery for waking a collector before its next scheduled round. It is a library: **the agent does not start it yet**, see the integration point below. An `EventSource` waits for one kernel notification and an `EventHub` runs each source on its own thread, with a bounded channel of triggers (`Trigger` names the source and the collector to run). A full channel drops the trigger and counts it in `EventHub::dropped`, a source is rate limited to one trigger every 250 ms, and a trigger carries no state, so a dropped or coalesced one loses nothing: the collector reads the current state when it runs. Every collector keeps its own polled interval, which reconciles whatever a notification missed. A source that cannot be armed has the state `unsupported`, `denied` or `degraded` in `EventHub::statuses`, with a reason, and starts no thread.
+
+| Source | Mechanism | Wakes | Status |
+| --- | --- | --- | --- |
+| `pressure-cpu`, `pressure-memory`, `pressure-io` | A PSI trigger written to `/proc/pressure/<resource>` (`some 150000 2000000`) and `poll` for `POLLPRI` | `pressure` | The trigger was accepted by an unprivileged shell on the development host, which refuses windows that are not a multiple of 2 s, so the window is 2 s. The wake-up itself was **not exercised under real pressure**. |
+| `mount-table` | `poll` for `POLLPRI` and `POLLERR` on `/proc/self/mountinfo`, after reading it once | `filesystem` | Armed on fakes only, no real mount change was made. |
+| `kernel-log` | `poll` for `POLLIN` on `/dev/kmsg` | `kernel-log` | Denied on the development host by `dmesg_restrict`, as for the collector. |
+| `cgroup-events` | inotify `IN_MODIFY` on `memory.events`, `pids.events` and `cgroup.events` of the cgroup root | `cgroup` | Works on files of a temporary directory when the host's inotify watch limit allows it; the limit of the development host was exhausted by other processes, so those tests skip there. A host at the limit has the source `degraded`. Only the root cgroup's files are watched. |
+
+Netlink route and link groups and the process connector are **not built**.
+
+The experiment E4 compares waking by a notification with polling. `crates/collectors/tests/event_latency_e4.rs` is the fixture measurement, and it uses a pipe for the wake-up, not a cgroup file: 20 wake-ups at random times gave a median detection of 0.0026 to 0.0036 s and a worst of 0.010 s over several runs, against 0.501 s for polling every second (the median of a model of that polling on the same onsets, plus the measured cost of one round of the 13 default collectors, 0.0005 to 0.0009 s). Six idle watcher threads used 0.015% of a core over 2 s, measured from `/proc/self/task/*/schedstat`, against 0.006% for polling every 10 seconds (one such round every 10 s) plus the 0.05% allowance. The criterion of E4 holds on the fixture: median detection at most the polling median plus 0.1 s, CPU at most the slow polling cost plus 0.05% of a core, and no state lost because the polled interval remains. These numbers come from a fake host on one machine: they say nothing about real events or other hosts.
+
+The integration point is small: the agent loop calls `EventHub::drain` at the start of a round and asks the collector set to run the collectors named by the triggers in that round (in the branch that adds scheduling, `CollectorSet::request` and `Agent::request_collection`), and it logs the statuses at start. That change was not made here.
 
 ### Capabilities
 

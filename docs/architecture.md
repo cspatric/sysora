@@ -41,7 +41,8 @@ The v0.1 release line builds the per-host part of the first diagram, up to the s
 | Structured incident | Implemented as records | `crates/observers`, `crates/agent` |
 | Offline detection of the environment | Implemented | `crates/cloud`, `crates/host` |
 | The `sysora` command line | `init`, `agent`, `stop`, `run`, `snapshot`, `status`, `incidents`, `diagnose`, `health`, `doctor`, `config`, `models`, `replay`, `trace`, `completions` and `version`, and a menu on a first run. `init` asks only for the settings that the agent reads today. `agent start` and `stop` run and stop a background agent, which they find through the status file. `incidents` reads what the agent wrote, and `diagnose` runs a short check of the host | `crates/cli`, `crates/prompt` |
-| eBPF, journald, systemd and runtime collectors | Conceptual | |
+| eBPF, journald and runtime collectors | Conceptual | |
+| Optional collectors for kernel log, network depth, units, hardware, HTTP checks and Git metadata, and event-driven sources | Opt-in through `collectors.optional`. The event sources are a library that the agent does not start yet | `collectors` |
 | Redaction, log fingerprints, adaptive sampling | Conceptual | |
 | Hub, gRPC over mTLS, bounded spool, embedded store | Conceptual | |
 | Investigation orchestrator, Reasoner, Verifier | Conceptual | |
