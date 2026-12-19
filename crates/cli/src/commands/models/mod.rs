@@ -3,14 +3,17 @@ use std::io::Write;
 use sysora_agent::Config;
 use sysora_models::{LoadSummary, Manifest, MemoryBudget, ModelPack, Tier, Verification};
 use sysora_telemetry::count_as_f64;
+use sysora_trust::{PackSignature, check_pack};
 
 use crate::render::{self, Table};
 use crate::{CliError, Outcome};
 
 mod install;
+mod pull;
 
 pub use install::InstallError;
 pub(crate) use install::install;
+pub(crate) use pull::pull;
 
 fn open(config: &Config, out: &mut dyn Write) -> Result<Option<ModelPack>, CliError> {
     match ModelPack::open(&config.models.dir) {
@@ -109,7 +112,40 @@ pub(crate) fn verify(config: &Config, out: &mut dyn Write) -> Result<Outcome, Cl
     if results.is_empty() {
         writeln!(out, "the pack lists no models")?;
     }
-    Ok(Outcome::from_success(results.iter().all(Verification::is_verified)))
+    let signature = signature_line(config, &pack, out)?;
+    Ok(Outcome::from_success(signature && results.iter().all(Verification::is_verified)))
+}
+
+fn signature_line(
+    config: &Config,
+    pack: &ModelPack,
+    out: &mut dyn Write,
+) -> Result<bool, CliError> {
+    let required = config.trust.require_signed_models;
+    let keyring = config.trust.keyring()?;
+    let outcome = check_pack(pack.root(), &keyring);
+    match &outcome {
+        PackSignature::Unsigned if !required => {}
+        PackSignature::Unsigned => {
+            writeln!(
+                out,
+                "signature missing: trust.require_signed_models is set and the pack has no manifest.toml.sig"
+            )?;
+        }
+        PackSignature::Unchecked if required => {
+            writeln!(
+                out,
+                "signature rejected: trust.require_signed_models is set and trust.keys lists no key"
+            )?;
+        }
+        PackSignature::Unchecked => {
+            writeln!(out, "signature present, not checked: trust.keys lists no key")?;
+        }
+        PackSignature::Valid(id) => writeln!(out, "signature ok       key {id}")?,
+        PackSignature::Invalid(reason) => writeln!(out, "signature rejected: {reason}")?,
+        PackSignature::Unreadable(reason) => writeln!(out, "signature rejected: {reason}")?,
+    }
+    Ok(outcome.is_acceptable(required))
 }
 
 #[cfg(test)]

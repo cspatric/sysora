@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use sysora_agent::Config;
 use sysora_models::{MANIFEST_FILE, MemoryBudget, ModelPack};
 use sysora_telemetry::Timestamp;
+use sysora_trust::{Keyring, PackSignature, SIGNATURE_FILE, check_pack};
 use thiserror::Error;
 
 use super::write_models;
@@ -28,6 +29,8 @@ pub enum InstallError {
     Occupied(PathBuf),
     #[error("the pack does not verify, so nothing was installed: {}", .0.join("; "))]
     Unverified(Vec<String>),
+    #[error("the signature of the pack is not acceptable, so nothing was installed: {0}")]
+    Signature(String),
     #[error("the copy of the pack does not verify, so nothing was installed: {}", .0.join("; "))]
     CopyDiffers(Vec<String>),
     #[error(
@@ -87,21 +90,37 @@ pub(crate) fn install(
     now: Timestamp,
     out: &mut dyn Write,
 ) -> Result<Outcome, CliError> {
+    let keyring = config.trust.keyring()?;
+    install_dir(config, &args.source, args.force, now, out, &keyring)
+}
+
+pub(crate) fn install_dir(
+    config: &Config,
+    from: &Path,
+    force: bool,
+    now: Timestamp,
+    out: &mut dyn Write,
+    keyring: &Keyring,
+) -> Result<Outcome, CliError> {
     let target = config.models.dir.as_path();
-    let source = ModelPack::open(&args.source)?;
+    let source = ModelPack::open(from)?;
     require(failures(&source), InstallError::Unverified)?;
+    let signed = check_signature(config, source.root(), keyring)?;
     if same_directory(source.root(), target) {
         return Err(InstallError::SameDirectory(target.to_path_buf()).into());
     }
     let occupied = occupied(target)?;
-    if occupied && !args.force {
+    if occupied && !force {
         return Err(InstallError::Occupied(target.to_path_buf()).into());
     }
     let mut staging = Staging::create(target)?;
-    copy(&source, staging.path())?;
+    copy(&source, staging.path(), &signed)?;
     require(failures(&ModelPack::open(staging.path())?), InstallError::CopyDiffers)?;
     let backup = put_in_place(&mut staging, target, occupied, now)?;
     report(config, target, backup.as_deref(), out)?;
+    if let PackSignature::Valid(id) = &signed {
+        writeln!(out, "The manifest is signed by key {id}")?;
+    }
     Ok(Outcome::Success)
 }
 
@@ -137,8 +156,33 @@ fn occupied(target: &Path) -> Result<bool, InstallError> {
     }
 }
 
-fn copy(source: &ModelPack, staging: &Path) -> Result<(), InstallError> {
+fn check_signature(
+    config: &Config,
+    source: &Path,
+    keyring: &Keyring,
+) -> Result<PackSignature, CliError> {
+    let outcome = check_pack(source, keyring);
+    if outcome.is_acceptable(config.trust.require_signed_models) {
+        return Ok(outcome);
+    }
+    let reason = match &outcome {
+        PackSignature::Unsigned => {
+            "it has no manifest.toml.sig and trust.require_signed_models is set".to_owned()
+        }
+        PackSignature::Unchecked => {
+            "trust.require_signed_models is set and trust.keys lists no key".to_owned()
+        }
+        PackSignature::Invalid(reason) => reason.to_string(),
+        PackSignature::Unreadable(reason) => reason.clone(),
+        PackSignature::Valid(_) => String::new(),
+    };
+    Err(InstallError::Signature(reason).into())
+}
+
+fn copy(source: &ModelPack, staging: &Path, signed: &PackSignature) -> Result<(), InstallError> {
+    let signature = (*signed != PackSignature::Unsigned).then_some(SIGNATURE_FILE);
     let names: BTreeSet<&str> = std::iter::once(MANIFEST_FILE)
+        .chain(signature)
         .chain(source.manifest().models.iter().map(|entry| entry.file.as_str()))
         .collect();
     for name in names {

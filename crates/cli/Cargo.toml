@@ -15,6 +15,9 @@ readme = "README.md"
 name = "sysora"
 path = "src/main.rs"
 
+[features]
+registry-http = ["sysora-registry/http"]
+
 [dependencies]
 clap.workspace = true
 clap_complete.workspace = true
@@ -31,13 +34,17 @@ sysora-models.workspace = true
 sysora-observers.workspace = true
 sysora-prompt.workspace = true
 sysora-redact.workspace = true
+sysora-registry.workspace = true
 sysora-telemetry.workspace = true
+sysora-trust.workspace = true
 thiserror.workspace = true
 toml.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 
 [dev-dependencies]
+sysora-registry = { workspace = true, features = ["http"] }
+sysora-trust = { workspace = true, features = ["sign"] }
 rustix = { workspace = true, features = ["event", "pty", "termios"] }
 safetensors.workspace = true
 tempfile.workspace = true

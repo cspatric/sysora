@@ -50,6 +50,9 @@ pub fn execute(cli: Cli, out: &mut dyn Write, err: &mut dyn Write) -> Result<Out
         Command::Models { command: ModelsCommand::Install(args) } => {
             models::install(&load()?.config, &args, Timestamp::now(), out)
         }
+        Command::Models { command: ModelsCommand::Pull(args) } => {
+            models::pull(&load()?.config, &args, Timestamp::now(), out)
+        }
         Command::Redact(args) => {
             redact::execute(&load()?.config, &args, &mut io::stdin().lock(), out, err)
         }

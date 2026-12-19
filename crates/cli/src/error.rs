@@ -41,9 +41,13 @@ pub enum CliError {
     #[error(transparent)]
     Records(#[from] RecordsError),
     #[error(transparent)]
+    Pull(#[from] sysora_registry::PullError),
+    #[error(transparent)]
     Privacy(#[from] sysora_redact::PrivacyProblem),
     #[error(transparent)]
     Sampling(#[from] sysora_redact::SamplingProblem),
+    #[error(transparent)]
+    Trust(#[from] sysora_trust::TrustProblem),
     #[error("no incident has the id {0}, `sysora incidents --all` lists the ones that are known")]
     UnknownIncident(String),
     #[error("cannot render the configuration")]

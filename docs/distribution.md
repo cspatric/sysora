@@ -219,12 +219,12 @@ For `0.1.0-alpha.1`, steps 2 to 5 are done.
 
 - `npm install` must **not** download heavy models or install a privileged service. The small models are files inside the packages, and no install script fetches anything.
 - Bundled weights come with a manifest of hashes. The agent verifies them when it loads a model and does not load one that fails the check.
-- Anything that is pulled (the Reasoner, optional larger or third-party models) is downloaded **explicitly**, from a **pinned revision**, with hash/signature verification.
+- Anything that is pulled (the Reasoner, optional larger or third-party models) is downloaded **explicitly**, from a **pinned revision**, with hash/signature verification. `sysora models pull` does this for model packs, see [ADR 0043](adr/0043-distribution-trust.md).
 - The guided setup is a command that the user runs, `sysora init`, and never an install script. [ADR 0019](adr/0019-interactive-setup-in-the-cli.md) proposes it.
 - The user authorizes a systemd installation, which uses a dedicated user. The unit in `deploy/systemd/sysora.service` uses `DynamicUser=yes`, a transient unprivileged user that systemd creates, and it grants no capability.
 - Offline installation is supported: the small models need nothing beyond the packages, and a pulled model can be installed from a cache. Uninstall is clear. The v0.1 agent needs no network at all. [Deployment](deployment.md#uninstalling) lists what to remove.
 
-Implemented in v0.1: the manifest of hashes and the digest check before a weight is read, `sysora models install`, which verifies a pack in a directory before it copies it, the memory budget, a read-only agent that opens no port, and no install script. Conceptual: pulled models, pinned revisions and signature verification.
+Implemented in v0.1: the manifest of hashes and the digest check before a weight is read, `sysora models install`, which verifies a pack in a directory before it copies it, the memory budget, a read-only agent that opens no port, and no install script. Implemented on this branch: pinned `models pull` for packs and the signature of a pack manifest, in a build with the `registry-http` option that the release binaries do not have, with no project signing key published yet. Conceptual: pulled language models and signed release artifacts.
 
 ## Model weight sizes (estimates)
 

@@ -406,6 +406,68 @@ pub enum ModelsCommand {
     Verify,
     #[command(about = "Verify a pack and put a copy of it in the model directory")]
     Install(InstallArgs),
+    #[command(about = "Fetch a pack from a pinned source, verify it and install it")]
+    Pull(PullArgs),
+}
+
+fn parse_digest(text: &str) -> Result<String, String> {
+    if text.len() == 64 && text.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        Ok(text.to_ascii_lowercase())
+    } else {
+        Err("a SHA-256 digest is 64 hexadecimal digits".to_owned())
+    }
+}
+
+#[derive(Debug, Args)]
+pub struct PullArgs {
+    #[arg(
+        value_name = "SOURCE",
+        help = "hf:owner/name, an https base URL, a directory or a .tar, .tar.gz or .tgz archive"
+    )]
+    pub source: String,
+    #[arg(
+        long,
+        value_name = "REVISION",
+        help = "Commit id or version to pull, required for hf: and URL sources, never a branch"
+    )]
+    pub revision: Option<String>,
+    #[arg(
+        long = "allow-host",
+        value_name = "HOST",
+        help = "Another host that a redirect may lead to, repeatable"
+    )]
+    pub allowed_hosts: Vec<String>,
+    #[arg(
+        long = "trusted-key",
+        value_name = "ed25519:HEX",
+        help = "Trust this public key for this pull, in addition to trust.keys, repeatable"
+    )]
+    pub trusted_keys: Vec<String>,
+    #[arg(
+        long,
+        requires = "manifest_sha256",
+        help = "Accept a pack without a trusted signature when its manifest has the given digest"
+    )]
+    pub allow_unsigned: bool,
+    #[arg(
+        long = "manifest-sha256",
+        value_name = "SHA256",
+        value_parser = parse_digest,
+        requires = "allow_unsigned",
+        help = "SHA-256 of the manifest.toml that is expected"
+    )]
+    pub manifest_sha256: Option<String>,
+    #[arg(
+        long = "cache-dir",
+        value_name = "DIR",
+        value_hint = ValueHint::DirPath,
+        help = "Keep verified downloads here and reuse them"
+    )]
+    pub cache_dir: Option<PathBuf>,
+    #[arg(long, requires = "cache_dir", help = "Use the cache only and never touch the network")]
+    pub offline: bool,
+    #[arg(long, help = "Replace a model directory that already holds files, keeping a backup")]
+    pub force: bool,
 }
 
 #[derive(Debug, Args)]
