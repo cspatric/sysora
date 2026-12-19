@@ -722,6 +722,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "sysora-intelligence"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sysora-provider",
+ "sysora-provider-anthropic",
+ "sysora-provider-bedrock",
+ "sysora-provider-contract",
+ "sysora-provider-gguf",
+ "sysora-provider-ollama",
+ "sysora-provider-openai",
+ "sysora-secret",
+ "thiserror",
+ "toml",
+]
+
+[[package]]
 name = "sysora-models"
 version = "0.1.0-alpha.3"
 dependencies = [
