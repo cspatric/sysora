@@ -47,6 +47,10 @@ sysora [--config <PATH>] <COMMAND>
 | [`models install`](#models-install) | Verify a pack and copy it to the model directory. |
 | [`replay`](#replay-and-trace) | Run the analysis again over a recorded trace. |
 | [`trace`](#replay-and-trace) | Summarise a recorded trace. |
+| [`audit`](#audit-policy-action-and-session) | Create, verify and read the keyed audit chain. Built only with the `harness` feature. |
+| [`policy`](#audit-policy-action-and-session) | Check, simulate and show the operator policy file. Built only with the `harness` feature. |
+| [`action`](#audit-policy-action-and-session) | List, dry-run, apply and roll back remediation actions. Built only with the `harness` feature. |
+| [`session`](#audit-policy-action-and-session) | List, show, resume and cancel agent sessions. Built only with the `harness` feature. |
 | [`completions`](#completions) | Print the completion script of a shell. |
 | [`version`](#version) | Print the version and the build target. |
 
@@ -910,6 +914,48 @@ $ sysora trace TRACE [--format text|json]
 `trace` prints the header of a trace and counts its rounds, series, values and interruptions. With `--format json` it prints the same as one JSON object.
 
 Both exit 1 with `error: <message>`. The message names the file only when it cannot be read, as in `cannot read <path>: <cause>`. A damaged record, a second header and a reference to a series that the trace never declared are reported with their line number, as in `line 3 is not a valid trace line: <cause>`. An empty trace, a first line that is not a header and a schema that this build does not read are reported without the file name or a line. A last line cut short, which is what a crash leaves, is not an error: the rounds before it are used and the output says so.
+
+## `audit`, `policy`, `action` and `session`
+
+These four commands exist only in a binary built with `cargo build --features harness`. The default build, and the release archives and packages, do not have them, and `sysora --help` does not list them. They are the operator side of the tools, policy, executor and session code described in [the agent runtime](agent-runtime.md) and [the security model](security.md). No command here calls a language model: there is no provider in this build.
+
+All four use the state directory of the agent for their default locations: `audit/`, `sessions/` and `executor/` under it. The policy file is `/etc/sysora/policy.toml`.
+
+```console
+$ sysora audit init [--dir DIR]
+$ sysora audit verify --key-file FILE [--dir DIR] [--json]
+$ sysora audit show [--dir DIR] [--last N] [--kind KIND] [--session ID] [--json]
+```
+
+`audit init` creates a chain, which refuses a directory that already exists, and prints the root key once. Copy it somewhere the host cannot write, because the host keeps only an evolving key that cannot check the past. `audit verify` re-derives every key from the root key held in `FILE` and checks each entry, the links and the segments, and exits 1 with the report when the chain does not verify. `audit show` prints the newest `--last` entries (20 by default) and does not need the key, so it cannot tell that a chain was altered. A chain that lost its newest entries still verifies, because nothing outside the host records how long it should be.
+
+```console
+$ sysora policy check FILE
+$ sysora policy simulate FILE CALLS [--role ROLE]
+$ sysora policy show [--allow-user-owned]
+```
+
+`policy check` parses a file strictly and prints what it allows in plain words, with the first problem if it is invalid, and it does not apply the ownership checks. `policy simulate` reads a JSON file that lists calls and prints the decision for each, with the rule that decided, and runs nothing. `policy show` loads `/etc/sysora/policy.toml` with every trust check, so it fails when root does not own the file or when another user can write it. `--allow-user-owned` accepts a file that the current user owns, for an installation without root, and the output says that this gives up the separation from the agent.
+
+```console
+$ sysora action list
+$ sysora action dry-run ACTION --params JSON [--role ROLE] [--dir DIR] [--allow-user-owned]
+$ sysora action apply ACTION --params JSON [--approve HASH] [--role ROLE] [--dir DIR] [--allow-user-owned]
+$ sysora action rollback RECORD [--role ROLE] [--dir DIR] [--allow-user-owned]
+```
+
+`action list` prints the four actions of the catalog: `cgroup.memory_high`, `cgroup.cpu_max`, `cgroup.io_max` and `process.terminate`. `dry-run` prints what the action would change, the hash of the action and what the policy says, and changes nothing. `apply` runs the action only if the policy allows it. When the policy asks for approval, `apply` stops and prints the hash, and running it again with `--approve HASH` is the approval, valid for the lifetime and the single use that the nonce ledger enforces. The executor keeps its own audit chain, which must exist first: run `sysora audit init --dir <executor-dir>/audit`. Every applied action leaves a record that `rollback` restores. Parameters are a JSON object, never a command line, and a path or a process is checked by the executor, not trusted from the text.
+
+```console
+$ sysora session list [--dir DIR]
+$ sysora session show ID [--dir DIR]
+$ sysora session resume ID [--approve APPROVAL]... [--deny APPROVAL]... [--role ROLE] [--allow-user-owned] [--audit-dir DIR]
+$ sysora session cancel ID [--dir DIR]
+```
+
+`session list` and `show` read the session logs. `cancel` writes a marker that a running session notices within one poll interval, from any process. `resume` applies the approvals and denials it is given, runs the calls that were approved and reports where the session stands. It cannot continue the investigation, because no model is connected.
+
+**Verify.** Nine integration tests run the built binary against temporary directories: creating and verifying a chain, a verification that fails after a byte is changed, checking and simulating a policy, a dry run and an apply on a fake cgroup tree with the audit and record files they leave, and the session commands. They ran and passed with `--features harness`. Nothing was run as root, against a real cgroup file system or against a real policy file under `/etc`.
 
 ## `completions`
 

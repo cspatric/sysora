@@ -2,7 +2,7 @@
 
 The operator's authority for agents that call tools, written in a file that the agent cannot write, and a decision function that has no side effects.
 
-The crate implements [ADR 0018](../../docs/adr/0018-operator-authority-in-a-policy-file.md) and the policy language of ADR 0035. It reads no model text. It decides about typed calls that [`sysora-tool`](../tool/README.md) already validated, and it depends on no provider crate.
+The crate implements [ADR 0018](../../docs/adr/0018-operator-authority-in-a-policy-file.md) and the policy language of [ADR 0035](../../docs/adr/0035-policy-language-tool-schemas-and-provenance.md). It reads no model text. It decides about typed calls that [`sysora-tool`](../tool/README.md) already validated, and it depends on no provider crate.
 
 ## What it does
 

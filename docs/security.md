@@ -1,6 +1,6 @@
 # Security and remediation
 
-> Proposal. The controls below are requirements for the design. None of the remediation, policy, executor, Hub transport or privacy controls is implemented yet. [What v0.1 does today](#what-v01-does-today) says what the agent does, and [SECURITY.md](../SECURITY.md) is the policy for reporting a vulnerability.
+> Proposal, with a built core. The controls below are requirements for the design. The policy engine, the typed tool registry, the audit chain, the harness and an executor with four actions are built ([Built so far](#built-so-far)); the Hub transport, the privacy controls and everything else on the page are not. [What v0.1 does today](#what-v01-does-today) says what the agent does, and [SECURITY.md](../SECURITY.md) is the policy for reporting a vulnerability.
 >
 > Direction update. The [threat model](threat-model.md) and [ADR 0014](adr/0014-reasoning-separate-from-execution.md) refine this page for the intelligence and execution planes, and [ADR 0015](adr/0015-model-providers-data-classes-and-egress.md) covers data sent to model providers. They are proposals that wait for approval, and this page is updated line by line when they are accepted.
 
@@ -47,6 +47,17 @@ Each step to the right adds capability and risk. Moving to the right requires ex
 - **Logs are not instructions.** Log lines, file contents and traces are untrusted data and may contain prompt injection.
 - **Credentials and secrets stay out of model context.**
 - The **control plane is separate** from telemetry and execution.
+
+## Built so far
+
+What exists is small and each part has tests. All of it is off by default: nothing acts until the operator writes a policy file.
+
+- **Policy file** (`policy.toml`, [ADR 0018](adr/0018-operator-authority-in-a-policy-file.md), [ADR 0035](adr/0035-policy-language-tool-schemas-and-provenance.md)): read only from a path that root owns and that nobody else can write, with no symbolic link; strict; allow rules expire; a missing file denies everything; every decision names its rule and carries the hash of the file.
+- **Typed tools and grants**: a call outside its grant or above the ceiling of its role never runs, even if the policy would allow it. The two checks are separate and tested separately.
+- **Provenance**: arguments that repeat text from a tool result are marked untrusted, and a tool can require a higher level for an argument. The marking is a heuristic on strings.
+- **Audit** ([ADR 0034](adr/0034-session-store-and-audit-key-custody.md)): a hash chain with a keyed tag per entry, the key evolves forward, arguments are never recorded, a failed write stops the run. Cutting the end off the chain is not detected without an anchor, and the tag is symmetric.
+- **Executor** ([ADR 0036](adr/0036-executor-catalog-and-authority.md)): `cgroup.memory_high`, `cgroup.cpu_max`, `cgroup.io_max` and `process.terminate`, each with a dry run, a read-back verification and, where possible, a rollback. An unreachable authority means refusal. An irreversible action always needs an approval that is bound to the hash of the action, expires and is single use. The executor has its own audit chain and its dependency closure is checked by a test.
+- **Not built**: signing of approvals by an operator identity, a Hub authority, the kill switch, change windows and blast-radius limits beyond the policy's windows and rate limits, per-service locks, sandboxes and everything under source-code remediation.
 
 ## Executor controls
 
