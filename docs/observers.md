@@ -167,13 +167,15 @@ A condition that comes back on a schedule opens one incident for each time when 
 
 ## Records
 
-The agent writes findings and incident changes as JSON lines. Each line has a `record` field, `finding` or `incident`, and a `resource` that says where it came from, so a log pipeline can route by cloud provider, node or pod. `at` is in Unix milliseconds. The values below are examples.
+The agent writes findings and incident changes as JSON lines. Each line has a `record` field, `finding`, `incident` or `shadow`, and a `resource` that says where it came from, so a log pipeline can route by cloud provider, node or pod. `at` is in Unix milliseconds. The values below are examples.
 
 Every record also carries a header, flattened into the object, so that a consumer can detect gaps:
 
 - `schema` is the record schema version, 2 at present. A record without it is read as schema 1. A field can be added without changing the number, so a reader ignores the fields it does not know, as `sysora-ml` does. The number changes when a field is removed or changes its meaning.
 - `boot_id` is new for each agent run. It is built from the start time, the process id and a counter, and it is not a UUID.
 - `seq` starts at 1 in each run and counts findings and incident events together. A jump means missing records, a drop to 1 with a new `boot_id` means a restart, and a repeated pair means a replay.
+
+A `shadow` record has the fields of a `finding` and is written for a model in [shadow mode](#shadow-mode): the findings it would have raised, which no incident, alert or finding count includes. A reader that does not know the record fails on it instead of counting it as an alert, and `sysora-ml` ignores it unless it is asked to count it (`compare --shadow`).
 
 The examples below leave the header out for width. A real line starts `{"record":"finding","schema":2,"boot_id":"19b2f0c8a40-3a7f-0","seq":41,`.
 
@@ -250,18 +252,18 @@ The manifest adds a few details that the format leaves implicit:
 - Thresholds must satisfy `0 < warning <= critical <= 1`. The score is compared with `>=`.
 - `mean` and `std` must be finite, and `std` above 0.
 - Models load in manifest order, so list the most important first. Megabytes in the budget are MiB, and the budget counts the loaded network, not the buffers that one prediction allocates.
-- Only `architecture = "mlp"` exists. The activations are `relu`, `tanh`, `sigmoid` and `identity`. A network must produce exactly one output.
+- A schema 1 pack has only `architecture = "mlp"`. The activations are `relu`, `tanh`, `sigmoid` and `identity`. A schema 1 network must produce exactly one output.
 
 ### What gets rejected
 
-A directory without a `manifest.toml` is not a pack. The agent logs that at info level and runs without models, `sysora models list` says there is no pack and succeeds, and `sysora doctor` reports it as information. A problem in the manifest rejects the whole pack: a manifest that cannot be read, a TOML error, a `schema` other than 1, an empty or duplicate model id, a `file` that is not a plain file name, a malformed digest, an invalid input specification, which includes an `interval_ms` of zero, or thresholds out of range. Anything else rejects only the model concerned, with a reason, and the other models still load.
+A directory without a `manifest.toml` is not a pack. The agent logs that at info level and runs without models, `sysora models list` says there is no pack and succeeds, and `sysora doctor` reports it as information. A problem in the manifest rejects the whole pack: a manifest that cannot be read, a TOML error, a `schema` other than 1 or 2, an empty or duplicate model id, a `file` that is not a plain file name, a malformed digest, an invalid input specification, which includes an `interval_ms` of zero, or thresholds out of range. Anything else rejects only the model concerned, with a reason, and the other models still load.
 
 | Reason for rejecting one model | Meaning |
 | --- | --- |
 | the weight file is missing | The file named by `file` is not in the directory. |
 | the weight file cannot be read | An I/O error other than not found. |
 | the digest does not match | The SHA-256 of the file differs from `sha256`. Checked before any weight is parsed. |
-| architecture is not supported | `architecture` is not `mlp`. |
+| architecture is not supported | `architecture` is not one this build knows (`mlp`, `gru`, `tcn`, `autoencoder`). |
 | the weights are invalid | The file is not valid safetensors, a tensor is missing, has another dtype than `f32` or has the wrong shape, a weight or bias is not finite, a layer has a dimension of zero or does not take as many inputs as the previous layer produces, the file holds more layers than `activations`, or the manifest lists no activations. |
 | the network takes N inputs but the manifest describes M | The first layer does not match `window * features`. |
 | the network produces N outputs | A score needs exactly one. |
@@ -274,12 +276,66 @@ The format, the loader, the verification and the observer are implemented and te
 
 ## The `model.score` series
 
-A loaded model becomes a `ModelObserver`. Each round it gathers the `window` newest points of every feature series. If any feature has fewer than `window` points, it does nothing: it never guesses from partial data. Otherwise it normalizes them, runs the network, and publishes the result.
+A loaded model becomes a `ModelObserver`. Each round it gathers the points that its features need, as [features.md](features.md) defines them. If a required feature does not have them, it does nothing: it never guesses from partial data, and an optional feature is replaced by zeros with a mask that says so. Otherwise it normalizes them, runs the network, calibrates each output, and publishes the result.
 
-- The score is the series `model.score`, a gauge with unit `ratio` and the label `model` set to the model id. It is clamped to `[0, 1]`. A network that fails or produces a value that is not finite produces a soft fault and no score.
+- The score is the series `model.score`, a gauge with unit `ratio` and the label `model` set to the model id (and `output` for a schema 2 model, which publishes one per output). It is clamped to `[0, 1]`. A network that fails or produces a value that is not finite produces a soft fault and no score.
 - The score is compared with the manifest's `thresholds`: at or above `critical` is critical, at or above `warning` is a warning. It then goes through hysteresis, raise after 2 rounds and clear after 3, like any other series.
 - The finding has `observer` set to `model`, `rule` set to the model id, and the subject `model.score{model="<id>"}`. Its evidence holds `score`, `warning` and `critical`, and its windows name the points of each input series that the network read. In the status file the observer is named `model:<id>`.
 - The score is a series like any other, kept in the store. A threshold, forecast, anomaly or shift rule can watch it, as in [Watching a model score](configuration.md#watching-a-model-score).
+
+### Schema 2 packs
+
+A pack with `schema = 2` describes more than a pack of perceptrons. Agents that read only schema 1 refuse it as a whole, which is the point of the number. A schema 1 pack loads as before, unchanged, in the same build; the shipped `sysora-trained` pack is one and a test loads it from this build ([ADR 0037](adr/0037-feature-spec-pack-v2-and-shadow-mode.md)).
+
+```toml
+schema = 2
+name = "demo"
+version = "0.2.0"
+card = "MODEL_CARD.md"
+
+[[model]]
+id = "gru-memory"
+tier = "predictor"
+domain = "memory"
+file = "gru-memory.safetensors"
+sha256 = "<64 hex characters>"
+architecture = "gru"
+precision = "f32"
+activations = ["sigmoid"]
+license = "Apache-2.0"
+mode = "shadow"
+version = "2"
+card = "MODEL_CARD.md"
+
+[model.input]
+spec = "sysora.features"
+spec_version = 1
+interval_ms = 10000
+
+[[model.input.features]]
+kind = "window"
+series = "mem.used_percent"
+window = 12
+mean = 55.0
+std = 20.0
+
+[[model.outputs]]
+name = "pressure"
+thresholds = { warning = 0.7, critical = 0.9 }
+calibration = { kind = "logistic", center = 0.4, scale = 0.1 }
+```
+
+- A schema 2 manifest is strict: an unknown key is an error, where a schema 1 reader ignores it. `[model.input]` names the feature specification by `spec` and `spec_version`, and this build implements `sysora.features` version 1, described in [features.md](features.md). The features are a list of definitions, not a window by series, so a model can read differences, summary statistics and the time of day.
+- `architecture` is `mlp`, `gru`, `tcn` or `autoencoder`, and `precision` is `f32` (the default) or `f16`. The tensor names, shapes and the reading of the input of each architecture are in [crates/models/README.md](../crates/models/README.md#architectures). A recurrent or convolutional network reads the features as channels by steps, so every feature must be a window or a delta of one length and none may be optional, or the model is rejected with a reason.
+- `[[model.outputs]]` names each output of the network, in order, and the network must produce exactly that many. An output may have `thresholds`; one without never raises a finding but is still published as a score. `calibration` maps the raw output to a score in `[0, 1]`: `identity` (clamped), `logistic` with a `center` and a positive `scale`, or `percentile` with a table of at least 2 and at most 1025 raw values at evenly spaced ranks, which `sysora-ml` fits from the scores of a host. An autoencoder produces the mean squared reconstruction error, which has no scale of its own, so it needs a calibration to be thresholded.
+- `version` and `card` are descriptive. `card` is a plain file name. Nothing reads the card at run time.
+- The reasons for rejecting one model are those of schema 1 plus: the network produces N outputs but the manifest names M, and the features do not form the channel by step layout the network reads. A bad file for the `precision` is a weights error.
+
+### Shadow mode
+
+A model with `mode = "shadow"` runs and is scored every round, and cannot alert. Its findings are written as `shadow` records, not `finding` records, and they take no part in incidents or in the counts of findings. Its `model.score` series carries the label `mode="shadow"` next to `model`, and `output` for a schema 2 model. `sysora models list` shows the mode and the version, and `sysora doctor` names each shadow model.
+
+The scores are not recorded round by round as records: the recorded trace replays to the same scores, and the `shadow` records say when the model would have alerted. `sysora-ml compare --run TRACE TIMELINE RECORDS --shadow` scores the records as they ran against the same records with the findings of the shadow models counted, on the same runs, with the paired intervals of [evaluation](evaluation.md). That is the evidence for promoting a model by changing its `mode`. There is no setting that overrides the mode of a model, so promotion is a new pack.
 
 ## How a model is trained and exported
 

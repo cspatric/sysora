@@ -173,6 +173,10 @@ Every run gives the second alerts or none does, and `--baseline`, which defaults
 
 The difference is the first detector minus the second. Its interval resamples the runs of both detectors together, so a run that is hard for one is hard for the other, and it needs at least five runs. A statistic that one side cannot compute has no difference, and the report says why.
 
+### Judging a shadow model
+
+A model in shadow mode ([observers.md](observers.md#shadow-mode)) writes `shadow` records and cannot alert. `sysora-ml compare --run TRACE TIMELINE RECORDS --shadow` scores the alerts of the records as they ran, which leave the shadow records out, against the same records with the raised findings of the shadow models counted, on the same runs. The paired differences have the intervals of every other comparison. It takes no baseline and no second alert file, and a shadow record that is malformed is an error. This is the evidence to promote a model, and the repository holds no run that used it: the command is tested on synthetic records only.
+
 ### Baseline B1
 
 `--baseline b1` makes the alerts from the trace and takes no alert file:

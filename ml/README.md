@@ -141,3 +141,12 @@ The package covers the pack format, the evaluation of detectors on recorded runs
 Four packages prepare the training and the evaluation of a language model. `sysora_ml.cards` validates dataset cards, `sysora_ml.trajectories` validates, redacts, gates and splits agent trajectories, `sysora_ml.lm` holds the training entry points and the GGUF export, and `sysora_ml.lmeval` scores a model by running its patches against hidden tests. The commands are `sysora-ml card`, `sysora-ml trajectories`, `sysora-ml lm sft|qlora|distill|dpo|eval|gguf`.
 
 No language model has been trained with these pipelines and nothing ran on a GPU. The losses are implemented in numpy and unit tested, and the code that drives torch is unverified. The optional `lm` extra pins the libraries it needs, and the default install does not need them. Read [docs/datasets.md](../docs/datasets.md) and [docs/lm-training.md](../docs/lm-training.md) before relying on any of it.
+
+## Features, architectures, calibration and schema 2 packs
+
+- `sysora-ml features golden --out FILE` writes the golden vectors of the [feature specification](../docs/features.md). `sysora_ml.features` is the Python implementation, in pure Python, and a test fails when the generator no longer writes the committed `tests/fixtures/features/golden-v1.json`, which the Rust suite also reads.
+- `sysora_ml.architectures` holds numpy reference forward passes of the GRU, the causal TCN and the autoencoder. `sysora-ml architectures fixture --out DIR` writes seeded weights, an `f16` copy and the expected outputs that `crates/models/tests/architectures_golden.rs` checks, and `sysora-ml architectures pack-fixture --out DIR` writes a schema 2 pack with raw readings, calibrated expected scores and a shadow model, that `crates/models/tests/pack_v2.rs` loads.
+- `sysora_ml.calibration` holds identity, logistic and percentile calibrations, `fit_percentile` and a JSON form of a fitted baseline. `sysora_ml.pack2` renders a schema 2 manifest.
+- `sysora-ml compare --run TRACE TIMELINE RECORDS --shadow` compares the records as they ran with the records counting the findings of shadow models, on the same runs.
+
+Not built: training of these architectures, the behavioral encoder, per-host adaptation and the export with a generated model card.
