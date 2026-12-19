@@ -151,6 +151,13 @@ fn model_checks(config: &Config) -> Vec<Check> {
             rejected.reason.to_string(),
         ));
     }
+    for loaded in report.loaded.iter().filter(|loaded| loaded.entry.mode.is_shadow()) {
+        checks.push(Check::new(
+            Level::Info,
+            format!("model {}", loaded.entry.id),
+            "in shadow mode: scored and recorded, never alerts; compare it before promoting it",
+        ));
+    }
     checks
 }
 
@@ -333,6 +340,25 @@ mod tests {
         let checks = diagnose(&context, Timestamp::from_unix_millis(1_000));
         assert_eq!(find(&checks, "models").level, Level::Pass);
         assert!(find(&checks, "models").detail.starts_with("1 loaded, 0 rejected"));
+    }
+
+    #[test]
+    fn a_shadow_model_is_reported_as_scored_but_never_alerting() {
+        let dir = tempfile::tempdir().unwrap();
+        with_memory(dir.path());
+        let mut context = context_for(dir.path());
+        context.config.agent.interval = std::time::Duration::from_secs(1);
+        context.config.models = ModelsConfig {
+            enabled: true,
+            dir: Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ml/tests/fixtures/pack2"),
+            memory_budget_mb: 100,
+        };
+        let checks = diagnose(&context, Timestamp::from_unix_millis(1_000));
+        assert!(find(&checks, "models").detail.starts_with("4 loaded, 0 rejected"));
+        let shadow = find(&checks, "model gru-shadow");
+        assert_eq!(shadow.level, Level::Info);
+        assert!(shadow.detail.contains("shadow mode"), "{}", shadow.detail);
+        assert!(checks.iter().all(|check| check.name != "model tcn-active"));
     }
 
     #[test]
