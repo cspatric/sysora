@@ -1,0 +1,6 @@
+# Sysora configuration, written by `sysora init`.
+# Only the settings that differ from the defaults are listed.
+# `sysora config show` prints all of them.
+
+[status]
+path = "<home>/.local/state/sysora/status.json"

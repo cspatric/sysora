@@ -22,7 +22,12 @@ mod version;
 pub use models::InstallError;
 
 pub fn execute(cli: Cli, out: &mut dyn Write, err: &mut dyn Write) -> Result<Outcome, CliError> {
-    let Cli { config, command } = cli;
+    let Cli {
+        config,
+        #[cfg(feature = "intelligence")]
+        providers,
+        command,
+    } = cli;
     let load = || Context::load(config.as_deref());
     match command {
         Command::Init(args) => init::execute(&args, config.as_deref(), out),
@@ -42,7 +47,39 @@ pub fn execute(cli: Cli, out: &mut dyn Write, err: &mut dyn Write) -> Result<Out
         Command::Diagnose(args) => diagnose::execute(&load()?.config, &args, out),
         Command::Health => health::execute(&load()?.config, err),
         Command::Doctor => doctor::execute(&load()?, out),
-        Command::Config { command: ConfigCommand::Check } => config::check(&load()?, out),
+        Command::Config { command: ConfigCommand::Check } => {
+            let outcome = config::check(&load()?, out)?;
+            #[cfg(feature = "intelligence")]
+            crate::providers::check(
+                &crate::providers::env(providers.as_deref(), Timestamp::now()),
+                out,
+            )?;
+            Ok(outcome)
+        }
+        #[cfg(feature = "intelligence")]
+        Command::Config { command: ConfigCommand::Provider { command } } => {
+            crate::providers::config_provider(
+                &crate::providers::env(providers.as_deref(), Timestamp::now()),
+                &command,
+                out,
+            )
+        }
+        #[cfg(feature = "intelligence")]
+        Command::Config { command: ConfigCommand::Agent { command } } => {
+            crate::providers::config_agent(
+                &crate::providers::env(providers.as_deref(), Timestamp::now()),
+                &command,
+                out,
+            )
+        }
+        #[cfg(feature = "intelligence")]
+        Command::Provider { command: crate::providers::TestCommand::Test(args) } => {
+            crate::providers::test(
+                &crate::providers::env(providers.as_deref(), Timestamp::now()),
+                &args,
+                out,
+            )
+        }
         Command::Config { command: ConfigCommand::Show } => config::show(&load()?, out),
         Command::Models { command: ModelsCommand::List } => models::list(&load()?.config, out),
         Command::Models { command: ModelsCommand::Verify } => models::verify(&load()?.config, out),

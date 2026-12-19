@@ -12,6 +12,8 @@ mod locations;
 mod logging;
 mod outcome;
 mod process;
+#[cfg(feature = "intelligence")]
+mod providers;
 mod render;
 mod welcome;
 
@@ -30,4 +32,6 @@ pub use history::RecordsError;
 pub use init::SetupError;
 pub use locations::Locations;
 pub use outcome::Outcome;
+#[cfg(feature = "intelligence")]
+pub use providers::{AgentRoleCommand, ProviderCommand};
 pub use welcome::welcome;
