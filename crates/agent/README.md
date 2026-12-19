@@ -193,10 +193,29 @@ The agent is meant to run as a `DaemonSet` or as a service on a virtual machine.
 
 ```rust,ignore
 let shutdown = Shutdown::listen()?;
-let mut agent = Agent::builder(Config::load("/etc/sysora/sysora.toml")?)
+let path = "/etc/sysora/sysora.toml";
+let mut agent = Agent::builder(Config::load(path)?)
+    .reloader(move || Config::load(path).map_err(|error| error.to_string()))
     .sink(MyForwarder::new())
     .build()?;
 agent.run(&shutdown);
 ```
 
-`Shutdown::listen` turns `SIGINT` and `SIGTERM` into a graceful stop. `Shutdown::new` gives a handle you can trigger yourself. Reloading the configuration without a restart is not implemented yet, and the agent does not handle `SIGHUP`, so that signal ends it at once.
+`Shutdown::listen` turns `SIGINT` and `SIGTERM` into a graceful stop and `SIGHUP` into a reload request. `Shutdown::new` gives a handle you can trigger yourself with `request` and `request_reload`. `Shutdown::wait_event` returns a `Wake`: `Stop`, `Reload` or `Timeout`. A stop wins over a reload, and several reload requests that arrive before the agent serves one count as one.
+
+## Reloading the configuration
+
+`SIGHUP` makes `Agent::run` call the function given to `AgentBuilder::reloader`, which returns a new `Config` or the reason it could not. An embedder can also call `Agent::reload(config, at)` or `Agent::reload_from_source(at)` itself. An agent built without a reloader rejects the request with that reason.
+
+A reload either applies or is rejected as a whole. The new configuration is validated, the new observers, the model pack and the sinks are built next to the running ones, and only then does the agent swap them. A configuration that does not validate, a pack that is not usable, a model that no longer verifies or a sink that cannot be opened leaves the agent running on the previous configuration. The rejection is counted in `agent.reload_failures_total`, kept in the `reload` section of the status file, and raised as the finding `agent.reload_failed`, which is cleared by the next reload that is not rejected.
+
+| Section | Applied by a reload |
+| --- | --- |
+| `schedule` | Yes. The planner is rebuilt and planned again for the current governor level. |
+| `budget` | Yes. The governor takes the new limits and starts a new window. |
+| `flow`, `sinks` | Yes. The sinks from the file get new queues and workers. Sinks added by `AgentBuilder::sink` keep theirs. |
+| `observers` | Yes. The statistical observers are rebuilt, so what they held open is cleared once with the reason and they learn again. Observers added by `AgentBuilder::observer` keep their state. |
+| `models` | Yes. The pack is read and verified again at every reload, even when the section did not change. Only the model observers are replaced when the pack alone changed. |
+| `agent`, `paths`, `store`, `collectors`, `status`, `recorder`, `logging` | No. The reload names them in `restart_required` and the running values stay. |
+
+`RELOADABLE_SECTIONS` and `RESTART_SECTIONS` list the two groups, and a test checks that every section of the configuration is in exactly one of them. The counters of the observers and sinks that are replaced are carried over, so `agent.observer_faults_total`, `agent.sink_errors_total`, `agent.sink_dropped_total` and `agent.model_inferences_total` never go back. A reload is refused when the agent replays a trace.

@@ -67,7 +67,7 @@ fn configured(host: &FakeHost, queue: usize, drop: DropPolicy) -> Config {
         flow: FlowConfig {
             sink_queue_records: queue,
             drop,
-            settle: Duration::ZERO,
+            settle: Duration::from_millis(200),
             flush_timeout: Duration::from_millis(300),
         },
         ..host.config()

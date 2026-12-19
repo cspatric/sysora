@@ -2,10 +2,12 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use sysora_models::{LoadSummary, LoadedModel, MemoryBudget, ModelPack};
+use sysora_models::{LoadSummary, LoadedModel, MemoryBudget, ModelEntry, ModelPack};
 use tracing::{info, warn};
 
 use crate::ModelsConfig;
+
+pub(crate) const MODEL_PREFIX: &str = "model:";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
@@ -37,17 +39,30 @@ impl ModelsStatus {
             _ => 0,
         }
     }
+
+    pub(crate) fn unusable(&self) -> Option<String> {
+        match self {
+            Self::Missing { dir } => {
+                Some(format!("the model pack at {} is missing", dir.display()))
+            }
+            Self::Invalid { dir, error } => {
+                Some(format!("the model pack at {} cannot be used: {error}", dir.display()))
+            }
+            Self::Disabled | Self::Loaded(_) => None,
+        }
+    }
 }
 
 #[derive(Debug)]
 pub(crate) struct ModelSet {
     pub(crate) status: ModelsStatus,
     pub(crate) loaded: Vec<LoadedModel>,
+    pub(crate) entries: Vec<ModelEntry>,
 }
 
 impl ModelSet {
     fn without_models(status: ModelsStatus) -> Self {
-        Self { status, loaded: Vec::new() }
+        Self { status, loaded: Vec::new(), entries: Vec::new() }
     }
 }
 
@@ -81,7 +96,8 @@ pub(crate) fn load(config: &ModelsConfig, interval: Duration) -> ModelSet {
         budget_bytes = report.budget_bytes,
         "models loaded"
     );
-    ModelSet { status: ModelsStatus::Loaded(report.summary()), loaded: report.loaded }
+    let entries = report.loaded.iter().map(|model| model.entry.clone()).collect();
+    ModelSet { status: ModelsStatus::Loaded(report.summary()), loaded: report.loaded, entries }
 }
 
 #[cfg(test)]
@@ -144,6 +160,19 @@ mod tests {
         assert_eq!(set.status.loaded_count(), 0);
         assert_eq!(set.status.rejected_count(), 0);
         assert!(matches!(set.status, ModelsStatus::Loaded(_)));
+    }
+
+    #[test]
+    fn only_a_missing_or_invalid_pack_is_unusable() {
+        assert_eq!(ModelsStatus::Disabled.unusable(), None);
+        assert_eq!(ModelsStatus::Loaded(LoadSummary::default()).unusable(), None);
+        let missing = ModelsStatus::Missing { dir: "/models".into() };
+        assert_eq!(missing.unusable().as_deref(), Some("the model pack at /models is missing"));
+        let invalid = ModelsStatus::Invalid { dir: "/models".into(), error: "bad".to_owned() };
+        assert_eq!(
+            invalid.unusable().as_deref(),
+            Some("the model pack at /models cannot be used: bad")
+        );
     }
 
     #[test]

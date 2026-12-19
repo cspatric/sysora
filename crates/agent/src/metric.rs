@@ -32,6 +32,9 @@ pub const MODEL_INFERENCES_TOTAL: Metric =
 pub const MODEL_LATENCY_SECONDS: Metric =
     Metric::gauge("agent.model_latency_seconds", Unit::Seconds);
 pub const CAPS_HIT_TOTAL: Metric = Metric::counter("agent.caps_hit_total", Unit::Count);
+pub const RELOADS_TOTAL: Metric = Metric::counter("agent.reloads_total", Unit::Count);
+pub const RELOAD_FAILURES_TOTAL: Metric =
+    Metric::counter("agent.reload_failures_total", Unit::Count);
 
 static ALL: &[Metric] = &[
     TICK_DURATION_SECONDS,
@@ -56,6 +59,8 @@ static ALL: &[Metric] = &[
     MODEL_INFERENCES_TOTAL,
     MODEL_LATENCY_SECONDS,
     CAPS_HIT_TOTAL,
+    RELOADS_TOTAL,
+    RELOAD_FAILURES_TOTAL,
 ];
 
 pub fn catalog() -> &'static [Metric] {
@@ -111,6 +116,8 @@ pub(crate) struct Vitals {
     pub(crate) models_rejected: usize,
     pub(crate) governor: Option<GovernorVitals>,
     pub(crate) sources_paused: usize,
+    pub(crate) reloads: u64,
+    pub(crate) reload_failures: u64,
     pub(crate) labeled: Vec<Labeled>,
 }
 
@@ -126,6 +133,8 @@ impl Vitals {
             Sample::new(&MODELS_LOADED, count_as_f64(self.models_loaded), at),
             Sample::new(&MODELS_REJECTED, count_as_f64(self.models_rejected), at),
             Sample::new(&SOURCES_PAUSED, count_as_f64(self.sources_paused), at),
+            Sample::new(&RELOADS_TOTAL, lossy_f64(self.reloads), at),
+            Sample::new(&RELOAD_FAILURES_TOTAL, lossy_f64(self.reload_failures), at),
         ];
         if let Some(last) = self.last_tick {
             samples.push(Sample::new(&TICK_DURATION_SECONDS, last.duration.as_secs_f64(), at));
@@ -227,6 +236,8 @@ mod tests {
             models_rejected: 1,
             governor: Some(GovernorVitals { level: 2, transitions: 9 }),
             sources_paused: 3,
+            reloads: 4,
+            reload_failures: 1,
             labeled: Vec::new(),
         };
         let samples = vitals.samples(Timestamp::from_unix_millis(5_000));
@@ -246,6 +257,8 @@ mod tests {
         assert_eq!(value("agent.governor_level"), Some(2.0));
         assert_eq!(value("agent.governor_transitions_total"), Some(9.0));
         assert_eq!(value("agent.sources_paused"), Some(3.0));
+        assert_eq!(value("agent.reloads_total"), Some(4.0));
+        assert_eq!(value("agent.reload_failures_total"), Some(1.0));
         assert!(samples.iter().all(|sample| sample.at == Timestamp::from_unix_millis(5_000)));
     }
 

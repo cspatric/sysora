@@ -11,8 +11,8 @@ use sysora_observers::{Incident, ObserverStats};
 use sysora_telemetry::{CapabilityReport, CapabilityState, Reason, Timestamp};
 
 use crate::{
-    Change, GovernorReport, ModelsStatus, RecorderStatus, SinkFlow, SinkStatus, StageReport,
-    StatusError, TickReport,
+    Change, GovernorReport, ModelsStatus, RecorderStatus, ReloadStatus, SinkFlow, SinkStatus,
+    StageReport, StatusError, TickReport,
 };
 
 const STALE_AFTER_INTERVALS: u32 = 3;
@@ -191,6 +191,8 @@ pub struct StatusReport {
     pub caps: Vec<CapReport>,
     #[serde(default)]
     pub stopped_reason: Option<String>,
+    #[serde(default)]
+    pub reload: Option<ReloadStatus>,
 }
 
 impl StatusReport {
@@ -309,6 +311,7 @@ mod tests {
             stages: Vec::new(),
             caps: Vec::new(),
             stopped_reason: None,
+            reload: None,
         }
     }
 
@@ -338,6 +341,7 @@ mod tests {
             root.remove(key);
         }
         root.remove("stopped_reason");
+        root.remove("reload");
         let mut collectors = root["collectors"].clone();
         for key in ["capability", "reason"] {
             collectors[0].as_object_mut().unwrap().remove(key);

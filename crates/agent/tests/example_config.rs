@@ -61,6 +61,11 @@ fn the_host_example_stays_inside_the_directories_the_unit_provides() {
 }
 
 #[test]
+fn the_unit_reloads_the_agent_with_sighup() {
+    assert!(unit_declares("ExecReload=/bin/kill -HUP $MAINPID"));
+}
+
+#[test]
 fn the_kubernetes_example_parses_and_validates() {
     let config = kubernetes().unwrap();
     assert!(config.validate().is_ok());

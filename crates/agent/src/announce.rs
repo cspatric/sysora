@@ -1,11 +1,41 @@
 use std::collections::BTreeMap;
 
 use sysora_observers::{Domain, Finding, Phase, Severity, Subject};
+use sysora_telemetry::Timestamp;
 
 use crate::{Change, Level};
 
 pub(crate) const OBSERVER: &str = "governor";
 pub(crate) const RULE: &str = "agent.governor_level";
+pub(crate) const RELOAD_OBSERVER: &str = "reload";
+pub(crate) const RELOAD_RULE: &str = "agent.reload_failed";
+const RELOAD_METRIC: &str = "agent.reload_failures_total";
+
+pub(crate) fn reload_finding(phase: Phase, at: Timestamp, error: Option<&str>) -> Finding {
+    let (severity, summary) = match (phase, error) {
+        (Phase::Cleared, _) | (_, None) => {
+            (Severity::Info, "The configuration was reloaded".to_owned())
+        }
+        (_, Some(error)) => (
+            Severity::Warning,
+            format!(
+                "The configuration was not reloaded and the agent keeps running on the previous one: {error}"
+            ),
+        ),
+    };
+    Finding {
+        at,
+        observer: RELOAD_OBSERVER.to_owned(),
+        rule: RELOAD_RULE.to_owned(),
+        domain: Domain::Agent,
+        severity,
+        phase,
+        subject: Subject { metric: RELOAD_METRIC.to_owned(), labels: BTreeMap::new() },
+        summary,
+        evidence: BTreeMap::new(),
+        windows: Vec::new(),
+    }
+}
 
 pub(crate) fn finding_of(change: &Change) -> Finding {
     let phase = match (change.from, change.to) {
@@ -55,7 +85,7 @@ mod tests {
     use sysora_observers::{Domain, Phase, Severity};
     use sysora_telemetry::Timestamp;
 
-    use super::{OBSERVER, RULE, finding_of};
+    use super::{OBSERVER, RELOAD_OBSERVER, RELOAD_RULE, RULE, finding_of, reload_finding};
     use crate::{Change, Level, Pressure, WindowSummary};
 
     fn window() -> WindowSummary {
@@ -81,6 +111,25 @@ mod tests {
             reason: "cpu stayed above 80% of its budget".to_owned(),
             window,
         }
+    }
+
+    #[test]
+    fn a_failed_reload_is_a_warning_that_names_the_reason_and_the_next_success_clears_it() {
+        let at = Timestamp::from_unix_millis(7_000);
+        let raised = reload_finding(Phase::Raised, at, Some("unknown field `speed`"));
+        assert_eq!(raised.severity, Severity::Warning);
+        assert_eq!(raised.domain, Domain::Agent);
+        assert_eq!(raised.observer, RELOAD_OBSERVER);
+        assert_eq!(raised.rule, RELOAD_RULE);
+        assert_eq!(raised.subject.metric, "agent.reload_failures_total");
+        assert!(raised.summary.contains("unknown field `speed`"), "{}", raised.summary);
+        assert!(raised.summary.contains("keeps running on the previous one"));
+        let updated = reload_finding(Phase::Updated, at, Some("another reason"));
+        assert_eq!(updated.id(), raised.id());
+        let cleared = reload_finding(Phase::Cleared, at, None);
+        assert_eq!(cleared.id(), raised.id());
+        assert_eq!(cleared.severity, Severity::Info);
+        assert_eq!(cleared.phase, Phase::Cleared);
     }
 
     #[test]

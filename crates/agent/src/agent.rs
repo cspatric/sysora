@@ -7,6 +7,7 @@ use std::time::Instant;
 use sysora_cloud::{Environment, Sources};
 use sysora_collectors::{CapabilityChange, CollectorSet, Discontinuity};
 use sysora_event_engine::SeriesStore;
+use sysora_models::ModelEntry;
 use sysora_observers::{
     Finding, Incident, IncidentChange, IncidentEvent, IncidentTracker, Observer, ObserverStats,
     Pipeline, Update,
@@ -21,11 +22,14 @@ use crate::metric::{
     BUDGET_RATIO, GovernorVitals, Labeled, LastTick, MODEL_INFERENCES_TOTAL, MODEL_LATENCY_SECONDS,
     SINK_DROPPED_TOTAL, SINK_LATENCY_SECONDS, SINK_QUEUE_DEPTH, Vitals,
 };
+use crate::models::MODEL_PREFIX;
 use crate::planner::Planner;
 use crate::profile::{Profile, Stage, Stopwatch};
 use crate::publisher::Publisher;
 use crate::recorder::Recorder;
+use crate::reload::{ReloadSource, ReloadState, Retired};
 use crate::schedule::Schedule;
+use crate::shutdown::Wake;
 use crate::status::{CollectorReport, GovernorStatus, Measured, Shed, SourceSchedule, StoreReport};
 use crate::{
     AgentError, Change, Config, ConfigError, ExitRequest, Governor, Header, Level, ModelsStatus,
@@ -33,9 +37,10 @@ use crate::{
     TickReport, TraceHeader, models,
 };
 
+mod reload;
+
 const AGENT_OWNER: &str = "agent";
 const OBSERVERS_OWNER: &str = "observers";
-const MODEL_PREFIX: &str = "model:";
 const RECENT_CHANGES: usize = 16;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -50,11 +55,28 @@ pub struct AgentBuilder {
     sinks: Vec<Box<dyn Sink>>,
     observers: Vec<Box<dyn Observer>>,
     replay: Option<TraceHeader>,
+    reloader: Option<ReloadSource>,
 }
 
 impl AgentBuilder {
     pub fn new(config: Config) -> Self {
-        Self { config, environment: None, sinks: Vec::new(), observers: Vec::new(), replay: None }
+        Self {
+            config,
+            environment: None,
+            sinks: Vec::new(),
+            observers: Vec::new(),
+            replay: None,
+            reloader: None,
+        }
+    }
+
+    #[must_use]
+    pub fn reloader(
+        mut self,
+        source: impl FnMut() -> Result<Config, String> + Send + 'static,
+    ) -> Self {
+        self.reloader = Some(Box::new(source));
+        self
     }
 
     #[must_use]
@@ -82,7 +104,8 @@ impl AgentBuilder {
     }
 
     pub fn build(self) -> Result<Agent, AgentError> {
-        let Self { mut config, environment, sinks: extra, observers: custom, replay } = self;
+        let Self { mut config, environment, sinks: extra, observers: custom, replay, reloader } =
+            self;
         if let Some(header) = &replay {
             config.agent.interval = header.interval();
             config.sinks.clear();
@@ -95,11 +118,13 @@ impl AgentBuilder {
             .unwrap_or_else(|| Environment::detect(&Sources::from_process(config.paths.clone())));
         let models = models::load(&config.models, config.agent.interval);
         let mut pipeline = config.observers.pipeline(models.loaded)?;
+        let configured_observers = pipeline.len();
         for observer in custom {
             pipeline.push(observer);
         }
         let mut sinks =
             config.sinks.iter().map(SinkConfig::build).collect::<Result<Vec<_>, _>>()?;
+        let configured_sinks = sinks.len();
         sinks.extend(extra);
         let publisher = Publisher::new(sinks, &config.flow).map_err(AgentError::Workers)?;
         let status_file = config.status.enabled.then(|| StatusFile::new(&config.status.path));
@@ -130,7 +155,8 @@ impl AgentBuilder {
         planner.apply(Level::Normal, &mut collectors, &mut store);
         let governor =
             Governor::new(&config.budget, config.agent.interval, models.status.used_bytes());
-        let caps = declared_caps(&config);
+        let mut caps = Caps::default();
+        declare_caps(&mut caps, &config);
         Ok(Agent {
             resource,
             collectors,
@@ -158,6 +184,13 @@ impl AgentBuilder {
             models_paused: false,
             sink_errors_seen: 0,
             stopped_reason: None,
+            reloader,
+            reload: ReloadState::default(),
+            retired: Retired::default(),
+            model_entries: models.entries,
+            configured_observers,
+            configured_sinks,
+            replaying: replay.is_some(),
             config,
         })
     }
@@ -203,6 +236,20 @@ pub struct Agent {
     models_paused: bool,
     sink_errors_seen: u64,
     stopped_reason: Option<String>,
+    reloader: Option<ReloadSource>,
+    reload: ReloadState,
+    retired: Retired,
+    model_entries: Vec<ModelEntry>,
+    configured_observers: usize,
+    configured_sinks: usize,
+    replaying: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct Emitted {
+    findings: usize,
+    incident_events: usize,
+    sink_errors: usize,
 }
 
 impl Agent {
@@ -411,7 +458,10 @@ impl Agent {
             queue_fill: self.publisher.fullest(),
         };
         if let Some(change) = self.governor.observe(&reading, at) {
-            self.announce(change, at, report);
+            let emitted = self.announce(change, at);
+            report.findings += emitted.findings;
+            report.incident_events += emitted.incident_events;
+            report.sink_errors += emitted.sink_errors;
         }
         self.last_tick = Some(*report);
         let writing = Stopwatch::start();
@@ -419,7 +469,7 @@ impl Agent {
         self.profile.record(Stage::Status, writing.lap(), self.config.agent.interval);
     }
 
-    fn announce(&mut self, change: Change, at: Timestamp, report: &mut TickReport) {
+    fn announce(&mut self, change: Change, at: Timestamp) -> Emitted {
         log_level_change(&change);
         self.apply_level(change.to);
         let finding = finding_of(&change);
@@ -427,13 +477,17 @@ impl Agent {
             self.changes.pop_front();
         }
         self.changes.push_back(change);
-        let events = self.incidents.record(at, std::slice::from_ref(&finding));
+        self.emit(at, vec![finding])
+    }
+
+    fn emit(&mut self, at: Timestamp, findings: Vec<Finding>) -> Emitted {
+        let events = self.incidents.record(at, &findings);
         events.iter().for_each(log_incident);
-        report.findings += 1;
-        report.incident_events += events.len();
-        let records = self.records(vec![finding], events);
+        let emitted =
+            Emitted { findings: findings.len(), incident_events: events.len(), sink_errors: 0 };
+        let records = self.records(findings, events);
         self.publisher.publish(&records);
-        report.sink_errors += self.take_sink_errors();
+        Emitted { sink_errors: self.take_sink_errors(), ..emitted }
     }
 
     fn apply_level(&mut self, level: Level) {
@@ -458,8 +512,13 @@ impl Agent {
         self.write_status(Timestamp::now(), true);
         let mut schedule = Schedule::new(Instant::now(), self.config.agent.interval);
         let exit = loop {
-            if shutdown.wait(schedule.due_in(Instant::now())) {
-                break Exit::Signal;
+            match shutdown.wait_event(schedule.due_in(Instant::now())) {
+                Wake::Stop => break Exit::Signal,
+                Wake::Reload => {
+                    self.reload_from_source(Timestamp::now());
+                    continue;
+                }
+                Wake::Timeout => {}
             }
             self.tick(Timestamp::now());
             if let Some(request) = self.governor.exit_request() {
@@ -502,7 +561,10 @@ impl Agent {
                 .saturating_add(totals.rejected_not_finite)
                 .saturating_add(totals.rejected_out_of_order),
             sink_errors: self.publisher.errors(),
-            observer_faults: stats.iter().map(|observer| observer.faults).sum(),
+            observer_faults: stats
+                .iter()
+                .map(|observer| observer.faults)
+                .fold(self.retired.faults(), u64::saturating_add),
             observers_disabled: stats.iter().filter(|observer| observer.disabled).count(),
             open_incidents: self.incidents.open_count(),
             models_loaded: self.models.loaded_count(),
@@ -512,6 +574,8 @@ impl Agent {
                 transitions: self.governor.transitions(),
             }),
             sources_paused: self.paused_sources(),
+            reloads: self.reload.status.attempts,
+            reload_failures: self.reload.status.failures,
             labeled,
         }
     }
@@ -553,12 +617,8 @@ impl Agent {
             let Some(id) = observer.name.strip_prefix(MODEL_PREFIX) else {
                 continue;
             };
-            labeled.push(Labeled::new(
-                &MODEL_INFERENCES_TOTAL,
-                "model",
-                id,
-                lossy_f64(observer.evaluated),
-            ));
+            let inferences = self.retired.inferences_of(id).saturating_add(observer.evaluated);
+            labeled.push(Labeled::new(&MODEL_INFERENCES_TOTAL, "model", id, lossy_f64(inferences)));
             let before = self.models_seen.insert(observer.name.clone(), observer.evaluated);
             if before.is_some_and(|seen| observer.evaluated > seen) {
                 labeled.push(Labeled::new(
@@ -639,6 +699,7 @@ impl Agent {
             stages: self.profile.reports(),
             caps: self.caps.reports(),
             stopped_reason: self.stopped_reason.clone(),
+            reload: (self.reload.status.attempts > 0).then(|| self.reload.status.clone()),
         }
     }
 
@@ -706,8 +767,7 @@ fn boot_id(started_at: Timestamp) -> String {
     format!("{:x}-{:x}-{boot:x}", started_at.as_unix_millis(), process::id())
 }
 
-fn declared_caps(config: &Config) -> Caps {
-    let mut caps = Caps::default();
+fn declare_caps(caps: &mut Caps, config: &Config) {
     let limit = |value: usize| u64::try_from(value).unwrap_or(u64::MAX);
     caps.declare(caps::STORE_SERIES, limit(config.store.max_series));
     caps.declare(caps::SINK_QUEUE, limit(config.flow.sink_queue_records));
@@ -716,7 +776,6 @@ fn declared_caps(config: &Config) -> Caps {
     caps.declare(caps::CGROUP_CGROUPS, limit(collectors.cgroup.max_cgroups));
     caps.declare(caps::DISK_DEVICES, limit(collectors.disk.max_devices));
     caps.declare(caps::NETWORK_INTERFACES, limit(collectors.network.max_interfaces));
-    caps
 }
 
 fn collector_cap(collector: &str) -> Option<&'static str> {

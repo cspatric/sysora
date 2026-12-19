@@ -18,6 +18,7 @@ mod profile;
 mod publisher;
 mod queue;
 mod recorder;
+mod reload;
 mod replay;
 mod schedule;
 mod shutdown;
@@ -48,8 +49,11 @@ pub use profile::{EMA_WEIGHT, Stage, StageReport};
 pub use publisher::SinkStatus;
 pub use queue::DropPolicy;
 pub use recorder::RecorderStatus;
+pub use reload::{
+    RELOADABLE_SECTIONS, RESTART_SECTIONS, Reload, ReloadOutcome, ReloadSource, ReloadStatus,
+};
 pub use replay::{ReplayReport, replay};
-pub use shutdown::Shutdown;
+pub use shutdown::{Shutdown, Wake};
 pub use sink::{Header, MemorySink, RECORD_SCHEMA, Record, Resource, Sink};
 pub use status::{
     CapReport, CollectorReport, CollectorState, GovernorStatus, Liveness, Measured, Shed,

@@ -201,6 +201,15 @@ A round has five stages: `collect` (the collectors), `store` (ingest and evictio
 | `agent.model_latency_seconds` | gauge | `seconds` | How long the model observer took in the last round in which it ran an inference, with the label `model`. It covers reading the window and the inference. A round without an inference gives no value. |
 | `agent.caps_hit_total` | counter | `count` | Items that a cap refused or left out, counted in every round, with the label `cap`: `store.max_series`, `flow.sink_queue_records`, `collectors.filesystem.max_mounts`, `collectors.cgroup.max_cgroups`, `collectors.disk.max_devices` and `collectors.network.max_interfaces`. The status file lists each cap with its limit. |
 
+#### Configuration reloads
+
+| Metric | Kind | Unit | Meaning |
+| --- | --- | --- | --- |
+| `agent.reloads_total` | counter | `count` | Reload attempts since the agent started, applied, unchanged or rejected. |
+| `agent.reload_failures_total` | counter | `count` | Reload attempts that were rejected, so the agent kept running on the previous configuration. The reason is in the finding `agent.reload_failed` and in the `reload` section of the status file. |
+
+A reload leaves these counters and the counters of observers and sinks that were replaced going forward: the totals of retired observers and sinks are carried over, so a counter never goes back after a reload. See [Reloading the configuration](configuration.md#reloading-the-configuration).
+
 ### Model scores
 
 A loaded model publishes one series, `model.score`, with the label `model=<id>`. It is a gauge with the unit `ratio`, between 0 and 1. It is not produced by a collector: the model observer adds it after the detectors have run, so rules see it in the next round. See [The `model.score` series](observers.md#the-modelscore-series).

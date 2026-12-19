@@ -1,4 +1,5 @@
 use std::any::Any;
+use std::collections::BTreeMap;
 use std::io;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -80,43 +81,88 @@ pub(crate) struct Delivery {
     pub(crate) waited: Duration,
 }
 
+#[derive(Clone, Copy, Debug, Default)]
+struct Carried {
+    enqueued: u64,
+    delivered: u64,
+    dropped: u64,
+    errors: u64,
+    abandoned: u64,
+    cpu_micros: u64,
+}
+
 #[derive(Debug)]
 pub(crate) struct Publisher {
     channels: Vec<Channel>,
     flow: FlowConfig,
     cpu_seen_micros: u64,
+    carried: BTreeMap<String, Carried>,
 }
 
 impl Publisher {
     pub(crate) fn new(sinks: Vec<Box<dyn Sink>>, flow: &FlowConfig) -> io::Result<Self> {
-        let mut channels: Vec<Channel> = Vec::with_capacity(sinks.len());
-        for (index, sink) in sinks.into_iter().enumerate() {
-            let name = sink.name().to_owned();
-            let label = unique_label(&name, channels.iter().map(|channel| channel.name.as_str()));
-            let queue = Arc::new(BoundedQueue::new(flow.sink_queue_records, flow.drop));
-            let shared = Arc::new(Shared::new());
-            let worker = {
-                let queue = Arc::clone(&queue);
-                let shared = Arc::clone(&shared);
-                thread::Builder::new()
-                    .name(format!("sysora-sink-{index}"))
-                    .spawn(move || work(sink, &queue, &shared))?
-            };
-            channels.push(Channel { name, label, queue, shared, worker: Some(worker) });
-        }
-        Ok(Self { channels, flow: flow.clone(), cpu_seen_micros: 0 })
+        let mut publisher = Self {
+            channels: start(sinks, flow)?,
+            flow: flow.clone(),
+            cpu_seen_micros: 0,
+            carried: BTreeMap::new(),
+        };
+        publisher.relabel();
+        Ok(publisher)
     }
 
     pub(crate) fn len(&self) -> usize {
         self.channels.len()
     }
 
+    pub(crate) fn replace_front(
+        &mut self,
+        count: usize,
+        sinks: Vec<Box<dyn Sink>>,
+        flow: &FlowConfig,
+    ) -> io::Result<()> {
+        let count = count.min(self.channels.len());
+        let mut fresh = start(sinks, flow)?;
+        let mut retired: Vec<Channel> = self.channels.drain(..count).collect();
+        drain(&mut retired, self.flow.flush_timeout);
+        for channel in &retired {
+            self.carry(channel);
+        }
+        fresh.append(&mut self.channels);
+        self.channels = fresh;
+        self.flow = flow.clone();
+        self.relabel();
+        Ok(())
+    }
+
+    fn carry(&mut self, channel: &Channel) {
+        let stats = channel.queue.stats();
+        let carried = self.carried.entry(channel.label.clone()).or_default();
+        carried.enqueued += stats.enqueued;
+        carried.dropped += stats.dropped;
+        carried.delivered += channel.shared.delivered.load(Ordering::Relaxed);
+        carried.errors += channel.shared.errors.load(Ordering::Relaxed);
+        carried.abandoned += channel.shared.abandoned.load(Ordering::Relaxed);
+        carried.cpu_micros += channel.shared.cpu_micros.load(Ordering::Relaxed);
+    }
+
+    fn relabel(&mut self) {
+        let mut seen: Vec<String> = Vec::with_capacity(self.channels.len());
+        for channel in &mut self.channels {
+            channel.label = unique_label(&channel.name, seen.iter().map(String::as_str));
+            seen.push(channel.name.clone());
+        }
+    }
+
     pub(crate) fn errors(&self) -> u64 {
-        self.channels.iter().map(|channel| channel.shared.errors.load(Ordering::Relaxed)).sum()
+        let live: u64 =
+            self.channels.iter().map(|channel| channel.shared.errors.load(Ordering::Relaxed)).sum();
+        live + self.carried.values().map(|carried| carried.errors).sum::<u64>()
     }
 
     pub(crate) fn dropped(&self) -> u64 {
-        self.channels.iter().map(|channel| channel.queue.stats().dropped).sum()
+        let live: u64 = self.channels.iter().map(|channel| channel.queue.stats().dropped).sum();
+        live + self.carried.values().map(|carried| carried.dropped).sum::<u64>()
     }
 
     pub(crate) fn statuses(&self) -> Vec<SinkStatus> {
@@ -135,16 +181,17 @@ impl Publisher {
             .map(|channel| {
                 let stats = channel.queue.stats();
                 let latency = channel.shared.last_latency_micros.load(Ordering::Relaxed);
+                let before = self.carried.get(&channel.label).copied().unwrap_or_default();
                 SinkFlow {
                     name: channel.label.clone(),
                     depth: stats.depth + stats.in_flight,
                     capacity: stats.capacity,
                     high_water: stats.high_water,
-                    enqueued: stats.enqueued,
-                    delivered: channel.shared.delivered.load(Ordering::Relaxed),
-                    dropped: stats.dropped,
-                    errors: channel.shared.errors.load(Ordering::Relaxed),
-                    abandoned: channel.shared.abandoned.load(Ordering::Relaxed),
+                    enqueued: before.enqueued + stats.enqueued,
+                    delivered: before.delivered + channel.shared.delivered.load(Ordering::Relaxed),
+                    dropped: before.dropped + stats.dropped,
+                    errors: before.errors + channel.shared.errors.load(Ordering::Relaxed),
+                    abandoned: before.abandoned + channel.shared.abandoned.load(Ordering::Relaxed),
                     last_latency_micros: (latency != NO_LATENCY).then_some(latency),
                 }
             })
@@ -162,11 +209,12 @@ impl Publisher {
     }
 
     pub(crate) fn take_worker_cpu(&mut self) -> Duration {
-        let total: u64 = self
+        let live: u64 = self
             .channels
             .iter()
             .map(|channel| channel.shared.cpu_micros.load(Ordering::Relaxed))
             .sum();
+        let total = live + self.carried.values().map(|carried| carried.cpu_micros).sum::<u64>();
         let delta = total.saturating_sub(self.cpu_seen_micros);
         self.cpu_seen_micros = total;
         Duration::from_micros(delta)
@@ -199,25 +247,47 @@ impl Publisher {
     }
 
     pub(crate) fn flush(&mut self) {
-        let deadline = Instant::now() + self.flow.flush_timeout;
-        for channel in &self.channels {
-            channel.queue.wait_idle(deadline.saturating_duration_since(Instant::now()));
-            channel.queue.close();
+        drain(&mut self.channels, self.flow.flush_timeout);
+    }
+}
+
+fn start(sinks: Vec<Box<dyn Sink>>, flow: &FlowConfig) -> io::Result<Vec<Channel>> {
+    let mut channels = Vec::with_capacity(sinks.len());
+    for (index, sink) in sinks.into_iter().enumerate() {
+        let name = sink.name().to_owned();
+        let queue = Arc::new(BoundedQueue::new(flow.sink_queue_records, flow.drop));
+        let shared = Arc::new(Shared::new());
+        let worker = {
+            let queue = Arc::clone(&queue);
+            let shared = Arc::clone(&shared);
+            thread::Builder::new()
+                .name(format!("sysora-sink-{index}"))
+                .spawn(move || work(sink, &queue, &shared))?
+        };
+        channels.push(Channel { label: name.clone(), name, queue, shared, worker: Some(worker) });
+    }
+    Ok(channels)
+}
+
+fn drain(channels: &mut [Channel], timeout: Duration) {
+    let deadline = Instant::now() + timeout;
+    for channel in channels.iter() {
+        channel.queue.wait_idle(deadline.saturating_duration_since(Instant::now()));
+        channel.queue.close();
+    }
+    for channel in channels.iter_mut() {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        let Some(worker) = channel.worker.take() else {
+            continue;
+        };
+        if channel.shared.wait_finished(remaining) {
+            let _ = worker.join();
+            continue;
         }
-        for channel in &mut self.channels {
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            let Some(worker) = channel.worker.take() else {
-                continue;
-            };
-            if channel.shared.wait_finished(remaining) {
-                let _ = worker.join();
-                continue;
-            }
-            let stats = channel.queue.stats();
-            let lost = u64::try_from(stats.depth + stats.in_flight).unwrap_or(u64::MAX);
-            channel.shared.abandoned.fetch_add(lost, Ordering::Relaxed);
-            warn!(sink = %channel.name, records = lost, "the sink did not finish before the flush timeout, its records were abandoned");
-        }
+        let stats = channel.queue.stats();
+        let lost = u64::try_from(stats.depth + stats.in_flight).unwrap_or(u64::MAX);
+        channel.shared.abandoned.fetch_add(lost, Ordering::Relaxed);
+        warn!(sink = %channel.name, records = lost, "the sink did not finish before the flush timeout, its records were abandoned");
     }
 }
 
@@ -642,6 +712,76 @@ mod tests {
         .unwrap();
         let names: Vec<String> = publisher.flows().into_iter().map(|flow| flow.name).collect();
         assert_eq!(names, ["memory", "memory#2", "memory#3"]);
+    }
+
+    #[test]
+    fn replacing_the_front_sinks_keeps_the_later_ones_and_never_lowers_a_counter() {
+        let first = MemorySink::new();
+        let kept = MemorySink::new();
+        let broken = Arc::new(AtomicBool::new(true));
+        let mut publisher = Publisher::new(
+            vec![Box::new(Switchable { broken: Arc::clone(&broken) }), Box::new(kept.clone())],
+            &patient(),
+        )
+        .unwrap();
+        publisher.publish(&[record(1), record(2)]);
+        let errors_before = publisher.errors();
+        assert_eq!(errors_before, 1);
+        publisher.replace_front(1, vec![Box::new(first.clone())], &patient()).unwrap();
+        assert_eq!(publisher.errors(), errors_before);
+        publisher.publish(&[record(3)]);
+        assert_eq!(first.records().len(), 1);
+        assert_eq!(kept.records().len(), 3);
+        let names: Vec<String> = publisher.flows().into_iter().map(|flow| flow.name).collect();
+        assert_eq!(names, ["memory", "memory#2"]);
+        assert_eq!(publisher.len(), 2);
+    }
+
+    #[test]
+    fn the_counters_of_a_sink_that_keeps_its_label_continue_across_a_replacement() {
+        let mut publisher = Publisher::new(vec![Box::new(MemorySink::new())], &patient()).unwrap();
+        publisher.publish(&[record(1), record(2), record(3)]);
+        publisher.replace_front(1, vec![Box::new(MemorySink::new())], &patient()).unwrap();
+        publisher.publish(&[record(4)]);
+        let flow = &publisher.flows()[0];
+        assert_eq!((flow.enqueued, flow.delivered), (4, 4));
+    }
+
+    #[test]
+    fn a_replacement_drains_the_old_queue_before_it_returns() {
+        let delivered = Arc::new(Mutex::new(Vec::new()));
+        let (sink, started, release) = gated(&delivered);
+        let mut publisher = Publisher::new(
+            vec![Box::new(sink)],
+            &FlowConfig {
+                flush_timeout: Duration::from_secs(5),
+                ..flow(8, DropPolicy::Oldest, Duration::ZERO)
+            },
+        )
+        .unwrap();
+        publisher.publish(&[record(0)]);
+        started.recv_timeout(PATIENCE).unwrap();
+        publisher.publish(&[record(1), record(2)]);
+        let releaser = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(50));
+            for _ in 0..4 {
+                release.send(()).ok();
+            }
+        });
+        publisher.replace_front(1, vec![Box::new(MemorySink::new())], &patient()).unwrap();
+        releaser.join().unwrap();
+        assert_eq!(*delivered.lock().unwrap(), [0, 1, 2]);
+    }
+
+    #[test]
+    fn replacing_with_no_sinks_removes_the_front_and_still_updates_the_waits() {
+        let mut publisher = Publisher::new(vec![Box::new(MemorySink::new())], &patient()).unwrap();
+        let quick = FlowConfig { settle: Duration::ZERO, ..patient() };
+        publisher.replace_front(1, Vec::new(), &quick).unwrap();
+        assert_eq!(publisher.len(), 0);
+        assert_eq!(publisher.flows(), Vec::new());
+        let delivery = publisher.publish(&[record(1)]);
+        assert_eq!((delivery.queued, delivery.dropped), (0, 0));
     }
 
     #[test]
