@@ -1,7 +1,9 @@
 use std::io::{self, Write};
 use std::time::Duration;
 
-use sysora_agent::{GovernorStatus, Level as GovernorLevel, StatusReport, WindowSummary};
+use sysora_agent::{
+    GovernorStatus, Level as GovernorLevel, Reload, ReloadOutcome, StatusReport, WindowSummary,
+};
 use sysora_telemetry::{Timestamp, lossy_f64};
 
 use super::doctor::{Check, Level};
@@ -97,6 +99,37 @@ pub(super) fn write_summary(
     Ok(())
 }
 
+fn last_reload(last: &Reload) -> String {
+    match last.outcome {
+        ReloadOutcome::Applied => format!("applied {}", last.applied.join(", ")),
+        ReloadOutcome::Unchanged => "found nothing to change".to_owned(),
+        ReloadOutcome::Rejected => "rejected".to_owned(),
+    }
+}
+
+pub(super) fn write_reload(out: &mut dyn Write, report: &StatusReport) -> io::Result<()> {
+    let Some(reload) = &report.reload else {
+        return Ok(());
+    };
+    let last = reload.last.as_ref().map_or_else(String::new, |last| {
+        format!(", last {} at {}", last_reload(last), render::utc(last.at))
+    });
+    writeln!(out, "reload       {} attempts, {} rejected{last}", reload.attempts, reload.failures)?;
+    if let Some(last) = &reload.last {
+        if let Some(error) = &last.error {
+            writeln!(out, "             {error}")?;
+        }
+        if !last.restart_required.is_empty() {
+            writeln!(
+                out,
+                "             needs a restart to take effect: {}",
+                last.restart_required.join(", ")
+            )?;
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn write_schedule(out: &mut dyn Write, report: &StatusReport) -> io::Result<()> {
     if report.schedule.is_empty() {
         return Ok(());
@@ -186,8 +219,38 @@ pub(super) fn stopped(report: &StatusReport) -> Option<Check> {
     })
 }
 
+fn reload_check(report: &StatusReport) -> Option<Check> {
+    let reload = report.reload.as_ref()?;
+    let last = reload.last.as_ref()?;
+    if let Some(error) = &last.error {
+        return Some(Check::new(
+            Level::Warn,
+            "reload",
+            format!(
+                "the last reload was rejected and the agent kept the previous configuration: {error}"
+            ),
+        ));
+    }
+    if !last.restart_required.is_empty() {
+        return Some(Check::new(
+            Level::Warn,
+            "reload",
+            format!(
+                "the file differs from what runs in {}, which need a restart",
+                last.restart_required.join(", ")
+            ),
+        ));
+    }
+    Some(Check::new(
+        Level::Pass,
+        "reload",
+        format!("{} reloads, the last {}", reload.attempts, last_reload(last)),
+    ))
+}
+
 pub(super) fn checks(report: &StatusReport, now: Timestamp) -> Vec<Check> {
     let mut checks = Vec::new();
+    checks.extend(reload_check(report));
     let Some(governor) = &report.governor else {
         return checks;
     };
@@ -257,13 +320,15 @@ mod tests {
     use std::time::Duration;
 
     use sysora_agent::{
-        Agent, CapReport, Level as GovernorLevel, SinkFlow, StatusFile, StatusReport,
+        Agent, CapReport, Level as GovernorLevel, Reload, ReloadOutcome, ReloadStatus, SinkFlow,
+        StatusFile, StatusReport,
     };
     use sysora_collectors::Pause;
     use sysora_telemetry::Timestamp;
 
     use super::{
-        checks, stopped, write_caps, write_flow, write_schedule, write_stages, write_summary,
+        checks, stopped, write_caps, write_flow, write_reload, write_schedule, write_stages,
+        write_summary,
     };
     use crate::commands::doctor::{Check, Level};
     use crate::testing::{Host, at};
@@ -472,5 +537,80 @@ mod tests {
         assert_eq!(check.level, Level::Warn);
         assert_eq!(check.detail, "the agent stopped itself: memory stayed above the hard cap");
         assert_eq!(stopped(&calm_report(&Host::new())), None);
+    }
+
+    fn with_reload(mut report: StatusReport, last: Reload, failures: u64) -> StatusReport {
+        report.reload = Some(ReloadStatus { attempts: 3, failures, last: Some(last) });
+        report
+    }
+
+    fn reloaded(
+        outcome: ReloadOutcome,
+        applied: &[&str],
+        restart: &[&str],
+        error: Option<&str>,
+    ) -> Reload {
+        Reload {
+            at: at(6),
+            outcome,
+            applied: applied.iter().map(|name| (*name).to_owned()).collect(),
+            restart_required: restart.iter().map(|name| (*name).to_owned()).collect(),
+            error: error.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn an_agent_that_never_reloaded_says_nothing_about_reloads() {
+        let host = Host::new();
+        let report = calm_report(&host);
+        assert_eq!(text(|out| write_reload(out, &report)), "");
+        assert!(find(&checks(&report, now()), "reload").is_none());
+    }
+
+    #[test]
+    fn a_reload_is_shown_with_its_result_and_the_sections_that_need_a_restart() {
+        let host = Host::new();
+        let applied = with_reload(
+            calm_report(&host),
+            reloaded(ReloadOutcome::Applied, &["schedule", "budget"], &["store"], None),
+            1,
+        );
+        let shown = text(|out| write_reload(out, &applied));
+        assert!(
+            shown.starts_with(
+                "reload       3 attempts, 1 rejected, last applied schedule, budget at "
+            ),
+            "{shown}"
+        );
+        assert!(shown.contains("needs a restart to take effect: store"), "{shown}");
+        let check = find(&checks(&applied, now()), "reload").cloned().unwrap();
+        assert_eq!(check.level, Level::Warn);
+        assert!(check.detail.contains("store"), "{}", check.detail);
+    }
+
+    #[test]
+    fn a_rejected_reload_is_a_warning_with_the_reason() {
+        let host = Host::new();
+        let rejected = with_reload(
+            calm_report(&host),
+            reloaded(ReloadOutcome::Rejected, &[], &[], Some("unknown field `agnet`")),
+            2,
+        );
+        let shown = text(|out| write_reload(out, &rejected));
+        assert!(shown.contains("last rejected"), "{shown}");
+        assert!(shown.contains("unknown field `agnet`"), "{shown}");
+        let check = find(&checks(&rejected, now()), "reload").cloned().unwrap();
+        assert_eq!(check.level, Level::Warn);
+        assert!(check.detail.contains("kept the previous configuration"), "{}", check.detail);
+    }
+
+    #[test]
+    fn a_reload_that_changed_something_or_nothing_passes_the_check() {
+        let host = Host::new();
+        let fine =
+            with_reload(calm_report(&host), reloaded(ReloadOutcome::Unchanged, &[], &[], None), 0);
+        let check = find(&checks(&fine, now()), "reload").cloned().unwrap();
+        assert_eq!(check.level, Level::Pass);
+        assert!(check.detail.contains("3 reloads"), "{}", check.detail);
     }
 }

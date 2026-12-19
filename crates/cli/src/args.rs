@@ -61,6 +61,10 @@ pub enum Command {
     },
     #[command(about = "Ask the agent to stop and wait until it has")]
     Stop(StopArgs),
+    #[command(
+        about = "Ask the running agent to read its configuration again and report the result"
+    )]
+    Reload(ReloadArgs),
     #[command(about = "Collect twice and print what the collectors see right now")]
     Snapshot(SnapshotArgs),
     #[command(about = "Print the status file written by a running agent")]
@@ -321,6 +325,18 @@ pub struct StopArgs {
         default_value = "10s",
         value_name = "DURATION",
         help = "How long to wait for the agent to exit"
+    )]
+    pub timeout: Duration,
+}
+
+#[derive(Debug, Args)]
+pub struct ReloadArgs {
+    #[arg(
+        long,
+        value_parser = sysora_telemetry::duration::parse,
+        default_value = "10s",
+        value_name = "DURATION",
+        help = "How long to wait for the agent to report the result"
     )]
     pub timeout: Duration,
 }

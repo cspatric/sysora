@@ -79,6 +79,7 @@ fn write_text(out: &mut dyn Write, report: &StatusReport, now: Timestamp) -> io:
         }
     }
     governance::write_summary(out, report, now)?;
+    governance::write_reload(out, report)?;
     let sinks: Vec<String> = report
         .sinks
         .iter()

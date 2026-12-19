@@ -30,13 +30,14 @@ pub fn execute(cli: Cli, out: &mut dyn Write, err: &mut dyn Write) -> Result<Out
         Command::Version => version::execute(out),
         Command::Trace(args) => trace::execute(&args, out),
         Command::Completions(args) => completions::execute(&args, out),
-        Command::Run => run::execute(load()?.config),
+        Command::Run => run::execute(load()?),
         Command::Agent { command: AgentCommand::Start } => {
             control::start(&load()?, &Locations::from_process(), out)
         }
         Command::Agent { command: AgentCommand::Stop(args) } | Command::Stop(args) => {
             control::stop(&load()?, &args, out)
         }
+        Command::Reload(args) => control::reload(&load()?, &args, out),
         Command::Snapshot(args) => snapshot::execute(&load()?.config, &args, out, err),
         Command::Status(args) => status::execute(&load()?.config, &args, out),
         Command::Incidents(args) => incidents::execute(&load()?.config, &args, out, err),
