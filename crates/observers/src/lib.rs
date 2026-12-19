@@ -29,7 +29,7 @@ pub use forecast::{ForecastObserver, ForecastRule};
 pub use incident::{
     Incident, IncidentChange, IncidentConfig, IncidentEvent, IncidentTracker, Member,
 };
-pub use model::{ModelObserver, ModelObserverError, SCORE_METRIC};
+pub use model::{ModelObserver, ModelObserverError, SCORE_METRIC, SHADOW_OBSERVER};
 pub use observer::{Observer, Outcome, Outcomes, Output, Update};
 pub use pipeline::{Fault, ObserverStats, Pipeline, PipelineOutput};
 pub use rule::{Rule, RuleProblem};
