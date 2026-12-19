@@ -12,6 +12,7 @@ use sysora_observers::{
 use sysora_telemetry::{CapabilityState, Sample, Timestamp};
 use tracing::{debug, info, warn};
 
+use crate::investigation::Investigations;
 use crate::metric::{LastTick, Vitals};
 use crate::publisher::Publisher;
 use crate::recorder::Recorder;
@@ -109,6 +110,7 @@ impl AgentBuilder {
             status_file,
             status_failing: false,
             recorder,
+            investigations: if replay.is_some() { None } else { Investigations::new(&config) },
             started_at,
             boot_id,
             sequence: 0,
@@ -146,6 +148,7 @@ pub struct Agent {
     status_file: Option<StatusFile>,
     status_failing: bool,
     recorder: Option<Recorder>,
+    investigations: Option<Investigations>,
     started_at: Timestamp,
     boot_id: String,
     sequence: u64,
@@ -212,7 +215,15 @@ impl Agent {
         if let Some(recorder) = &mut self.recorder {
             recorder.record(at, &samples, &collection.discontinuities);
         }
-        self.analyze(at, &samples, &collection.discontinuities, collector_errors, started)
+        if let Some(investigations) = &mut self.investigations {
+            investigations.feed(&collection.scans, at);
+        }
+        let report =
+            self.analyze(at, &samples, &collection.discontinuities, collector_errors, started);
+        if let Some(investigations) = &mut self.investigations {
+            investigations.advance(at, self.incidents.open_incidents(), &samples);
+        }
+        report
     }
 
     pub fn replay(&mut self, observation: &Observation) -> TickReport {

@@ -44,7 +44,8 @@ The v0.1 release line builds the per-host part of the first diagram, up to the s
 | eBPF, journald, systemd and runtime collectors | Conceptual | |
 | Redaction, log fingerprints, adaptive sampling | Conceptual | |
 | Hub, gRPC over mTLS, bounded spool, embedded store | Conceptual | |
-| Investigation orchestrator, Reasoner, Verifier | Conceptual | |
+| Entity graph, typed read-only probes and a bounded on-host investigation of open incidents | Implemented, off by default. The E9 criterion on cost is not met, see [investigation](investigation.md) | `crates/graph`, `crates/probes`, `crates/cognition` |
+| Hub-side investigation orchestrator, Reasoner, Verifier | Conceptual | |
 | Policy engine, restricted executor, remediation | Conceptual | |
 | Console, SDK, notifications | Conceptual | |
 | Lab | Two scripts inject four faults on the machine they run on, record the run and write its fault timeline. The isolated environment and the rest of the fault catalog are Conceptual | `scripts` |

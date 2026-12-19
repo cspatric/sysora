@@ -1,4 +1,4 @@
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::cast_precision_loss)]
 
 use std::collections::BTreeSet;
 use std::time::Duration;
@@ -55,7 +55,7 @@ fn build(rng: &mut Rng, count: u32, denied: bool) -> World {
         let parent =
             if index == 0 { 1 } else { 100 + u32::try_from(rng.below(u64::from(index))).unwrap() };
         let mut spec = ProcessSpec::new(pid, parent, "worker");
-        spec.cgroup = (*rng.pick(&CGROUPS).unwrap()).to_owned();
+        (*rng.pick(&CGROUPS).unwrap()).clone_into(&mut spec.cgroup);
         for _ in 0..rng.below(4) {
             let inode = 50_000 + u64::from(pid) * 10 + sockets.len() as u64 % 10;
             let inode = inode + 1_000_000 * sockets.len() as u64;
@@ -77,8 +77,10 @@ fn build(rng: &mut Rng, count: u32, denied: bool) -> World {
 }
 
 fn settings() -> CollectorsSettings {
-    let mut settings = CollectorsSettings::default();
-    settings.enabled = [CollectorKind::Process, CollectorKind::Cgroup].into();
+    let mut settings = CollectorsSettings {
+        enabled: [CollectorKind::Process, CollectorKind::Cgroup].into(),
+        ..CollectorsSettings::default()
+    };
     settings.process.scan = true;
     settings.process.every = 1;
     settings.process.detail = 0;
@@ -99,7 +101,11 @@ fn truth(graph: &Graph, world: &World, readable: impl Fn(&ProcessSpec) -> bool) 
     let present: BTreeSet<u32> = world.specs.iter().map(|spec| spec.pid).chain([1]).collect();
     if let Some(root) = graph.cgroup_by_path("/") {
         let init = EntityKey::Process(ProcessKey::new(1, 1_001));
-        set.insert((Relation::MemberOf, format!("{init:?}"), format!("{:?}", graph.key_of(root.id).unwrap())));
+        set.insert((
+            Relation::MemberOf,
+            format!("{init:?}"),
+            format!("{:?}", graph.key_of(root.id).unwrap()),
+        ));
     }
     for spec in &world.specs {
         let me = format!("{:?}", EntityKey::Process(ProcessKey::new(spec.pid, spec.start_ticks)));
@@ -128,7 +134,7 @@ fn truth(graph: &Graph, world: &World, readable: impl Fn(&ProcessSpec) -> bool) 
 fn observed(graph: &Graph) -> BTreeSet<Tuple> {
     graph
         .edges()
-        .filter(|edge| edge.is_open())
+        .filter(sysora_graph::Edge::is_open)
         .filter(|edge| {
             matches!(edge.relation, Relation::ParentOf | Relation::MemberOf | Relation::Owns)
         })
@@ -161,7 +167,7 @@ fn run(seed: u64, denied: bool, churn: bool) -> (usize, usize, usize) {
                 world.host.remove(format!("proc/{pid}")).unwrap();
                 let mut reborn = ProcessSpec::new(pid, 1, "reborn");
                 reborn.start_ticks = 900_000 + u64::from(pid);
-                reborn.cgroup = CGROUPS[1].to_owned();
+                CGROUPS[1].clone_into(&mut reborn.cgroup);
                 reborn.write(&mut world.host).unwrap();
                 write_socket_tables(&mut world.host, &format!("proc/{pid}/net"), &world.sockets)
                     .unwrap();

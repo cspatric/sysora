@@ -18,6 +18,10 @@ The v0.1 agent is read only, and there is nothing in it to authorize.
 
 The rest of this page is the design for the parts that do not exist.
 
+## The investigation module
+
+The [investigation](investigation.md) is off by default. It reads the host through a handle with five operations (read a file, list a directory, read a link, stat, read the tail of a file), has no operation that writes or executes, and takes requests from a closed enum with validated paths and no command. Probes that read descriptors, kernel stacks, mount tables, socket owners or logs are in the sensitive class and need `investigation.allow_sensitive`. Every probe has a time and a size limit, and what it reads is parsed and never executed. The only files the agent writes for it are case files in its own directory, written through a temporary file and a rename, at most 64 KiB each and at most `max_cases` of them. Peers of sockets are keyed hashes unless `graph.peer_addresses = "clear"`.
+
 ## Autonomy levels
 
 | Level | Name | Behavior |

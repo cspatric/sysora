@@ -1,8 +1,10 @@
 #![doc = include_str!("../README.md")]
 
 mod agent;
+pub mod cases;
 mod config;
 mod error;
+mod investigation;
 mod jsonl;
 pub mod metric;
 mod models;

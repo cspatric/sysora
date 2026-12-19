@@ -29,6 +29,12 @@ pub enum ConfigProblem {
     #[error("collectors.cgroup.names.timeout must be greater than zero")]
     NoNamesTimeout,
     #[error(transparent)]
+    Graph(#[from] sysora_graph::SettingsProblem),
+    #[error(transparent)]
+    Investigation(#[from] sysora_cognition::SettingsProblem),
+    #[error("investigation.enabled needs graph.enabled and collectors.process.scan")]
+    InvestigationNeedsGraph,
+    #[error(transparent)]
     ProcessScan(#[from] sysora_collectors::ProcessSettingsProblem),
     #[error(transparent)]
     CgroupDiscovery(#[from] sysora_collectors::DiscoveryProblem),

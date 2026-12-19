@@ -227,6 +227,31 @@ keep = 3
 [logging]
 level = "info"
 format = "text"
+
+[graph]
+enabled = false
+max_entities = 20000
+max_edges = 100000
+max_inferred_edges = 2000
+max_bytes = 25165824
+timeline_events = 8192
+edge_ttl = "10m"
+ended_retention = "5m"
+short_lived = "30s"
+peer_addresses = "hashed"
+
+[investigation]
+enabled = false
+max_concurrent = 2
+probe_budget = "250ms"
+cpu_budget = "2s"
+wall_budget = "1m"
+core_share = 0.1
+max_probes = 32
+allow_sensitive = false
+log_files = []
+cases_dir = "/var/lib/sysora/cases"
+max_cases = 50
 ```
 
 ## `agent`
@@ -422,6 +447,41 @@ The process scan is off by default. With `scan = false` the collector publishes 
 | `growth_window` | duration | `"5m"` | Time constant of the smoothed memory growth, from 10s to 24h. |
 
 The scan needs no privilege beyond what the agent already has. As a non-root user it reads `stat` and `cgroup` of every process, and `io`, `fd`, `smaps_rollup` and the namespace links only for its own user's processes. What it cannot read is reported per series, not as zero. `sysora config check` refuses a value outside its range.
+
+## `graph`
+
+The entity graph is off by default. It holds the processes, cgroups, mounts, files, sockets and descriptors that the [process scan and the cgroup discovery](observability.md#the-process-scan) report, and the edges between them. It lives in memory only and is bounded. See [ADR 0028](adr/0028-entity-graph-and-attribution.md).
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `enabled` | boolean | `false` | Build the graph from the scans of each round. |
+| `max_entities` | integer | `20000` | Entities kept, from 64 to 200000. When it is reached, ended entities go first, then the least recently seen, and pinned entities stay. |
+| `max_edges` | integer | `100000` | Observed edges kept, from 64 to 1000000. |
+| `max_inferred_edges` | integer | `2000` | Inferred edges kept, from 0 to 100000. Nothing in the agent produces them, see [investigation](investigation.md#what-is-not-built). |
+| `max_bytes` | integer | `25165824` | Estimated memory of the graph, from 65536 to 268435456. |
+| `timeline_events` | integer | `8192` | Changes kept in the timeline, from 0 to 1000000. |
+| `edge_ttl` | duration | `"10m"` | An edge that no complete scan confirmed for this long is marked stale. At least 1s and longer than `short_lived`. |
+| `ended_retention` | duration | `"5m"` | How long an ended entity or edge stays queryable. At least 1s. |
+| `short_lived` | duration | `"30s"` | An entity that ended within this time of its start is counted as short lived. Above zero. |
+| `peer_addresses` | string | `"hashed"` | `hashed` keeps remote socket peers as keyed hashes, `clear` keeps the addresses. |
+
+## `investigation`
+
+The investigation is off by default. It needs `graph.enabled = true` and `collectors.process.scan = true`, and `sysora config check` refuses it otherwise. When an incident of warning severity or worse is open, the agent runs a bounded [investigation](investigation.md) with read-only probes and writes a case file.
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `enabled` | boolean | `false` | Open investigations for incidents. |
+| `max_concurrent` | integer | `2` | Investigations at the same time, from 1 to 2. |
+| `probe_budget` | duration | `"250ms"` | Time of one probe, from 1ms to 250ms. |
+| `cpu_budget` | duration | `"2s"` | Thread CPU time of one investigation, from 10ms to 2s. |
+| `wall_budget` | duration | `"1m"` | Wall time of one investigation, from 1s to 60s. |
+| `core_share` | float | `0.1` | The share of one core that the investigation may use, above 0 and at most 0.1. The investigation waits to keep within it. |
+| `max_probes` | integer | `32` | Probes per investigation, from 1 to 64. |
+| `allow_sensitive` | boolean | `false` | Allow the probes of the read-only sensitive class: descriptors, kernel stacks, mount tables, socket owners and log tails. |
+| `log_files` | array of strings | `[]` | At most 16 absolute paths that the log tail probe may read. |
+| `cases_dir` | string | `"/var/lib/sysora/cases"` | Where case files are written. It must be absolute. |
+| `max_cases` | integer | `50` | Case files kept, from 1 to 500. The oldest `case-*.json` files go first, and nothing else in the directory is touched. |
 
 ## `observers`
 
