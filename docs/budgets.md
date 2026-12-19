@@ -26,7 +26,7 @@ Each structure below has a cap that its own code enforces, or is marked as an es
 |---|---|---|---|
 | Runtime, binary, parsers, configuration | 8 MiB | Measured | 5.8 MiB at the 10 s default and 4.9 MiB to 5.1 MiB at v0.1, with room for the new sources |
 | Series store, raw tier | 22.5 MiB | Limit in the code | `store.max_series` × `store.capacity_per_series` × 16 bytes, which is 4096 × 360 × 16 at the defaults |
-| Series store, long-horizon tiers | 6 MiB | Target | Not wired into the agent yet. The library has the tiers, see [Event engine](../crates/event-engine/README.md) |
+| Series store, long-horizon tiers | 6 MiB | Limit in the code, 4.78 MiB | `store.tiers`: 64 series × (1440 buckets of 1 minute + 1008 buckets of 10 minutes) × 32 bytes. The first plan was 14 days at 5 minutes in 16 byte points. The tiers keep a minimum, a maximum, a sum and a count so that a spike survives, which needs 32 bytes, and they cover 24 hours at 1 minute and 7 days at 10 minutes. See [store.tiers](configuration.md#storetiers) |
 | Process table and cgroup tree, working set | 8 MiB | Estimate | Bounded by the Top-K and the caps below |
 | Entity registry and knowledge graph | 24 MiB | Estimate | Does not exist yet. Up to 20,000 nodes and 100,000 edges, at about 150 bytes a node and 100 bytes an edge |
 | Sink queues, in memory | 8 MiB | Limit in the code | `flow.sink_queue_records` records for each sink, 1,024 by default. A record is estimated at 4 KiB, so one sink holds at most 4 MiB, and the example configuration with two sinks 8 MiB |
@@ -93,9 +93,11 @@ A series limit that fills first come, first served protects memory and nothing e
 
 | Mechanism | Rule | Status |
 |---|---|---|
+| Series per owner | `store.owner_quota`, off by default. A sample for a new series beyond it is rejected and counted in `agent.caps_hit_total` | Limit in the code |
+| Tier series | `store.tiers.max_series`. A series beyond it is not tiered and is counted in `agent.caps_hit_total` | Limit in the code |
 | Global series cap | `store.max_series`. A sample for a new series beyond it is dropped and counted in `agent.samples_rejected_total` | Limit in the code |
 | Per-source cap | Each collector caps the mounts, devices, interfaces or cgroups it measures. The items it leaves out are counted in every round, in `agent.caps_hit_total` and in the status file | Limit in the code |
-| Per-owner quota | An owner is a collector, or the agent's own vitals, or the observers. A quota bounds the series of one owner, so one noisy owner cannot starve the rest | Library only, see [Event engine](../crates/event-engine/README.md) |
+| Per-owner quota | An owner is a collector, or the agent's own vitals, or the observers. A quota bounds the series of one owner, so one noisy owner cannot starve the rest | Limit in the code, off by default: `store.owner_quota`, see [Event engine](../crates/event-engine/README.md) |
 | Top-K attribution | Per-process series exist for the K top consumers of each resource only, with hysteresis so that an entity does not enter and leave every round. Everything else folds into one `other` aggregate | Target |
 | Entity caps | Nodes, edges and entities per kind are capped. Short-lived processes fold into a per-parent summary node | Target |
 | Overflow | One of three outcomes per metric: drop, fold into `other`, or keep the top K. Each is counted, never silent | Drop is implemented, the other two are targets |
@@ -148,6 +150,45 @@ Every change of level is logged by the agent and becomes a finding with the obse
 The same state is in the series `agent.governor_level` and `agent.governor_transitions_total`, in the `governor` section of the status file, and in the `schedule` section, which lists each source with its class, its multiple and its pause. A paused source says who paused it and why, for example `paused by governor: the minimal level pauses C2 sources`.
 
 If the agent cannot read `/proc/self`, it cannot measure its own CPU and memory. It then governs on the round duration and the queues, the status file says which measurements are missing, and `agent.budget_ratio` has no value for them. It never reports them as zero.
+
+## Every bound
+
+Every queue, buffer and cap of the agent is one entry of `sysora_agent::bounds`, and a test fails when this table and the entries differ, when an entry has no limit, unit, outcome or counter, or when a cap that counts in `agent.caps_hit_total` is not declared by the running agent. A structure that nobody declares in the registry is not found by that test, so a new queue or cache has to be added to the registry and to this table in the same change. Behavior at the limit is tested where it is cheap: the sink queues in `tests/flow.rs`, the series caps and the tiers in `tests/bounds.rs` and `tests/history.rs`.
+
+| Bound | Kind | Limit at the defaults | When it is full | Counted in |
+| --- | --- | --- | --- | --- |
+| `store.max_series` | cap | 4096 series | A sample for a new series is rejected | `agent.samples_rejected_total` |
+| `store.capacity_per_series` | buffer | 360 points per series | The oldest point is overwritten | By design, not counted |
+| `store.owners` | cap | 256 owners | Samples of a new owner are stored but have no quota | By design, not counted |
+| `store.owner_quota` | cap | Off, set it to turn it on | A sample for a new series of that owner is rejected | `agent.caps_hit_total` |
+| `store.tiers.max_series` | cap | 64 series | The series is not tiered | `agent.caps_hit_total` |
+| `store.tiers.buckets` | buffer | 2448 buckets per series | The oldest bucket is overwritten | By design, not counted |
+| `store.baselines.read_limit` | cap | 32 MiB | The file is not parsed and is ignored with the reason | The baselines state in the status file |
+| `flow.sink_queue_records` | queue | 1024 records per sink | The oldest or the newest record is dropped, as `flow.drop` says | `agent.sink_dropped_total` |
+| `observers.incidents.max_members` | cap | 64 findings per incident | The oldest cleared finding leaves the incident, or the new finding is left out when all are active | By design, not counted |
+| `governor.recent_changes` | buffer | 16 level changes | The oldest change is forgotten, the series keep the total | `agent.governor_transitions_total` |
+| `models.memory_budget_mb` | cap | 100 MiB | The model that does not fit is rejected | `agent.models_rejected` |
+| `collectors.filesystem.max_mounts` | cap | 64 mounts | The items beyond it are not measured | `agent.caps_hit_total` |
+| `collectors.cgroup.max_cgroups` | cap | 16 cgroups | The items beyond it are not measured | `agent.caps_hit_total` |
+| `collectors.disk.max_devices` | cap | 32 devices | The items beyond it are not measured | `agent.caps_hit_total` |
+| `collectors.network.max_interfaces` | cap | 32 interfaces | The items beyond it are not measured | `agent.caps_hit_total` |
+| `recorder.max_bytes` | buffer | 64 MiB per file, when the recorder is on | The file rotates and the oldest one beyond `recorder.keep` is deleted | By design, not counted |
+| `sinks.max_bytes` | buffer | The `max_bytes` of the largest file sink | The file rotates and the oldest one beyond `keep` is deleted | By design, not counted |
+
+`sysora_agent::declared_memory_bytes` adds the memory that the entries reserve at most, without the model budget. At the default configuration it is under the envelope above, which a test checks. It is a sum of limits, not a measurement. A second test runs 1400 rounds on a fixture host and fails when the resident size of the test process grows by more than 24 MiB after the first 400, which catches a structure that grows with time and says nothing about the absolute size.
+
+## Measured on one host
+
+`cargo bench -p sysora-agent --bench governance` runs a benchmark binary without a harness. It prints the numbers below, which come from one run on one laptop-class x86-64 host with 8 logical CPUs and the optimized bench profile. They show the order of magnitude of the new code and are not a result on a reference host, so they do not close [experiment E1](research-plan.md#e1-overhead-and-budget-enforcement).
+
+| What | Result |
+| --- | --- |
+| One round of the agent, default configuration, real `/proc`, no sinks and no models, 200 rounds | median 1046 µs, slowest 1561 µs, 158 series. At the default interval that is about 0.01% of one core |
+| Recording points into the tiers, 64 series, 652,800 points | 40 ms in all, 61 ns per point |
+| The tiers after those points | 156,672 buckets, 5,013,504 bytes, which is the 4.78 MiB that the layout reserves at most |
+| Encoding the baseline file of 64 full series, median of 5 | 23 ms, 5,277,356 bytes, which is a sixth of the 32 MiB that is read back |
+
+The round is the cost of the collectors, the observers and the store on a host that was running other work, and it includes the governor and the tiers. The tests that bound the memory of the agent run in a debug build, so they measure nothing about speed.
 
 ## How a budget is measured
 

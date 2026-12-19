@@ -65,6 +65,10 @@ Every collector has a cost class, and every source runs every `n` rounds, betwee
 
 The records of a round go to a bounded queue for each sink, `flow.sink_queue_records` long, that a thread of the sink drains. A full queue drops the oldest record, or the new one with `flow.drop = "newest"`, and counts the drop in `agent.sink_dropped_total`. A round waits at most `flow.settle` for the sinks that were idle, and never for a sink that is busy, so a sink that stops answering cannot stall the rounds. `Agent::stop` waits at most `flow.flush_timeout` for the queues to drain and counts the records of a sink that did not finish as abandoned.
 
+## History tiers and baselines
+
+`[store.tiers]` keeps 1 minute buckets for 24 hours and 10 minute buckets for 7 days for a short list of metrics, with a minimum, a maximum, a sum and a count in each bucket. At most 64 series are tiered, which takes at most 4.78 MiB. The governor suspends the tiers at the Minimal and Safe levels. `[store.baselines]` saves the tiers to a file that carries its schema and a SHA-256, atomically and without ever saving while the tiers are suspended, and loads it at start. A file that is missing, damaged or written for another schema or layout is ignored with the reason in the `history` section of the status file. `[store] owner_quota` caps the series of one source. `sysora_agent::bounds` lists every queue, buffer and cap with its limit and what happens when it is full, and a test keeps it equal to the table in `docs/budgets.md`.
+
 ## Recording and replay
 
 With `recorder.enabled`, the agent writes the samples and series interruptions of each round to a trace before it analyses them. `sysora_agent::replay` runs a fresh agent over a trace, under any configuration, with no collector, and hands the records to a sink. The configured sinks, the status file and the recorder are switched off. The agent still detects its environment, which does not change the records, and loads the model pack from `models.dir`. The same trace, configuration and model pack give the same records, byte for byte. See [Recording and replay](../../docs/recording.md).

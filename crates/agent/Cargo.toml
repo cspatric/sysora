@@ -33,3 +33,7 @@ tempfile.workspace = true
 
 [lints]
 workspace = true
+
+[[bench]]
+name = "governance"
+harness = false
