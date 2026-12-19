@@ -599,6 +599,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "sysora-evidence"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "serde_json",
+ "sysora-agent",
+ "sysora-cloud",
+ "sysora-models",
+ "sysora-observers",
+ "sysora-telemetry",
+ "sysora-tool",
+ "tempfile",
+]
+
+[[package]]
 name = "sysora-host"
 version = "0.1.0-alpha.3"
 dependencies = [
