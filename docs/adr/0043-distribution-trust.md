@@ -35,4 +35,12 @@ We will sign the manifest and verify the signature before a pack is used.
 
 ## Release artifacts
 
-Not built yet, see the handoff of this change. This section is to be completed with the signing of the release tarballs, the build provenance, the software bill of materials, the signed image and the verification commands, and with the set of crates that will be published.
+Decided and written into `.github/workflows/release.yml`, **not verified**: no tag has run them.
+
+- Every action in the release workflow is pinned to a commit. `ci.yml` and `nightly.yml` still use tags.
+- Each tarball gets a keyless Sigstore signature (`cosign sign-blob`, one bundle per tarball) and a build provenance attestation. The image is signed by digest with `cosign sign` and has its own provenance attestation. An SPDX software bill of materials is generated from the repository and signed. The jobs that do this have `id-token: write` and `attestations: write` and nothing else is widened. The release waits for them.
+- The identity that a verifier checks is the workflow file at the tag, `release.yml@refs/tags/v<version>`, with the GitHub Actions issuer. The commands are in [distribution.md](../distribution.md#verifying-a-release).
+- The `npm` job keeps the `NPM_PUBLISH` gate and the environment approval, and checks before it publishes that npm is 11.5.1 or newer and that the job has an OIDC token. `publish.js` already asks for provenance.
+- Why Sigstore keyless and not a project key: the workflow identity cannot be lost or leaked as a file. The cost is that verification needs the transparency log, which is acceptable for a person who downloads a release and is the reason the agent does not use it for model packs.
+
+Not decided and not built: the set of crates that would be published to crates.io, their order and the owner steps. The workspace keeps `publish = false`, and [releasing.md](../releasing.md#publishing-to-cratesio) says that nothing was prepared.

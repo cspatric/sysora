@@ -163,8 +163,28 @@ The agent keys are in [Configuration](configuration.md#models). The earlier sket
 - The npm packages are `sysora`, a Node launcher, and one package with the binary for each platform, `@sysora/cli-linux-x64` and `@sysora/cli-linux-arm64`. The launcher lists the platform packages as optional dependencies pinned to its own version, so npm installs only the one that matches the host. The launcher forwards its arguments to the binary **without a shell**, forwards SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGUSR1, SIGUSR2 and SIGALRM, and exits with the status of the binary ([`packages/npm`](../packages/npm/README.md)). It is meant for interactive use and CI. A service runs the native binary, because the launcher stays resident (about 44 MiB) and Node does not start under the `MemoryDenyWriteExecute=yes` of the hardened unit.
 - No package runs an install script or downloads anything. Installing with `--omit=optional` leaves no binary, and the launcher says so. On another operating system npm refuses the install with `EBADPLATFORM`, because the launcher package is limited to `linux`.
 - `packages/npm/scripts/build.js` stages the packages from the release tarballs. It refuses a checksum mismatch, a missing artifact and a binary that is not a 64-bit ELF executable for the platform or that asks for a program interpreter, and it records the SHA-256 of each binary in the manifest. With `--models <directory>` it also stages a verified model pack in `share/sysora/models` of each platform package ([ADR 0021](adr/0021-model-pack-next-to-the-binary.md)). `packages/npm/scripts/publish.js` first checks that the staged packages, and the model files in them, are the ones in the manifest, with the digests that the build recorded, and then publishes the platform packages first, waits until the registry serves each one, and skips what is already published. A version with a hyphen is published under the dist-tag `next`.
-- Conceptual: the SDK package and signing beyond the provenance statement that npm generates for a publication made by CI. The workflow publishes unsigned tarballs with SHA-256 files.
+- The workflow now signs each tarball with Sigstore, attests the build provenance of the tarballs and of the image digest, signs the image and attaches an SPDX software bill of materials, see [Verifying a release](#verifying-a-release). These steps were written on 2026-12-18 and **no tag has run them**. The releases published so far, up to `v0.1.0-alpha.3`, carry SHA-256 files only. Conceptual: the SDK package.
 - The names `sysora`, `@sysora/cli-linux-x64` and `@sysora/cli-linux-arm64` returned 404 from the registry on 2026-12-14, before the first publication ([naming](naming.md)).
+
+## Verifying a release
+
+For a release that was made by the workflow of this repository after it gained the `attest` job. **Verify:** none of these commands has run against a real release. The identity is the workflow file at the tag, and the issuer is GitHub Actions.
+
+```bash
+version=<version>
+file=sysora-v${version}-x86_64-unknown-linux-musl.tar.gz
+sha256sum --check "${file}.sha256"
+cosign verify-blob "${file}" --bundle "${file}.sigstore.json" \
+  --certificate-identity "https://github.com/cspatric/sysora/.github/workflows/release.yml@refs/tags/v<version>" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+gh attestation verify "${file}" --repo cspatric/sysora
+cosign verify "ghcr.io/cspatric/sysora@sha256:<digest>" \
+  --certificate-identity "https://github.com/cspatric/sysora/.github/workflows/release.yml@refs/tags/v<version>" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+gh attestation verify "oci://ghcr.io/cspatric/sysora@sha256:<digest>" --repo cspatric/sysora
+```
+
+`sha256sum` shows that the download is whole. `cosign verify-blob` and `gh attestation verify` show that the tarball was built by `release.yml` of this repository at a tag, which a copy placed on the release page by someone else cannot show. The software bill of materials is `sysora-sbom.spdx.json` and is signed in the same way. Model packs have their own signature, see [ADR 0043](adr/0043-distribution-trust.md): no project key is published yet, so `sysora-trained` is not signed.
 
 ## Publishing to npm
 
