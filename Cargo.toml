@@ -22,8 +22,12 @@ sysora-models = { path = "crates/models" }
 sysora-observers = { path = "crates/observers" }
 sysora-prompt = { path = "crates/prompt" }
 sysora-redact = { path = "crates/redact" }
+sysora-registry = { path = "crates/registry" }
 sysora-telemetry = { path = "crates/telemetry" }
+sysora-trust = { path = "crates/trust" }
 
+ed25519-compact = { version = "2.6", default-features = false, features = ["std", "opt_size"] }
+flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
 clap = { version = "4.6", features = ["derive", "env"] }
 clap_complete = "4.6"
 rustix = { version = "1.1", default-features = false, features = ["fs", "param", "std"] }
@@ -33,6 +37,7 @@ serde_json = "1.0"
 sha2 = "0.11"
 signal-hook = "0.4"
 tempfile = "3.27"
+ureq = { version = "3.6", default-features = false, features = ["rustls"] }
 thiserror = "2.0"
 toml = "1.2"
 tracing = "0.1"
