@@ -35,4 +35,4 @@ that can add delay, hold traffic (a partition) and cut connections. They are nev
 release build.
 
 The decision records are [ADR 0040](../../docs/adr/0040-hub-wire-protocol.md) for the protocol
-and ADR 0041 for the credential model.
+and [ADR 0041](../../docs/adr/0041-hub-credentials-and-enrollment.md) for the credential model.

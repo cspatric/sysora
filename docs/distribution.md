@@ -32,7 +32,8 @@ Sysora Core (daemon), Nano (micro-agents), Predictor, Reasoner/Cortex, Verifier,
 | Signed releases and signed artifacts | Conceptual. The release workflow publishes SHA-256 files and signs nothing, so a checksum detects a damaged download and not a tampered one. |
 | Model weights | The pack `sysora-trained` in `models/sysora-trained`, three Nano models of 69 KiB in all, licensed Apache-2.0. From `v0.1.0-alpha.3` the release tarballs, the container image and the npm platform packages carry it ([its card](../models/sysora-trained/README.md)). |
 | `sysora models pull` | Conceptual |
-| Hub and Lab images | Conceptual |
+| Hub image | `Dockerfile.hub` builds `sysora` with the `hub` feature into a distroless nonroot image, and `deploy/hub/` holds a systemd unit and Kubernetes manifests. The image has not been built here, the release workflow does not build or publish it, and none of the files was run on a real host or cluster. |
+| Lab image | Conceptual |
 
 [Deployment](deployment.md) explains how to install and run what exists.
 
@@ -225,6 +226,18 @@ For `0.1.0-alpha.1`, steps 2 to 5 are done.
 - Offline installation is supported: the small models need nothing beyond the packages, and a pulled model can be installed from a cache. Uninstall is clear. The v0.1 agent needs no network at all. [Deployment](deployment.md#uninstalling) lists what to remove.
 
 Implemented in v0.1: the manifest of hashes and the digest check before a weight is read, `sysora models install`, which verifies a pack in a directory before it copies it, the memory budget, a read-only agent that opens no port, and no install script. Conceptual: pulled models, pinned revisions and signature verification.
+
+## Features
+
+The Hub code is behind cargo features of `sysora-cli`, so the default binary keeps its size and its dependency closure. The release tarballs and the agent image are built without them.
+
+| Build | Stripped binary, x86_64 glibc | Growth over the default build |
+|---|---:|---:|
+| default | 4,661,240 B | none |
+| `--features uplink` (the agent can send to a Hub) | 6,308,280 B | 1,647,040 B |
+| `--features hub` (adds the Hub server, includes `uplink`) | 8,995,640 B | 4,334,400 B |
+
+Measured once on 2026-12-18 on the development machine with the workspace release profile (thin LTO, one codegen unit, stripped), `cargo build --release -p sysora-cli`. They are not the musl release artifacts, and the default build was not compared with a build of the commit before the Hub work. How the growth splits between the transport, the spool and the redaction was not measured. A default build links none of this, starts no extra thread and opens no socket.
 
 ## Model weight sizes (estimates)
 

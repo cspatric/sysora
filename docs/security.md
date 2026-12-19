@@ -124,11 +124,19 @@ Human review and existing CI/CD govern merge and deploy. Restrict sandbox networ
 
 ## Hub and transport security
 
-- gRPC/Protobuf over **mTLS**.
-- Per-host identity, revocation and authentication.
-- **Tenant isolation.**
-- Idempotent retries and bounded queues to limit abuse of the pipeline.
-- Webhooks, Slack, Teams and email are optional and require authentication, retries and redaction.
+### The Hub
+
+Implemented, see [the Hub](hub.md) and the decisions [ADR 0040](adr/0040-hub-wire-protocol.md), [ADR 0041](adr/0041-hub-credentials-and-enrollment.md) and [ADR 0042](adr/0042-hub-store.md).
+
+- **Transport.** TLS 1.3 only with mutual authentication, no plaintext mode and no downgrade. The agent pins the SHA-256 of the Hub's CA, so a public CA cannot impersonate the Hub. Session resumption is off. The agent dials out and has no listening socket, and no message lets the Hub command the agent.
+- **Identity.** One certificate per host for a key that never leaves the host. Enrollment takes a single-use, expiring token and a proof of possession, and failed attempts are rate limited per address. The Hub keeps the CA key in a `0600` file under a `0700` directory and refuses to start when they are looser.
+- **Revocation.** A revoked credential is refused at the handshake and a live session ends within a second. Renewal runs over the session, and the old credential retires after a grace period.
+- **Tenant isolation.** The tenant is taken from the credential and never from a message, every store function takes it, and the primary keys contain it. Tests cover colliding names and a cross-tenant case file.
+- **Bounded input.** Every frame, batch, record and case file has a limit checked before allocation, the HTTP parser of the API is bounded, and a malformed or oversized input ends the connection. The Hub bounds connections, per-host rate, hosts per tenant and bytes per tenant.
+- **Data that leaves the host.** `redaction = "strict"` is the default: summaries are removed and unusual label values are replaced by a pseudonym derived from SHA-256. A pseudonym can be confirmed by anyone who can guess the value.
+- **Read API.** A Unix socket, `0600`, with a peer uid check. Whoever can use it can read all tenants and enroll or revoke hosts. A TCP API with client authentication is not built and `api_listen = "tcp:…"` is refused.
+- **Known limits.** The CA key is a file: whoever reads it can mint identities for every tenant. The store and the spool are not encrypted by Sysora. The spool does not `fsync`, so a power loss can lose its newest records. The TLS `ring` provider is selected through one deprecated rustls constructor behind a single `#[allow(deprecated)]`.
+- Webhooks, Slack, Teams and email notifications are not built. They would need authentication, retries and redaction.
 
 ## Privacy
 
