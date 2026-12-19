@@ -10,6 +10,7 @@ mod config;
 mod diagnose;
 mod doctor;
 mod health;
+mod hub;
 mod incidents;
 mod models;
 mod replay;
@@ -49,6 +50,7 @@ pub fn execute(cli: Cli, out: &mut dyn Write, err: &mut dyn Write) -> Result<Out
         Command::Models { command: ModelsCommand::Install(args) } => {
             models::install(&load()?.config, &args, Timestamp::now(), out)
         }
+        Command::Hub { command } => hub::execute(command, config.as_deref(), out),
         Command::Replay(args) => replay::execute(&load()?.config, &args, out, err),
     }
 }

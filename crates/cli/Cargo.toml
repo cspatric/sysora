@@ -15,6 +15,11 @@ readme = "README.md"
 name = "sysora"
 path = "src/main.rs"
 
+[features]
+default = []
+uplink = ["dep:sysora-uplink", "dep:sysora-transport", "dep:sysora-protocol"]
+hub = ["uplink", "dep:sysora-hub"]
+
 [dependencies]
 clap.workspace = true
 clap_complete.workspace = true
@@ -27,10 +32,14 @@ sysora-cloud.workspace = true
 sysora-collectors.workspace = true
 sysora-event-engine.workspace = true
 sysora-host.workspace = true
+sysora-hub = { workspace = true, optional = true }
 sysora-models.workspace = true
 sysora-observers.workspace = true
 sysora-prompt.workspace = true
+sysora-protocol = { workspace = true, optional = true }
 sysora-telemetry.workspace = true
+sysora-transport = { workspace = true, optional = true }
+sysora-uplink = { workspace = true, optional = true }
 thiserror.workspace = true
 toml.workspace = true
 tracing.workspace = true

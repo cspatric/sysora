@@ -52,6 +52,12 @@ pub enum CliError {
     },
     #[error("{} already exists, pass --force to replace it (a backup is kept)", .0.display())]
     Exists(PathBuf),
+    #[error("this build has no {0} support, build the cli with `--features {0}`")]
+    FeatureDisabled(&'static str),
+    #[error("cannot reach the Hub")]
+    Hub(#[source] Box<dyn Error + Send + Sync>),
+    #[error("the Hub answered {status}: {message}")]
+    HubAnswer { status: u16, message: String },
     #[error("the configuration did not read back as intended, so nothing was written")]
     Mismatch,
     #[error(
