@@ -66,10 +66,7 @@ pub fn run(
             },
             found.model_available,
         ),
-        Err(error) => (
-            Check { ok: false, latency_millis: None, detail: format!("{}: {error}", error.kind()) },
-            None,
-        ),
+        Err(error) => (Check { ok: false, latency_millis: None, detail: error.to_string() }, None),
     };
     let request = send_request.then(|| {
         let ask = Request::new(vec![
@@ -85,7 +82,7 @@ pub fn run(
             Err(error) => Check {
                 ok: false,
                 latency_millis: Some(millis(started)),
-                detail: format!("{}: {error}", error.kind()),
+                detail: error.to_string(),
             },
         }
     });
@@ -99,7 +96,7 @@ pub fn run(
         health,
         model_available,
         capabilities: probe.capabilities,
-        discovery: probe.discovery_error.map(|error| format!("{}: {error}", error.kind())),
+        discovery: probe.discovery_error.map(|error| error.to_string()),
         gate: probe
             .gate
             .iter()

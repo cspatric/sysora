@@ -268,3 +268,35 @@ fn the_check_accepts_a_valid_providers_file() {
     assert_eq!(output.status.code(), Some(0), "{}", text(&output));
     assert!(text(&output).contains("providers"), "{}", text(&output));
 }
+
+#[test]
+fn a_missing_credential_is_reported_once_and_without_a_value() {
+    let dir = tempfile::tempdir().unwrap();
+    let providers = dir.path().join("providers.toml");
+    let added = sysora(
+        dir.path(),
+        &providers,
+        &[
+            "config",
+            "provider",
+            "add",
+            "cloud",
+            "--kind",
+            "anthropic",
+            "--class",
+            "external",
+            "--model",
+            "m",
+            "--context-window",
+            "1000",
+            "--api-key",
+            "env:SYSORA_TEST_MISSING",
+        ],
+    );
+    assert_eq!(added.status.code(), Some(0), "{}", text(&added));
+    let output = sysora(dir.path(), &providers, &["provider", "test", "cloud", "--no-request"]);
+    assert_ne!(output.status.code(), Some(0));
+    let printed = text(&output);
+    assert!(printed.contains("SYSORA_TEST_MISSING is not set"), "{printed}");
+    assert!(!printed.contains("credential: credential:"), "{printed}");
+}
