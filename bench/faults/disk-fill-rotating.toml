@@ -1,0 +1,16 @@
+schema = 1
+id = "disk-fill-rotating"
+description = "A bounded tmpfs fills to a high level, then the oldest file is removed and it fills again"
+mechanism = "disk_fill"
+domains = ["storage"]
+workloads = ["disk"]
+minimum_fault_seconds = 25
+
+[tolerance]
+before_seconds = 15
+after_seconds = 120
+
+[inject]
+kind = "disk-fill"
+pattern = "rotating"
+size_mib = 256

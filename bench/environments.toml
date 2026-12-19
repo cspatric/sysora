@@ -1,0 +1,32 @@
+schema = 1
+
+[[environment]]
+id = "laptop-one-host"
+description = "One Linux laptop that the owner shares with other work, unprivileged mechanisms only"
+status = "runs-here"
+
+[[environment]]
+id = "vm-systemd-server"
+description = "A virtual machine with a systemd server layout and its own services"
+status = "cannot-run-here"
+reason = "no disposable virtual machine is available to the Lab"
+reference = "R2 in docs/research-plan.md"
+
+[[environment]]
+id = "vm-container-host"
+description = "A virtual machine that runs a container runtime with many containers"
+status = "cannot-run-here"
+reason = "the container runtime on the laptop runs the owner's own containers and is never touched"
+reference = "R4 in docs/research-plan.md"
+
+[[environment]]
+id = "kubernetes-node"
+description = "A node of a Kubernetes cluster"
+status = "cannot-run-here"
+reason = "no cluster is available"
+
+[[environment]]
+id = "arm64-vm"
+description = "A virtual machine on a different architecture and kernel"
+status = "cannot-run-here"
+reason = "no machine of another architecture is available"

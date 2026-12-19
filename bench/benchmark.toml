@@ -1,0 +1,59 @@
+schema = 1
+id = "sysora-bench"
+version = "0.1.0"
+description = "Fault injection benchmark of Sysora: labeled runs, held-out splits and baselines compared under one protocol"
+metrics = ["recall", "false_alarms_per_host_day", "lead_time", "flapping", "calibration_error", "interval_coverage", "overhead"]
+
+[protocol]
+minimum_runs = 5
+bootstrap_level = 0.95
+resamples = 2000
+cost_threshold_percent = 10.0
+
+[[baseline]]
+id = "b0"
+name = "Sysora rules, models off"
+status = "implemented"
+note = "sysora replay with the rules of the run's own configuration"
+
+[[baseline]]
+id = "b1"
+name = "Static thresholds on the raw series"
+status = "implemented"
+note = "ml/src/sysora_ml/evaluation"
+
+[[baseline]]
+id = "b2"
+name = "Seasonal baseline with a robust residual"
+status = "implemented"
+note = "numpy only"
+
+[[baseline]]
+id = "b3"
+name = "Isolation forest over window features"
+status = "implemented"
+note = "needs the bench extra of sysora-ml, which CI does not install"
+
+[[baseline]]
+id = "b4"
+name = "A foundation time-series model"
+status = "interface-only"
+note = "an interface and an evaluation hook exist, no model is bundled and no number is produced"
+
+[[baseline]]
+id = "b5"
+name = "A commercial or hosted detector"
+status = "not-built"
+note = "no such service is available to the Lab"
+
+[[baseline]]
+id = "b6"
+name = "A reasoner over alerts and context"
+status = "interface-only"
+note = "an interface and an evaluation hook exist, no reasoner is bundled and no number is produced"
+
+[[baseline]]
+id = "b7"
+name = "Oracle from the timeline"
+status = "implemented"
+note = "an upper bound that reads the ground truth"

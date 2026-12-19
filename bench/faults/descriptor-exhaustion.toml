@@ -1,0 +1,15 @@
+schema = 1
+id = "descriptor-exhaustion"
+description = "A process opens files until it reaches its own descriptor limit"
+mechanism = "descriptor_exhaustion"
+domains = ["kernel"]
+workloads = ["descriptors"]
+minimum_fault_seconds = 20
+
+[tolerance]
+before_seconds = 15
+after_seconds = 60
+
+[inject]
+kind = "descriptor-exhaustion"
+limit = 512

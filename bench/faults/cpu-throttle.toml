@@ -1,0 +1,17 @@
+schema = 1
+id = "cpu-throttle"
+description = "Busy threads in a cgroup scope with a CPU quota of one core, so the scope is throttled"
+mechanism = "cpu_throttling"
+domains = ["cpu", "container"]
+workloads = ["cpu"]
+minimum_fault_seconds = 20
+
+[tolerance]
+before_seconds = 15
+after_seconds = 60
+
+[inject]
+kind = "cpu-burn"
+threads_per_cpu = 1
+nice = 0
+quota_percent = 100
