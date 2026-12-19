@@ -133,14 +133,28 @@ impl MountSpec {
             self.parent,
             self.major,
             self.minor,
-            self.root,
-            self.mount_point,
+            escape(&self.root),
+            escape(&self.mount_point),
             self.options,
             self.id,
             self.fstype,
-            self.source
+            escape(&self.source)
         )
     }
+}
+
+fn escape(field: &str) -> String {
+    let mut escaped = String::with_capacity(field.len());
+    for character in field.chars() {
+        match character {
+            ' ' => escaped.push_str("\\040"),
+            '\t' => escaped.push_str("\\011"),
+            '\n' => escaped.push_str("\\012"),
+            '\\' => escaped.push_str("\\134"),
+            other => escaped.push(other),
+        }
+    }
+    escaped
 }
 
 pub fn mountinfo_text(mounts: &[MountSpec]) -> String {
@@ -159,6 +173,13 @@ mod tests {
 
     fn loopback() -> IpAddr {
         IpAddr::V4(Ipv4Addr::LOCALHOST)
+    }
+
+    #[test]
+    fn mount_fields_escape_spaces_the_way_the_kernel_does() {
+        let spec = MountSpec::new(7, 8, 1, "/mnt/with space", "ext4", "/dev/a b");
+        assert!(spec.line().contains(" /mnt/with\\040space "), "{}", spec.line());
+        assert!(spec.line().ends_with(" ext4 /dev/a\\040b rw\n"), "{}", spec.line());
     }
 
     #[test]

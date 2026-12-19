@@ -35,6 +35,7 @@ pub struct ProcessSpec {
     pub rss_pages: u64,
     pub cgroup: String,
     pub net_namespace: Option<u64>,
+    pub mount_namespace: Option<u64>,
     pub read_bytes: Option<u64>,
     pub write_bytes: Option<u64>,
     pub fds: Vec<FdTarget>,
@@ -60,6 +61,7 @@ impl ProcessSpec {
             rss_pages: 100,
             cgroup: "/".to_owned(),
             net_namespace: Some(4_026_531_840),
+            mount_namespace: Some(4_026_531_841),
             read_bytes: Some(0),
             write_bytes: Some(0),
             fds: Vec::new(),
@@ -167,6 +169,9 @@ impl ProcessSpec {
         if let Some(namespace) = self.net_namespace {
             host.link(format!("{base}/ns/net"), &format!("net:[{namespace}]"))?;
         }
+        if let Some(namespace) = self.mount_namespace {
+            host.link(format!("{base}/ns/mnt"), &format!("mnt:[{namespace}]"))?;
+        }
         for (descriptor, target) in self.fds.iter().enumerate() {
             host.link(format!("{base}/fd/{descriptor}"), &target.link())?;
         }
@@ -249,7 +254,9 @@ mod tests {
         let mut spec = ProcessSpec::new(3, 1, "x");
         spec.read_bytes = None;
         spec.net_namespace = None;
+        spec.mount_namespace = None;
         spec.write(&mut host).unwrap();
+        assert!(!host.exists("proc/3/ns/mnt"));
         assert!(!host.exists("proc/3/io"));
         assert!(!host.exists("proc/3/smaps_rollup"));
         assert!(!host.exists("proc/3/ns/net"));
