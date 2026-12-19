@@ -1,5 +1,6 @@
 use std::io::{BufRead, Write};
 use std::os::unix::fs::MetadataExt;
+use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Command, ExitCode, Stdio};
 use std::time::Duration;
@@ -130,6 +131,11 @@ fn confine_and_run(
     report.push(seccomp::apply());
     report.push(Enforcement::enforced("process_group_kill"));
     let mut command = payload_command(request);
+    if request.interactive {
+        let error = command.exec();
+        let _ = writeln!(std::io::stderr(), "cannot start the payload: {error}");
+        std::process::exit(70);
+    }
     outcome(capture::run(&mut command, &spec(request, None)), report)
 }
 
@@ -178,7 +184,7 @@ fn stage_one(request: &HelperRequest, text: &str) -> ExitCode {
                 .arg("stage2")
                 .arg(text)
                 .env_clear()
-                .stdin(Stdio::null())
+                .stdin(if request.interactive { Stdio::inherit() } else { Stdio::null() })
                 .stdout(Stdio::inherit())
                 .stderr(Stdio::inherit())
                 .status();

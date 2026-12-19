@@ -23,6 +23,6 @@ pub use report::{BackendStatus, Report};
 pub use result::{
     Captured, CgroupUsage, Enforcement, EnforcementState, ExitState, RunResult, Usage,
 };
-pub use sandbox::{Choice, HelperCommand, Request, Sandbox};
+pub use sandbox::{Choice, HelperCommand, InteractiveChild, Request, Sandbox};
 pub use settings::{Limits, Settings};
 pub use tier::{Backend, State, Tier};

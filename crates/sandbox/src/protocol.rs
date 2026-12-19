@@ -24,6 +24,8 @@ pub(crate) struct HelperRequest {
     pub process_baseline: u64,
     pub wait_for_go: bool,
     pub bwrap: Option<PathBuf>,
+    #[serde(default)]
+    pub interactive: bool,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

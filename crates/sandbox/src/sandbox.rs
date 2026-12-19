@@ -250,6 +250,54 @@ impl Sandbox {
         })
     }
 
+    pub fn spawn_interactive(
+        &self,
+        request: &Request,
+        choice: &Choice,
+    ) -> Result<InteractiveChild, SandboxError> {
+        request.settings.validate()?;
+        validate_argv(&request.argv)?;
+        let workspace =
+            request.workspace.canonicalize().ok().filter(|path| path.is_dir()).ok_or_else(
+                || SandboxError::BadWorkspace(request.workspace.display().to_string()),
+            )?;
+        let backend =
+            self.report.select(choice.required_tier, choice.backend).ok_or_else(|| {
+                SandboxError::TierTooWeak {
+                    required: choice.required_tier,
+                    best: self.report.describe_best(),
+                }
+            })?;
+        let mode = match backend {
+            Backend::NativeNamespaces => Mode::Namespaces,
+            Backend::NativeProcess => Mode::Process,
+            other => {
+                return Err(SandboxError::BackendUnavailable(
+                    other.label().to_owned(),
+                    "interactive runs are only supported by the native backends".to_owned(),
+                ));
+            }
+        };
+        let scratch = tempfile::Builder::new().prefix("sysora-sbx-").tempdir()?;
+        let mut helper_request = plan(request, &workspace, mode, scratch.path(), false)?;
+        helper_request.interactive = true;
+        let text = serde_json::to_string(&helper_request)
+            .map_err(|error| SandboxError::Setup(error.to_string()))?;
+        let mut command = Command::new(&self.helper.program);
+        command
+            .args(&self.helper.args)
+            .arg("stage1")
+            .arg(&text)
+            .env_clear()
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .process_group(0);
+        let child =
+            command.spawn().map_err(|error| SandboxError::HelperStart(error.to_string()))?;
+        Ok(InteractiveChild { child, backend, _scratch: scratch })
+    }
+
     fn supervise(
         &self,
         helper_request: &HelperRequest,
@@ -314,6 +362,27 @@ impl Sandbox {
     }
 }
 
+#[derive(Debug)]
+pub struct InteractiveChild {
+    pub child: std::process::Child,
+    pub backend: Backend,
+    _scratch: tempfile::TempDir,
+}
+
+impl InteractiveChild {
+    pub fn kill(&mut self) {
+        kill_group(self.child.id());
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+impl Drop for InteractiveChild {
+    fn drop(&mut self) {
+        self.kill();
+    }
+}
+
 struct Supervised {
     out: Vec<u8>,
     err: Vec<u8>,
@@ -354,6 +423,7 @@ fn plan(
         settings,
         process_baseline: count_user_processes(),
         wait_for_go,
+        interactive: false,
         bwrap: if mode == Mode::Bubblewrap { bwrap::find() } else { None },
     })
 }

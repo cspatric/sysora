@@ -115,6 +115,7 @@ mod tests {
             process_baseline: 0,
             wait_for_go: false,
             bwrap: None,
+            interactive: false,
         };
         let args = argv(&request);
         for flag in [
