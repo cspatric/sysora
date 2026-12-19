@@ -80,14 +80,18 @@ def _forward(name: str, weights: Mapping[str, Array], values: Array) -> list[flo
     return [autoencoder_error(weights, activations, values)]
 
 
-def build() -> tuple[dict[str, bytes], dict[str, Any]]:
+def weight_sets() -> tuple[dict[str, dict[str, Array]], list[Array]]:
     rng = np.random.default_rng(SEED)
     sets = {
         "gru": gru_weights(rng),
         "tcn": tcn_weights(rng),
         "autoencoder": autoencoder_weights(rng),
     }
-    inputs = _inputs(rng)
+    return sets, _inputs(rng)
+
+
+def build() -> tuple[dict[str, bytes], dict[str, Any]]:
+    sets, inputs = weight_sets()
     files: dict[str, bytes] = {}
     expected: dict[str, Any] = {"channels": CHANNELS, "steps": STEPS, "models": {}}
     for name, weights in sets.items():
