@@ -15,12 +15,15 @@ publish = false
 [workspace.dependencies]
 sysora-agent = { path = "crates/agent" }
 sysora-cloud = { path = "crates/cloud" }
+sysora-code = { path = "crates/code" }
 sysora-collectors = { path = "crates/collectors" }
 sysora-event-engine = { path = "crates/event-engine" }
 sysora-host = { path = "crates/host" }
+sysora-mcp = { path = "crates/mcp" }
 sysora-models = { path = "crates/models" }
 sysora-observers = { path = "crates/observers" }
 sysora-prompt = { path = "crates/prompt" }
+sysora-sandbox = { path = "crates/sandbox" }
 sysora-telemetry = { path = "crates/telemetry" }
 
 clap = { version = "4.6", features = ["derive", "env"] }

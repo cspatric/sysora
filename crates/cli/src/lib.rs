@@ -13,6 +13,7 @@ mod logging;
 mod outcome;
 mod process;
 mod render;
+mod tooling;
 mod welcome;
 
 #[cfg(test)]
@@ -30,4 +31,11 @@ pub use history::RecordsError;
 pub use init::SetupError;
 pub use locations::Locations;
 pub use outcome::Outcome;
+#[cfg(feature = "code")]
+pub use tooling::CodeCommand;
+#[cfg(feature = "mcp")]
+pub use tooling::McpCommand;
+pub use tooling::ToolingError;
+#[cfg(feature = "sandbox")]
+pub use tooling::{SandboxCommand, helper_dispatch};
 pub use welcome::welcome;

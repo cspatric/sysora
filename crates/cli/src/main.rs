@@ -7,6 +7,10 @@ use sysora_cli::{Cli, execute, report, welcome};
 
 fn main() -> ExitCode {
     let arguments: Vec<OsString> = std::env::args_os().collect();
+    #[cfg(feature = "sandbox")]
+    if let Some(code) = sysora_cli::helper_dispatch(&arguments) {
+        return code;
+    }
     let mut out = io::stdout().lock();
     let mut err = io::stderr().lock();
     let result = welcome(&arguments, &mut out, &mut err)

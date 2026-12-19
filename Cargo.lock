@@ -706,13 +706,17 @@ dependencies = [
  "serde_json",
  "signal-hook",
  "sysora-agent",
+ "sysora-cli",
  "sysora-cloud",
+ "sysora-code",
  "sysora-collectors",
  "sysora-event-engine",
  "sysora-host",
+ "sysora-mcp",
  "sysora-models",
  "sysora-observers",
  "sysora-prompt",
+ "sysora-sandbox",
  "sysora-telemetry",
  "tempfile",
  "thiserror",
@@ -786,6 +790,20 @@ name = "sysora-host"
 version = "0.1.0-alpha.3"
 dependencies = [
  "serde",
+ "toml",
+]
+
+[[package]]
+name = "sysora-mcp"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "sysora-code",
+ "sysora-sandbox",
+ "tempfile",
+ "thiserror",
  "toml",
 ]
 

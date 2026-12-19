@@ -49,6 +49,12 @@ pub fn execute(cli: Cli, out: &mut dyn Write, err: &mut dyn Write) -> Result<Out
         Command::Models { command: ModelsCommand::Install(args) } => {
             models::install(&load()?.config, &args, Timestamp::now(), out)
         }
+        #[cfg(feature = "code")]
+        Command::Code { command } => crate::tooling::code::execute(command, out),
+        #[cfg(feature = "sandbox")]
+        Command::Sandbox { command } => crate::tooling::sandbox::execute(command, out),
+        #[cfg(feature = "mcp")]
+        Command::Mcp { command } => crate::tooling::mcp::execute(command, config.as_deref(), out),
         Command::Replay(args) => replay::execute(&load()?.config, &args, out, err),
     }
 }
