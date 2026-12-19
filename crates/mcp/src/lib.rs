@@ -1,3 +1,5 @@
+#![doc = include_str!("../README.md")]
+
 macro_rules! opaque_debug {
     ($($name:ident),+ $(,)?) => {
         $(
