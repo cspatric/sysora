@@ -18,6 +18,7 @@ sysora-cloud = { path = "crates/cloud" }
 sysora-collectors = { path = "crates/collectors" }
 sysora-event-engine = { path = "crates/event-engine" }
 sysora-host = { path = "crates/host" }
+sysora-hub = { path = "crates/hub" }
 sysora-models = { path = "crates/models" }
 sysora-observers = { path = "crates/observers" }
 sysora-prompt = { path = "crates/prompt" }
@@ -33,6 +34,7 @@ pem = "4"
 prost = "0.14"
 rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
 ring = "0.17"
+rusqlite = { version = "0.40", features = ["bundled"] }
 rustix = { version = "1.1", default-features = false, features = ["fs", "param", "std"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 safetensors = "0.8"
@@ -42,6 +44,7 @@ sha2 = "0.11"
 signal-hook = "0.4"
 tempfile = "3.27"
 thiserror = "2.0"
+time = { version = "0.3", default-features = false }
 toml = "1.2"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "json", "std"] }

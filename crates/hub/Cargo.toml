@@ -1,0 +1,39 @@
+[package]
+name = "sysora-hub"
+description = "The Sysora Hub: receives records from many hosts over mutual TLS, stores incidents per tenant and serves a read API"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish.workspace = true
+readme = "README.md"
+
+[dependencies]
+pem.workspace = true
+rcgen.workspace = true
+rusqlite.workspace = true
+rustix = { workspace = true, features = ["net", "process"] }
+rustls.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+sysora-protocol.workspace = true
+sysora-telemetry.workspace = true
+sysora-transport.workspace = true
+thiserror.workspace = true
+time.workspace = true
+toml.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+sysora-agent.workspace = true
+sysora-observers.workspace = true
+sysora-transport = { workspace = true, features = ["testing"] }
+sysora-uplink.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true
