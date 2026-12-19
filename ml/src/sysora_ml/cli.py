@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from . import fixture
+from .architectures import command as architectures
 from .cards import command as cards
 from .evaluation import (
     AlertError,
@@ -37,6 +38,7 @@ EXTENSIONS = {
     "trajectories": trajectories.run,
     "lm": lm.run,
     "features": features.run,
+    "architectures": architectures.run,
 }
 
 
@@ -92,6 +94,9 @@ def _parser() -> argparse.ArgumentParser:
         help="train a small model on recorded runs and write it as a model pack",
     )
     cards.register(commands.add_parser("card", help="validate and render dataset cards"))
+    architectures.register(
+        commands.add_parser("architectures", help="reference networks for the Rust runtime")
+    )
     features.register(commands.add_parser("features", help="the versioned feature specification"))
     trajectories.register(
         commands.add_parser(
