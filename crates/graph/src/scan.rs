@@ -160,6 +160,17 @@ pub enum Scan {
 }
 
 impl Scan {
+    pub const fn order(&self) -> u8 {
+        match self {
+            Self::Processes(_) => 0,
+            Self::Cgroups(_) => 1,
+            Self::Mounts(_) => 2,
+            Self::Files(_) => 3,
+            Self::Sockets(_) => 4,
+            Self::Descriptors(_) => 5,
+        }
+    }
+
     pub const fn at(&self) -> Timestamp {
         match self {
             Self::Processes(scan) => scan.at,

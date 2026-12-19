@@ -30,6 +30,12 @@ pub struct ApplyReport {
 }
 
 impl Graph {
+    pub fn apply_all(&mut self, scans: &[Scan]) -> Vec<ApplyReport> {
+        let mut ordered: Vec<&Scan> = scans.iter().collect();
+        ordered.sort_by_key(|scan| scan.order());
+        ordered.into_iter().map(|scan| self.apply(scan)).collect()
+    }
+
     pub fn apply(&mut self, scan: &Scan) -> ApplyReport {
         let mut report = ApplyReport::default();
         match scan {
