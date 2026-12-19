@@ -222,11 +222,10 @@ mod supervision {
         let provider = provider(config(&rig));
         let gateway = gateway(&provider);
         assert_eq!(ask(&gateway).unwrap(), ANSWER);
-        let first = provider.pid();
         assert!(wait_until(|| provider.pid().is_none()), "the child should have exited");
         assert_eq!(ask(&gateway).unwrap(), ANSWER);
         assert_eq!(provider.starts(), 2);
-        assert_ne!(provider.pid(), first);
+        assert!(provider.pid().is_some());
     }
 
     #[test]
