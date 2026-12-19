@@ -613,6 +613,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "sysora-executor"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "rustix",
+ "serde",
+ "serde_json",
+ "sysora-audit",
+ "sysora-policy",
+ "sysora-telemetry",
+ "sysora-tool",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
 name = "sysora-host"
 version = "0.1.0-alpha.3"
 dependencies = [
