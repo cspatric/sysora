@@ -806,6 +806,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "sysora-provider-gguf"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "rustix",
+ "serde_json",
+ "sha2",
+ "signal-hook",
+ "sysora-provider",
+ "sysora-provider-contract",
+ "sysora-provider-openai",
+ "sysora-secret",
+ "tempfile",
+]
+
+[[package]]
 name = "sysora-provider-http"
 version = "0.1.0-alpha.3"
 dependencies = [
