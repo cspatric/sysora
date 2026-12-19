@@ -32,6 +32,10 @@ pub enum ConfigProblem {
     LogLevel(String),
     #[error(transparent)]
     Observers(#[from] sysora_observers::ConfigError),
+    #[error(transparent)]
+    Privacy(#[from] sysora_redact::PrivacyProblem),
+    #[error(transparent)]
+    Sampling(#[from] sysora_redact::SamplingProblem),
 }
 
 #[derive(Debug, Error)]

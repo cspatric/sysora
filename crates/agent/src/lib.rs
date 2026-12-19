@@ -6,6 +6,7 @@ mod error;
 mod jsonl;
 pub mod metric;
 mod models;
+mod privacy;
 mod publisher;
 mod recorder;
 mod replay;
@@ -24,6 +25,7 @@ pub use config::{
 pub use error::{AgentError, ConfigError, ConfigProblem, SinkError, StatusError, TraceError};
 pub use jsonl::{JsonLinesSink, RotatingFile};
 pub use models::ModelsStatus;
+pub use privacy::PrivacyStatus;
 pub use publisher::SinkStatus;
 pub use recorder::RecorderStatus;
 pub use replay::{ReplayReport, replay};

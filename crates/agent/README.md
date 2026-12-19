@@ -38,12 +38,20 @@ assert_eq!(agent.ticks(), 1);
 2. The samples go into the `SeriesStore`, a bounded set of ring buffers.
 3. Every observer in the `Pipeline` looks at the round: thresholds, forecasts, anomaly and shift detectors, and every model that was installed with the agent. A model is one more observer, not a separate system.
 4. Findings are grouped into incidents per domain.
-5. Findings and incident changes become records and are published to every sink, tagged with the resource the agent runs on.
+5. Findings and incident changes become records, are redacted, and are published to every sink, tagged with the resource the agent runs on.
 6. The status file is rewritten and stale series are evicted.
 
 `run` keeps a deadline schedule, so a slow round does not shift the cadence. A round that overruns the interval skips the missed rounds instead of bursting.
 
 Nothing in a round can stop the agent. A collector that fails is isolated and backs off, an observer that panics is disabled after three faults in a row, a sink that fails is counted and skipped, and a status file that cannot be written is logged once. The agent reports each of these on itself.
+
+## Privacy and sampling
+
+Every record passes through `sysora-redact` before a sink sees it. The agent masks secrets in the summary and the label values of findings, in the member summaries and labels of incidents and in the resource values, and the incidents of the status file are masked the same way. `[privacy]` controls it, see [Configuration](../../docs/configuration.md#privacy). A record that holds nothing to mask is passed on unchanged.
+
+The status file has a `privacy` block with the two switches, the number of records that were changed and the count of masks by kind, never the masked text, and a `sampling` block with the per source counters. With `[sampling]` enabled, each observer is a source with a budget of findings per window, and findings over the budget are dropped and counted. Incident records are never sampled. `Agent::sampling()` returns the shared board, so a source that reads a high volume stream can call `offer` with its own name and its counters appear in the same block. No built-in collector produces an event stream, so with the stock agent the only source is the observers.
+
+The agent has no network sink. The egress policy of `[privacy]` is for the components that will send data off the host, and `PrivacySettings::egress` builds it.
 
 ## Recording and replay
 

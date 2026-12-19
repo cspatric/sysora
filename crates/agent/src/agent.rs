@@ -13,6 +13,7 @@ use sysora_telemetry::{CapabilityState, Sample, Timestamp};
 use tracing::{debug, info, warn};
 
 use crate::metric::{LastTick, Vitals};
+use crate::privacy::Guard;
 use crate::publisher::Publisher;
 use crate::recorder::Recorder;
 use crate::schedule::Schedule;
@@ -21,6 +22,7 @@ use crate::{
     AgentError, Config, ConfigError, Header, ModelsStatus, Observation, Record, Resource, Shutdown,
     Sink, SinkConfig, StatusFile, StatusReport, TickReport, TraceHeader, models,
 };
+use sysora_redact::SharedSampling;
 
 pub struct AgentBuilder {
     config: Config,
@@ -70,6 +72,7 @@ impl AgentBuilder {
         config.validate().map_err(ConfigError::Invalid)?;
         let environment = environment
             .unwrap_or_else(|| Environment::detect(&Sources::from_process(config.paths.clone())));
+        let guard = Guard::new(&config.privacy, &config.sampling).map_err(ConfigError::Invalid)?;
         let models = models::load(&config.models, config.agent.interval);
         let mut pipeline = config.observers.pipeline(models.loaded)?;
         for observer in custom {
@@ -105,6 +108,7 @@ impl AgentBuilder {
             store: SeriesStore::new(config.store.limits()),
             incidents: IncidentTracker::new(config.observers.incidents.clone()),
             publisher: Publisher::new(sinks),
+            guard,
             models: models.status,
             status_file,
             status_failing: false,
@@ -142,6 +146,7 @@ pub struct Agent {
     pipeline: Pipeline,
     incidents: IncidentTracker,
     publisher: Publisher,
+    guard: Guard,
     models: ModelsStatus,
     status_file: Option<StatusFile>,
     status_failing: bool,
@@ -172,6 +177,10 @@ impl Agent {
 
     pub fn resource(&self) -> &Resource {
         &self.resource
+    }
+
+    pub fn sampling(&self) -> &SharedSampling {
+        self.guard.sampling()
     }
 
     pub fn models(&self) -> &ModelsStatus {
@@ -327,13 +336,19 @@ impl Agent {
 
     fn records(&mut self, findings: Vec<Finding>, events: Vec<IncidentEvent>) -> Vec<Record> {
         let mut records = Vec::with_capacity(findings.len() + events.len());
+        let now = Instant::now();
         for finding in findings {
+            if !self.guard.admit(&finding, now) {
+                continue;
+            }
             let header = self.header();
-            records.push(Record::Finding { header, resource: self.resource.clone(), finding });
+            let record = Record::Finding { header, resource: self.resource.clone(), finding };
+            records.push(self.guard.scrub(record));
         }
         for event in events {
             let header = self.header();
-            records.push(Record::Incident { header, resource: self.resource.clone(), event });
+            let record = Record::Incident { header, resource: self.resource.clone(), event };
+            records.push(self.guard.scrub(record));
         }
         records
     }
@@ -356,7 +371,14 @@ impl Agent {
             sinks: self.publisher.statuses(),
             recorder: self.recorder.as_ref().map(Recorder::status),
             store: StoreReport::of(&self.store),
-            incidents: self.incidents.open_incidents().cloned().collect(),
+            incidents: self
+                .incidents
+                .open_incidents()
+                .cloned()
+                .map(|incident| self.guard.scrub_incident(incident))
+                .collect(),
+            privacy: self.guard.status(),
+            sampling: self.guard.sampling().snapshot(),
         }
     }
 

@@ -8,6 +8,7 @@ use sysora_collectors::CollectorsSettings;
 use sysora_event_engine::StoreLimits;
 use sysora_host::HostPaths;
 use sysora_observers::ObserversConfig;
+use sysora_redact::{PrivacySettings, SamplingSettings};
 
 use crate::{ConfigError, ConfigProblem};
 
@@ -159,6 +160,8 @@ pub struct Config {
     pub status: StatusConfig,
     pub recorder: RecorderConfig,
     pub logging: LoggingConfig,
+    pub privacy: PrivacySettings,
+    pub sampling: SamplingSettings,
 }
 
 impl Default for Config {
@@ -174,6 +177,8 @@ impl Default for Config {
             status: StatusConfig::default(),
             recorder: RecorderConfig::default(),
             logging: LoggingConfig::default(),
+            privacy: PrivacySettings::default(),
+            sampling: SamplingSettings::default(),
         }
     }
 }
@@ -243,6 +248,8 @@ impl Config {
             return Err(ConfigProblem::LogLevel(self.logging.level.clone()));
         }
         self.observers.validate()?;
+        self.privacy.validate()?;
+        self.sampling.validate()?;
         Ok(())
     }
 }

@@ -35,10 +35,12 @@ unknown field `agnet`, expected one of `agent`, `paths`, `store`, `collectors`, 
 | [`status`](#status) | the status file that `sysora status`, `sysora health`, `sysora agent start` and `sysora stop` use |
 | [`recorder`](#recorder) | the trace of each round's input, for replay |
 | [`logging`](#logging) | the level and the format of the agent's own logs |
+| [`privacy`](#privacy) | secret redaction of every record, and the egress policy for components that send data off the host |
+| [`sampling`](#sampling) | a budget of findings per source, with counted drops |
 
 ## What the file does not control
 
-The agent in v0.1 reads kernel interfaces and writes its own files. The one optional exception is [container names](#collectorscgroupnames), which sends a read request to the container runtime's socket. It runs no command, restarts no service and changes nothing on the host, so the file has no setting for privileges, autonomy or remediation. `agent.mode`, `[remediation]`, `[privacy]` and `[reasoner]` are refused as unknown keys, because nothing would act on them. There is no `sudo` switch, and the agent does not need a privileged user to do what it does today.
+The agent in v0.1 reads kernel interfaces and writes its own files. The one optional exception is [container names](#collectorscgroupnames), which sends a read request to the container runtime's socket. It runs no command, restarts no service and changes nothing on the host, so the file has no setting for privileges, autonomy or remediation. `agent.mode`, `[remediation]` and `[reasoner]` are refused as unknown keys, because nothing would act on them. There is no `sudo` switch, and the agent does not need a privileged user to do what it does today.
 
 The design for acting on the host is a proposal that keeps permissions out of this file. [Security](security.md#executor-controls) describes a separate executor with minimum privileges and a policy that does not depend on any model. [ADR 0014](adr/0014-reasoning-separate-from-execution.md) starts the action catalog empty, and an action enters it only with a test, a review and a policy. [ADR 0018](adr/0018-operator-authority-in-a-policy-file.md) proposes where an operator would write that policy: a separate file that only root can write, with no `sudo` switch in it. None of this exists yet. The levels from L0 observe to L4 execute are defined in [Security](security.md#autonomy-levels), and the agent stays at L0 and L1.
 
@@ -202,6 +204,24 @@ keep = 3
 [logging]
 level = "info"
 format = "text"
+
+[privacy]
+external_upload = false
+redact_secrets = true
+mask_ip_addresses = false
+mask_emails = false
+high_entropy = true
+entropy_min_length = 28
+entropy_threshold = 4.0
+extra_secret_keys = []
+allowed_destinations = []
+
+[sampling]
+enabled = false
+window = "10s"
+budget_per_window = 1000
+max_sources = 64
+max_one_in = 1024
 ```
 
 ## `agent`
@@ -447,6 +467,36 @@ The agent's own logs go to stderr and never to stdout, where the records are.
 | --- | --- | --- | --- |
 | `level` | string | `"info"` | One of `"error"`, `"warn"`, `"info"`, `"debug"`, `"trace"`. Anything else is refused. |
 | `format` | string | `"text"` | `"text"` or `"json"`. |
+
+## `privacy`
+
+Every record the agent publishes passes through the redaction engine of the `sysora-redact` crate before a sink sees it, and so do the incidents of the status file. The engine masks values, not whole records: a secret becomes `[REDACTED:<kind>]` and the rest of the text stays. What it detects, what it misses and how it was measured is in the [crate README](../crates/redact/README.md). `sysora redact` runs the same engine on text from standard input, see [cli.md](cli.md#redact).
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `external_upload` | boolean | `false` | Whether a component that sends data off the host may use a destination that is neither local nor listed in `allowed_destinations`. The stock agent has no network sink, so today the key is read by the components that will add one. |
+| `redact_secrets` | boolean | `true` | Mask secrets in records. `false` publishes the text as the observers produced it. |
+| `mask_ip_addresses` | boolean | `false` | Also mask IPv4 and IPv6 addresses, except loopback and unspecified ones. |
+| `mask_emails` | boolean | `false` | Also mask e-mail addresses. |
+| `high_entropy` | boolean | `true` | Mask long random looking strings that have no prefix and no key name. It has known false positives, see the crate README. |
+| `entropy_min_length` | integer, 16 to 256 | `28` | Shortest run the entropy rule looks at. |
+| `entropy_threshold` | number, 2.0 to 6.0 | `4.0` | Shannon entropy in bits per character that a run must reach. |
+| `extra_secret_keys` | array of strings | `[]` | Up to 64 more field names whose values are secret, each 2 to 64 letters, digits, dots, dashes, underscores or spaces. Names are compared without case, dashes, underscores and dots, and a name that ends in one of them matches. |
+| `allowed_destinations` | array of strings | `[]` | Up to 256 egress rules: an exact host, `*.example.com` (not the apex itself), an IP address or a CIDR range, each with an optional `:port`. Local destinations are always allowed. |
+
+The status file shows the effect in its `privacy` block: the two switches, `records_changed` and `masked`, the number of masks by kind. It never holds the masked text.
+
+## `sampling`
+
+A source that produces more events than the agent can use should not fill the sinks. With sampling on, every source has a window and a budget of accepted events per window. In the stock agent the sources are the observers, and the events are their findings: findings over the budget are dropped and counted, and incident records are never sampled, so incidents stay complete. `Agent::sampling` hands the same board to code that embeds the agent and reads a high volume stream. The status file lists each source in its `sampling` block with `offered`, `accepted`, `dropped`, the current `one_in` and the counts of the window, and `diverted_to_other` for names beyond `max_sources`.
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `enabled` | boolean | `false` | Turn sampling on. While it is off every event is accepted and nothing is counted. |
+| `window` | duration, 1s to 1h | `"10s"` | The length of one budget window. |
+| `budget_per_window` | integer, at least 1 | `1000` | Most events accepted per source in a window. |
+| `max_sources` | integer, 1 to 1024 | `64` | Source names tracked. Further names share one `other` source. |
+| `max_one_in` | integer, 1 to 65536 | `1024` | The most the sampler thins a source that stays over budget: it then accepts one event in this many. |
 
 ## Writing custom rules
 
