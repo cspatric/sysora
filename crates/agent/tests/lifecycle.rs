@@ -32,7 +32,7 @@ fn findings(records: &[Record]) -> Vec<&Finding> {
         .iter()
         .filter_map(|record| match record {
             Record::Finding { finding, .. } => Some(finding),
-            Record::Incident { .. } => None,
+            Record::Incident { .. } | Record::Shadow { .. } => None,
         })
         .collect()
 }
@@ -42,7 +42,7 @@ fn incident_changes(records: &[Record]) -> Vec<IncidentChange> {
         .iter()
         .filter_map(|record| match record {
             Record::Incident { event, .. } => Some(event.change),
-            Record::Finding { .. } => None,
+            Record::Finding { .. } | Record::Shadow { .. } => None,
         })
         .collect()
 }

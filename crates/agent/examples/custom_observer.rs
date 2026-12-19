@@ -81,6 +81,9 @@ impl Sink for Console {
                 Record::Incident { event, .. } => {
                     format!("incident {:?} in {}", event.change, event.incident.domain.as_str())
                 }
+                Record::Shadow { finding, .. } => {
+                    format!("shadow   {:?} {}: {}", finding.phase, finding.rule, finding.summary)
+                }
             };
             writeln!(stdout, "{line}")
                 .map_err(|source| SinkError::Write { target: "console".to_owned(), source })?;

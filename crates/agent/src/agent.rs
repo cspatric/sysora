@@ -7,7 +7,8 @@ use sysora_cloud::{Environment, Sources};
 use sysora_collectors::{CapabilityChange, CollectorSet, Discontinuity};
 use sysora_event_engine::SeriesStore;
 use sysora_observers::{
-    Finding, Incident, IncidentChange, IncidentEvent, IncidentTracker, Observer, Pipeline, Update,
+    Finding, Incident, IncidentChange, IncidentEvent, IncidentTracker, Observer, Pipeline,
+    SHADOW_OBSERVER, Update,
 };
 use sysora_telemetry::{CapabilityState, Sample, Timestamp};
 use tracing::{debug, info, warn};
@@ -240,12 +241,14 @@ impl Agent {
         for fault in &output.faults {
             warn!(observer = %fault.observer, message = %fault.message, "an observer failed");
         }
-        let events = self.incidents.record(at, &output.findings);
+        let (shadows, live): (Vec<Finding>, Vec<Finding>) =
+            output.findings.into_iter().partition(|finding| finding.observer == SHADOW_OBSERVER);
+        let events = self.incidents.record(at, &live);
         events.iter().for_each(log_incident);
         let observer_faults = output.faults.len();
-        let findings = output.findings.len();
+        let findings = live.len();
         let incident_events = events.len();
-        let records = self.records(output.findings, events);
+        let records = self.records(live, shadows, events);
         let sink_errors = self.publisher.publish(&records);
         self.store.evict_stale(at, self.config.store.stale_after);
         self.ticks += 1;
@@ -325,8 +328,17 @@ impl Agent {
         Header::new(self.boot_id.clone(), self.sequence)
     }
 
-    fn records(&mut self, findings: Vec<Finding>, events: Vec<IncidentEvent>) -> Vec<Record> {
-        let mut records = Vec::with_capacity(findings.len() + events.len());
+    fn records(
+        &mut self,
+        findings: Vec<Finding>,
+        shadows: Vec<Finding>,
+        events: Vec<IncidentEvent>,
+    ) -> Vec<Record> {
+        let mut records = Vec::with_capacity(findings.len() + shadows.len() + events.len());
+        for finding in shadows {
+            let header = self.header();
+            records.push(Record::Shadow { header, resource: self.resource.clone(), finding });
+        }
         for finding in findings {
             let header = self.header();
             records.push(Record::Finding { header, resource: self.resource.clone(), finding });
