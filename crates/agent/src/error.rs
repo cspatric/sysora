@@ -28,6 +28,8 @@ pub enum ConfigProblem {
     EmptyNamesSocket,
     #[error("collectors.cgroup.names.timeout must be greater than zero")]
     NoNamesTimeout,
+    #[error("{0}")]
+    CollectorSetting(String),
     #[error("logging.level {0:?} is not one of error, warn, info, debug, trace")]
     LogLevel(String),
     #[error(transparent)]

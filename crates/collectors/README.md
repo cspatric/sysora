@@ -47,6 +47,13 @@ The collectors below are off by default. `CollectorsSettings::optional` lists th
 | `cpu-cores` | `/proc/stat` | usage, softirq and steal shares per core, and the busiest core |
 | `disk-depth` | `/proc/diskstats` | discard and flush rates and latencies per disk |
 | `raid` | `/proc/mdstat` | array state, disks, degraded disks, failed members and resync progress |
+| `network-depth` | `/proc/net/snmp`, `/proc/net/netstat`, `/proc/net/softnet_stat` | UDP buffer errors, TCP listen overflows, timeouts and drops, IP errors and softnet drops and squeezes |
+| `sockets` | `/proc/net/tcp`, `tcp6`, `udp`, `udp6` | TCP sockets by state, queue totals and maxima, accept queue, UDP sockets and queues |
+| `conntrack` | `/proc/net/stat/nf_conntrack` | tracked connections and insert, drop and invalid rates |
+| `units` | cgroup v2 tree | units by kind, populated and frozen cgroups, template instances and user slices, without D-Bus |
+| `hardware` | `/sys/class/hwmon`, `thermal`, `power_supply`, `edac`, CPU throttling | temperatures, memory controller errors, thermal throttling events and power supply state |
+| `http-checks` | operator-listed `http://` endpoints | up, status and latency of each endpoint, with a plain HTTP/1.1 client and no TLS |
+| `git-changes` | `.git/HEAD` and `.git/logs/HEAD` of listed repositories | age of the last `HEAD` move and whether `HEAD` is detached, read without running git |
 | `kernel-log` | `/dev/kmsg` | counters of OOM kills, block and filesystem errors, hardware errors, segfaults, lockups and allocation failures, and the typed events behind them, handed over in `CollectionReport::events`. Needs `CAP_SYSLOG` when `kernel.dmesg_restrict` is 1 |
 
 `sysora_collectors::catalog()` lists every metric with its name, unit and kind. Names are dotted lower snake case, the unit follows the suffix (`_bytes`, `_percent`, `_seconds`, `_per_second`), and only counters end in `_total`.

@@ -3,24 +3,15 @@ mod support;
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use sysora_collectors::{
-    CollectorHealth, CollectorsSettings, OptionalKind, catalog, optional_catalog,
-};
+use sysora_collectors::{CollectorHealth, catalog, optional_catalog};
 use sysora_host::HostPaths;
 use sysora_telemetry::Timestamp;
-
-fn everything() -> CollectorsSettings {
-    CollectorsSettings {
-        optional: OptionalKind::ALL.into_iter().collect(),
-        ..CollectorsSettings::default()
-    }
-}
 
 #[test]
 fn every_collector_runs_against_a_complete_host_and_the_catalog_is_exact() {
     let dir = tempfile::tempdir().unwrap();
     let paths = HostPaths::under(dir.path());
-    let mut collectors = everything().build();
+    let mut collectors = support::everything().build();
     let mut emitted = BTreeSet::new();
     for round in 0..2 {
         support::populate(dir.path(), round);
@@ -47,13 +38,19 @@ fn every_collector_runs_against_a_complete_host_and_the_catalog_is_exact() {
 }
 
 #[test]
-fn an_empty_host_makes_every_collector_unavailable_without_samples() {
+fn an_empty_host_makes_every_collector_unavailable_except_the_network_check() {
     let dir = tempfile::tempdir().unwrap();
     let paths = HostPaths::under(dir.path());
-    let mut collectors = everything().build();
+    let mut collectors = support::everything().build();
     let report = collectors.collect(&paths, Timestamp::EPOCH);
-    assert_eq!(report.samples, Vec::new());
-    assert_eq!(report.failures.len(), collectors.len());
+    assert!(report.samples.iter().all(|sample| sample.metric.name().starts_with("http.")));
+    assert_eq!(report.failures.len(), collectors.len() - 1);
     assert!(report.failures.iter().all(|failure| failure.unavailable));
-    assert!(collectors.status().iter().all(|status| status.health == CollectorHealth::Unavailable));
+    let healthy: Vec<&str> = collectors
+        .status()
+        .iter()
+        .filter(|status| status.health != CollectorHealth::Unavailable)
+        .map(|status| status.name)
+        .collect();
+    assert_eq!(healthy, ["http-checks"]);
 }

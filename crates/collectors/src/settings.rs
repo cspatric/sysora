@@ -5,11 +5,14 @@ use serde::{Deserialize, Serialize};
 use sysora_telemetry::{CapabilityState, Reason, ReasonCode, Timestamp};
 
 use crate::{
-    CgroupCollector, CgroupSettings, Collector, CollectorSet, CpuCollector, CpuCoresCollector,
-    CpuCoresSettings, DiskCollector, DiskDepthCollector, DiskSettings, FilesystemCollector,
-    FilesystemSettings, KernelLogCollector, KernelLogSettings, LimitsCollector, LoadCollector,
-    MemoryCollector, MemoryDepthCollector, NetworkCollector, NetworkSettings, PressureCollector,
-    ProcessCollector, RaidCollector, TcpCollector, UptimeCollector, VmstatCollector,
+    CgroupCollector, CgroupSettings, Collector, CollectorSet, ConntrackCollector, CpuCollector,
+    CpuCoresCollector, CpuCoresSettings, DiskCollector, DiskDepthCollector, DiskSettings,
+    FilesystemCollector, FilesystemSettings, GitChangesCollector, GitSettings, HardwareCollector,
+    HttpChecksCollector, HttpChecksSettings, KernelLogCollector, KernelLogSettings,
+    LimitsCollector, LoadCollector, MemoryCollector, MemoryDepthCollector, NetworkCollector,
+    NetworkDepthCollector, NetworkSettings, PressureCollector, ProcessCollector, RaidCollector,
+    SocketsCollector, TcpCollector, UnitsCollector, UnitsSettings, UptimeCollector,
+    VmstatCollector,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -80,11 +83,30 @@ pub enum OptionalKind {
     DiskDepth,
     Raid,
     KernelLog,
+    NetworkDepth,
+    Sockets,
+    Conntrack,
+    Units,
+    Hardware,
+    HttpChecks,
+    GitChanges,
 }
 
 impl OptionalKind {
-    pub const ALL: [Self; 5] =
-        [Self::MemoryDepth, Self::CpuCores, Self::DiskDepth, Self::Raid, Self::KernelLog];
+    pub const ALL: [Self; 12] = [
+        Self::MemoryDepth,
+        Self::CpuCores,
+        Self::DiskDepth,
+        Self::Raid,
+        Self::KernelLog,
+        Self::NetworkDepth,
+        Self::Sockets,
+        Self::Conntrack,
+        Self::Units,
+        Self::Hardware,
+        Self::HttpChecks,
+        Self::GitChanges,
+    ];
 
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -93,6 +115,13 @@ impl OptionalKind {
             Self::DiskDepth => "disk-depth",
             Self::Raid => "raid",
             Self::KernelLog => "kernel-log",
+            Self::NetworkDepth => "network-depth",
+            Self::Sockets => "sockets",
+            Self::Conntrack => "conntrack",
+            Self::Units => "units",
+            Self::Hardware => "hardware",
+            Self::HttpChecks => "http-checks",
+            Self::GitChanges => "git-changes",
         }
     }
 }
@@ -114,6 +143,9 @@ pub struct CollectorsSettings {
     pub cgroup: CgroupSettings,
     pub cpu_cores: CpuCoresSettings,
     pub kernel_log: KernelLogSettings,
+    pub units: UnitsSettings,
+    pub http_checks: HttpChecksSettings,
+    pub git: GitSettings,
 }
 
 impl Default for CollectorsSettings {
@@ -127,6 +159,9 @@ impl Default for CollectorsSettings {
             cgroup: CgroupSettings::default(),
             cpu_cores: CpuCoresSettings::default(),
             kernel_log: KernelLogSettings::default(),
+            units: UnitsSettings::default(),
+            http_checks: HttpChecksSettings::default(),
+            git: GitSettings::default(),
         }
     }
 }
@@ -159,6 +194,15 @@ impl CollectorsSettings {
             OptionalKind::DiskDepth => Box::new(DiskDepthCollector::new(self.disk.clone())),
             OptionalKind::Raid => Box::new(RaidCollector::new()),
             OptionalKind::KernelLog => Box::new(KernelLogCollector::new(self.kernel_log.clone())),
+            OptionalKind::NetworkDepth => Box::new(NetworkDepthCollector::new()),
+            OptionalKind::Sockets => Box::new(SocketsCollector::new()),
+            OptionalKind::Conntrack => Box::new(ConntrackCollector::new()),
+            OptionalKind::Units => Box::new(UnitsCollector::new(self.units.clone())),
+            OptionalKind::Hardware => Box::new(HardwareCollector::new()),
+            OptionalKind::HttpChecks => {
+                Box::new(HttpChecksCollector::new(self.http_checks.clone()))
+            }
+            OptionalKind::GitChanges => Box::new(GitChangesCollector::new(self.git.clone())),
         }
     }
 

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use sysora_collectors::CollectorsSettings;
+use sysora_collectors::{CollectorsSettings, OptionalKind};
 use sysora_event_engine::StoreLimits;
 use sysora_host::HostPaths;
 use sysora_observers::ObserversConfig;
@@ -239,10 +239,28 @@ impl Config {
                 return Err(ConfigProblem::NoNamesTimeout);
             }
         }
+        self.validate_optional_collectors()?;
         if !LOG_LEVELS.contains(&self.logging.level.as_str()) {
             return Err(ConfigProblem::LogLevel(self.logging.level.clone()));
         }
         self.observers.validate()?;
+        Ok(())
+    }
+
+    fn validate_optional_collectors(&self) -> Result<(), ConfigProblem> {
+        let collectors = &self.collectors;
+        if collectors.optional.contains(&OptionalKind::HttpChecks) {
+            collectors.http_checks.validate().map_err(|(index, error)| {
+                ConfigProblem::CollectorSetting(format!(
+                    "collectors.http_checks.endpoints[{index}]: {error}"
+                ))
+            })?;
+        }
+        if collectors.optional.contains(&OptionalKind::GitChanges) {
+            collectors.git.validate().map_err(|message| {
+                ConfigProblem::CollectorSetting(format!("collectors.git.{message}"))
+            })?;
+        }
         Ok(())
     }
 }
@@ -254,6 +272,26 @@ mod tests {
 
     use super::{Config, LogFormat, SinkConfig};
     use crate::{ConfigError, ConfigProblem};
+
+    #[test]
+    fn listed_http_checks_and_git_settings_are_validated_and_unlisted_ones_are_not() {
+        let bad = "[collectors.http_checks]\nendpoints = [{ name = \"a\", url = \"http://example.com/\" }]\n[collectors.git]\nrepositories = [{ name = \"a\", path = \"rel\" }]\n";
+        assert!(Config::from_toml(bad).is_ok());
+        let listed = format!(
+            "[collectors]
+optional = [\"http-checks\"]
+{bad}"
+        );
+        assert!(matches!(
+            Config::from_toml(&listed),
+            Err(ConfigError::Invalid(ConfigProblem::CollectorSetting(message))) if message.contains("http_checks")
+        ));
+        let git = format!("[collectors]\noptional = [\"git-changes\"]\n{bad}");
+        assert!(matches!(
+            Config::from_toml(&git),
+            Err(ConfigError::Invalid(ConfigProblem::CollectorSetting(message))) if message.contains("git")
+        ));
+    }
 
     #[test]
     fn the_default_configuration_is_valid() {
