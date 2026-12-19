@@ -7,6 +7,9 @@ mod patch;
 mod path;
 mod root;
 mod search;
+#[cfg(feature = "syntax")]
+mod syntax;
+mod text;
 mod workspace;
 
 pub use discovery::{
@@ -32,5 +35,11 @@ pub use root::{
 };
 pub use search::{
     SearchError, SearchMatch, SearchOptions, SearchOutcome, SearchTruncation, search_worktree,
+};
+#[cfg(feature = "syntax")]
+pub use syntax::{
+    CaptureInfo, FileSymbol, Outline, QueryMatchInfo, QueryOutcome, QueryStop, Support, Symbol,
+    SymbolKind, SymbolSearchOptions, SymbolSearchOutcome, SyntaxError, SyntaxLimits, is_compiled,
+    outline, outline_path, run_query, run_query_path, supported_languages, symbols_in_worktree,
 };
 pub use workspace::{MaterializeOptions, MaterializeReport, WorkspaceError};

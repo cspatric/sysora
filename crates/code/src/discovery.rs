@@ -6,6 +6,7 @@ use crate::git::{EntryType, GitError, ObjectId, Repository};
 use crate::language::Language;
 use crate::path::RelativePath;
 use crate::root::{EntryKind, RootError, WalkLimits, WorkspaceRoot};
+use crate::text::clip;
 
 const MANIFESTS: &[(&str, &str)] = &[
     ("Cargo.toml", "cargo"),
@@ -146,18 +147,6 @@ struct Facts {
 }
 
 type Reader<'a> = &'a dyn Fn(&RelativePath, u64) -> Option<Vec<u8>>;
-
-fn clip(text: &str, limit: usize) -> String {
-    let mut end = text.len().min(limit);
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    let mut clipped = text[..end].to_owned();
-    if end < text.len() {
-        clipped.push('…');
-    }
-    clipped
-}
 
 fn command(argv: &[&str], source: &RelativePath, evidence: impl AsRef<str>) -> CommandCandidate {
     CommandCandidate {
