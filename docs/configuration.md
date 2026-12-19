@@ -152,6 +152,31 @@ socket = "/var/run/docker.sock"
 timeout = "500ms"
 retry = "30s"
 
+[collectors.cgroup.discovery]
+enabled = false
+max_depth = 4
+max_walked = 2048
+top = 8
+every = 6
+
+[collectors.process]
+scan = false
+every = 3
+top_k = 8
+max_listed = 200000
+max_reads = 4096
+max_tracked = 16384
+time_budget = "50ms"
+detail = 16
+pss = 1
+descriptors = 16
+max_descriptors = 128
+sockets = true
+max_sockets = 8192
+mounts = true
+files = []
+growth_window = "5m"
+
 [observers.threshold]
 enabled = true
 defaults = true
@@ -254,7 +279,7 @@ At the defaults the points of all series take at most 360 × 4096 × 16 bytes, a
 | `tcp` | `<proc>/net/snmp`, `<proc>/net/netstat` | `net.tcp_*` |
 | `limits` | `<proc>/sys/fs/file-nr`, `<proc>/sys/net/netfilter/nf_conntrack_*`, `<proc>/loadavg`, `<proc>/sys/kernel/pid_max`, `threads-max` | `kernel.*` |
 | `cgroup` | `<proc>/self/cgroup` when `include_self` is true, cgroup v2 files under `<sys>/fs/cgroup`, and the container runtime's socket when `names` is enabled | `cgroup.*` |
-| `process` | `<proc>/self/statm`, `stat`, `status`, `fd` | `agent.memory_rss_bytes`, `agent.cpu_percent`, `agent.open_files`, `agent.threads` |
+| `process` | `<proc>/self/statm`, `stat`, `status`, `fd`, and with `scan` enabled `<proc>/<pid>/stat`, `cgroup`, `io`, `fd`, `smaps_rollup`, `ns/net`, `ns/mnt` and `<proc>/<pid>/net/{tcp,tcp6,udp,udp6}`, `mountinfo` | `agent.memory_rss_bytes`, `agent.cpu_percent`, `agent.open_files`, `agent.threads`, and with `scan` enabled `process.*` |
 
 Rates and percentages that depend on the previous round, such as `cpu.usage_percent` and every `*_per_second` metric, appear from the second round. The full list of metrics, with their units and labels, is in [Observability](observability.md#what-the-v01-agent-collects).
 
@@ -300,6 +325,7 @@ The collector needs cgroup v2. If `<sys>/fs/cgroup/cgroup.controllers` does not 
 | `paths` | array of strings | `[]` | More cgroups to measure, as paths below the cgroup v2 root, for example `"system.slice/docker.service"`. Each series carries the path in the `cgroup` label. A `*` inside a component matches any run of characters, see [Wildcards in cgroup paths](#wildcards-in-cgroup-paths). A path with `..` in it is ignored. A path without `*` that does not exist, or is not a directory, marks the collector degraded, see [What the cgroup collector reports](#what-the-cgroup-collector-reports). |
 | `max_cgroups` | integer | `16` | At most this many cgroups are measured, the agent's own included. When more are selected, the first ones are kept, in the order of `paths` and by name within one wildcard, and the round says how many were left out. |
 | `names` | table | see [`collectors.cgroup.names`](#collectorscgroupnames) | Container names, off by default. |
+| `discovery` | table | see [`collectors.cgroup.discovery`](#collectorscgroupdiscovery) | Bounded walk of the cgroup tree, off by default. |
 
 #### Wildcards in cgroup paths
 
@@ -357,6 +383,45 @@ The agent needs permission to connect to the socket, and that permission is powe
 - **Runtimes.** The agent speaks the Docker Engine API. Podman's compatible API is expected to answer the same request, which is **Verify**, see below. CRI runtimes are not supported: the agent does not talk to containerd, CRI-O or the kubelet, so the scopes of a Kubernetes node keep the cgroup path as their only label.
 
 The lookup was run against the Docker Engine API on one host with the systemd cgroup driver and cgroup v2. Podman's compatible API, rootless Podman and the cgroupfs driver are covered by tests against a fake server only. **Verify** them before you rely on them.
+
+### `collectors.cgroup.discovery`
+
+Discovery walks the cgroup tree breadth first, hands the directories to the entity graph and measures the busiest ones. It is off by default.
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `enabled` | boolean | `false` | Walk the tree. When `false`, no directory outside `paths` is listed. |
+| `max_depth` | integer | `4` | Levels below the cgroup root that are listed, from 1 to 8. A directory at the last level that has subdirectories makes the walk `capped`. |
+| `max_walked` | integer | `2048` | Directories that one walk may visit, from 16 to 65536. |
+| `top` | integer | `8` | How many of the discovered cgroups with the largest `memory.current` are measured like `paths`, from 0 to 64. They count against `max_cgroups` and come after the configured paths, and a cgroup that is already measured is not measured twice. |
+| `every` | integer | `6` | A walk happens every this many rounds, from 1 to 360. |
+
+The root is not ranked. A directory that cannot be read stays in the result and marks the walk partial, a cut by `max_depth` or `max_walked` marks it capped, and a root that cannot be read marks it unavailable. A walk that is not complete marks the collector `degraded` with the reason `limited` and says how far it got, and the entity graph records the same state as a gap, so a missing cgroup is never taken as absent.
+
+### `collectors.process`
+
+The process scan is off by default. With `scan = false` the collector publishes only the `agent.*` series. See [The process scan](observability.md#the-process-scan) for what is published and how it is ranked.
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `scan` | boolean | `false` | Run the scan. |
+| `every` | integer | `3` | A pass happens every this many rounds, from 1 to 360. On the other rounds the collector publishes no scan series and repeats the notes of the last pass. |
+| `top_k` | integer | `8` | Series per family and pass, from 1 to 64. The process series are bounded by `8 * top_k + 4`. |
+| `max_listed` | integer | `200000` | Entries of the process directory that are listed, from 1000 to 4194304. A longer listing is cut and the pass says so. |
+| `max_reads` | integer | `4096` | File operations per pass, from 16 to 65536. Half of them are for tier 0. |
+| `max_tracked` | integer | `16384` | Processes that keep state between passes, from 16 to 262144. More processes are still handed to the graph but are not ranked. |
+| `time_budget` | duration | `"50ms"` | When it ends, the pass reads nothing more. It is checked between reads, so one slow read can end after it. From 1ms to 5s. |
+| `detail` | integer | `16` | Processes whose `io` and descriptor count are read per pass, from 0 to 256. |
+| `pss` | integer | `1` | Processes whose `smaps_rollup` is read per pass, from 0 to 32. |
+| `descriptors` | integer | `16` | Processes whose descriptor table is read per pass to link them to sockets, mounts and `files`, from 0 to 1024. |
+| `max_descriptors` | integer | `128` | Entries read from one descriptor table, from 1 to 65536 when `descriptors` is above 0. A longer table is cut and the report is marked incomplete. |
+| `sockets` | boolean | `true` | Read the socket tables of the network namespaces that the scan meets, at most four a pass. |
+| `max_sockets` | integer | `8192` | Sockets kept from one table, from 16 to 262144. |
+| `mounts` | boolean | `true` | Read `mountinfo` of the mount namespaces that the scan meets, at most two a pass. |
+| `files` | array of strings | `[]` | At most 32 absolute paths that the scan treats as entities, so that processes holding them open are linked to them. Nothing in them is read. |
+| `growth_window` | duration | `"5m"` | Time constant of the smoothed memory growth, from 10s to 24h. |
+
+The scan needs no privilege beyond what the agent already has. As a non-root user it reads `stat` and `cgroup` of every process, and `io`, `fd`, `smaps_rollup` and the namespace links only for its own user's processes. What it cannot read is reported per series, not as zero. `sysora config check` refuses a value outside its range.
 
 ## `observers`
 

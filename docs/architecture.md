@@ -216,6 +216,17 @@ flowchart TD
 
 Every stage is bounded: channels, buffers and the spool have fixed limits, and dropped data is **counted**, never silently lost. In v0.1 the series store and the file sink are bounded and their losses are counted. There are no channels and no spool.
 
+## Entity graph
+
+`sysora-graph` holds what the host exposes about what runs on it: processes, cgroups, units, containers, sockets, mounts and configured files, and the relations between them. It is a library at layer L2. It contains no application, framework or product name and no hand-written dependency map, and it is fed only with scans that collectors produce. See [ADR 0028](adr/0028-entity-graph-and-attribution.md).
+
+- **Identity.** A process is its pid and its start time, a cgroup is its inode number, a socket is its network namespace and inode, a mount is its mount namespace and mount id, a file is its device and inode. A reused pid has a new start time and so a new entity, and it never inherits an edge of the old one. A unit or container is derived from the shape of the cgroup path (`*.service`, `*.scope`, a 64-digit identifier) and never from a name list.
+- **Observed and inferred edges are apart.** An observed edge is a relation that a scan read: parent of, member of a cgroup, owns a socket, connected to a socket in a namespace that was read, holds a mount or file. An inferred edge is a hypothesis with a score and a method. Queries return them separately, and inferred edges are off by default.
+- **Time.** Every edge has a first-seen and last-seen time. An edge that a complete read no longer finds ends, and one that no read confirms for `edge_ttl` (10 minutes by default) expires. Ended edges and entities are kept for `ended_retention` (5 minutes) and then evicted. A timeline ring of the last 8,192 changes answers "what changed".
+- **Unknown stays unknown.** Each source records how complete its last scan was: complete, partial with the counts, capped, unavailable with the reason, or never run. A query result carries the gaps of the sources that its relations depend on, so a missing edge is told apart from an unread one.
+- **Bounds.** At most 20,000 entities, 100,000 edges, 2,000 inferred edges and 24 MiB by default. When a bound is reached, entities that have ended go first, then by kind (peer addresses and connections before processes and cgroups), then the least recently seen. Pinned entities are never evicted, and a graph full of pinned entities refuses new ones. The edge records are packed to 16 bytes. The test `a_graph_at_its_default_bounds_stays_inside_the_documented_budget` fills a graph to 19,587 entities and 98,884 edges and measures about 19.6 MiB, and the size model in the code understates the measurement by about 1.18 times, which the budget leaves room for.
+- **Peers.** The remote address of a connection is stored as a keyed hash by default, with a salt that exists only in the memory of the agent, so that two sockets that talk to the same peer match without the graph holding the address. `peer_addresses = "clear"` stores them.
+
 ## Incident flow
 
 Conceptual from step 3 on. The v0.1 agent implements steps 1 and 2 and writes the incident as a record. The Hub, the orchestrator, the policy engine and the executor do not exist yet.

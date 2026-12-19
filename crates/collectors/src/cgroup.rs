@@ -3,28 +3,33 @@ use std::io;
 use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use sysora_graph::{CgroupRecord, CgroupScan, Scan};
 use sysora_host::HostPaths;
 use sysora_telemetry::{CapabilityState, Labels, Metric, Reason, ReasonCode, Sample, lossy_f64};
 
 use crate::buffer::SampleBuffer;
 use crate::container::{ContainerNames, ContainerNamesSettings};
+use crate::discover::{self, DiscoverySettings};
 use crate::glob;
 use crate::math::percent_of;
 use crate::metric::{
     CGROUP_CPU_LIMIT_CORES, CGROUP_CPU_THROTTLED_PERCENT, CGROUP_CPU_USAGE_CORES,
-    CGROUP_MEMORY_CURRENT_BYTES, CGROUP_MEMORY_LIMIT_BYTES, CGROUP_MEMORY_LIMIT_HITS_TOTAL,
+    CGROUP_IO_READ_BYTES_PER_SECOND, CGROUP_IO_WRITE_BYTES_PER_SECOND, CGROUP_MEMORY_CURRENT_BYTES,
+    CGROUP_MEMORY_HIGH_EVENTS_TOTAL, CGROUP_MEMORY_LIMIT_BYTES, CGROUP_MEMORY_LIMIT_HITS_TOTAL,
     CGROUP_MEMORY_OOM_KILLS_TOTAL, CGROUP_MEMORY_USED_PERCENT, CGROUP_MEMORY_WORKING_SET_BYTES,
-    CGROUP_PIDS_CURRENT, CGROUP_PIDS_LIMIT, CGROUP_PIDS_USED_PERCENT, CGROUP_PRESSURE_FULL_AVG10,
-    CGROUP_PRESSURE_SOME_AVG10,
+    CGROUP_PIDS_CURRENT, CGROUP_PIDS_LIMIT, CGROUP_PIDS_LIMIT_HITS_TOTAL, CGROUP_PIDS_USED_PERCENT,
+    CGROUP_PRESSURE_FULL_AVG10, CGROUP_PRESSURE_FULL_STALL_PERCENT, CGROUP_PRESSURE_SOME_AVG10,
+    CGROUP_PRESSURE_SOME_STALL_PERCENT,
 };
 use crate::parse::{read_limit, read_noted, read_number, read_optional, space_pairs};
-use crate::pressure::parse_pressure;
+use crate::pressure::{parse_pressure, stall_percent};
 use crate::{CollectContext, CollectError, Collector, RateTracker, Step};
 
 const SELF_LABEL: &str = "self";
 const ROOT_LABEL: &str = "root";
 const PRESSURE_RESOURCES: [&str; 3] = ["cpu", "memory", "io"];
 const MICROSECONDS_PER_SECOND: f64 = 1_000_000.0;
+const MAX_IO_DEVICES: usize = 16;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -33,6 +38,7 @@ pub struct CgroupSettings {
     pub paths: Vec<String>,
     pub max_cgroups: usize,
     pub names: ContainerNamesSettings,
+    pub discovery: DiscoverySettings,
 }
 
 impl Default for CgroupSettings {
@@ -42,6 +48,7 @@ impl Default for CgroupSettings {
             paths: Vec::new(),
             max_cgroups: 16,
             names: ContainerNamesSettings::default(),
+            discovery: DiscoverySettings::default(),
         }
     }
 }
@@ -172,6 +179,7 @@ fn memory(
             match key {
                 "oom_kill" => buffer.labeled_count(&CGROUP_MEMORY_OOM_KILLS_TOTAL, labels, total),
                 "max" => buffer.labeled_count(&CGROUP_MEMORY_LIMIT_HITS_TOTAL, labels, total),
+                "high" => buffer.labeled_count(&CGROUP_MEMORY_HIGH_EVENTS_TOTAL, labels, total),
                 _ => {}
             }
         }
@@ -189,28 +197,79 @@ fn pids(scope: &Scope, labels: &Labels, buffer: &mut SampleBuffer) -> Result<(),
             buffer.labeled(&CGROUP_PIDS_USED_PERCENT, labels, percent);
         }
     }
+    if let Some(text) = read_optional(&directory.join("pids.events"))?
+        && let Some((_, value)) = space_pairs(&text).find(|(key, _)| *key == "max")
+        && let Ok(total) = value.parse::<u64>()
+    {
+        buffer.labeled_count(&CGROUP_PIDS_LIMIT_HITS_TOTAL, labels, total);
+    }
     Ok(())
 }
 
-fn pressure(
-    context: &CollectContext<'_>,
-    scope: &Scope,
-    labels: &Labels,
-    buffer: &mut SampleBuffer,
-) {
-    for resource in PRESSURE_RESOURCES {
-        let path = scope.directory.join(format!("{resource}.pressure"));
-        let labels = labels.with("resource", resource);
-        let noted = read_noted(context, &path, &CGROUP_PRESSURE_SOME_AVG10, &labels);
-        let Some(text) = noted.ok().flatten() else { continue };
-        let Ok(parsed) = parse_pressure(&path, &text) else { continue };
-        if let Some(some) = parsed.some {
-            buffer.labeled(&CGROUP_PRESSURE_SOME_AVG10, &labels, some.avg10);
-        }
-        if let Some(full) = parsed.full {
-            buffer.labeled(&CGROUP_PRESSURE_FULL_AVG10, &labels, full.avg10);
-        }
+struct Shortfalls {
+    unreadable: Vec<glob::Unreadable>,
+    missing: Vec<String>,
+    dropped: Vec<String>,
+    capped: Vec<String>,
+}
+
+fn selection_findings(shortfalls: &Shortfalls, max_cgroups: usize) -> Findings {
+    let mut findings = Findings::default();
+    if let Some(first) = shortfalls.unreadable.first() {
+        let code = if first.kind == io::ErrorKind::PermissionDenied {
+            ReasonCode::PermissionDenied
+        } else {
+            ReasonCode::Faulted
+        };
+        let directories: Vec<String> = shortfalls
+            .unreadable
+            .iter()
+            .map(|entry| {
+                if entry.directory.is_empty() {
+                    "the cgroup root".to_owned()
+                } else {
+                    entry.directory.clone()
+                }
+            })
+            .collect();
+        findings.add(code, format!("cannot list {}: {}", summarize(&directories), first.kind));
     }
+    if !shortfalls.missing.is_empty() {
+        let noun = counted(
+            shortfalls.missing.len(),
+            "configured cgroup directory",
+            "configured cgroup directories",
+        );
+        findings.add(
+            ReasonCode::NotPresent,
+            format!("{noun} not found: {}", summarize(&shortfalls.missing)),
+        );
+    }
+    if !shortfalls.dropped.is_empty() {
+        let noun = counted(shortfalls.dropped.len(), "cgroup", "cgroups");
+        let detail = format!(
+            "max_cgroups is {}: {noun} not measured: {}",
+            max_cgroups,
+            summarize(&shortfalls.dropped)
+        );
+        findings.add(ReasonCode::Limited, detail);
+    }
+    if !shortfalls.capped.is_empty() {
+        let noun = counted(shortfalls.capped.len(), "wildcard path", "wildcard paths");
+        let detail = format!(
+            "{noun} reached the scan limit of {} entries per directory, so cgroups may be missing: {}",
+            glob::MAX_DIRECTORY_ENTRIES,
+            summarize(&shortfalls.capped)
+        );
+        findings.add(ReasonCode::Limited, detail);
+    }
+    findings
+}
+
+struct ScopeRead {
+    samples: Vec<Sample>,
+    failure: Option<CollectError>,
+    devices_cut: bool,
 }
 
 #[derive(Debug, Default)]
@@ -218,12 +277,22 @@ pub struct CgroupCollector {
     settings: CgroupSettings,
     rates: RateTracker,
     names: Option<ContainerNames>,
+    rounds: u64,
+    discovered: Vec<Scope>,
+    discovery_note: Option<String>,
 }
 
 impl CgroupCollector {
     pub fn new(settings: CgroupSettings) -> Self {
         let names = settings.names.enabled.then(|| ContainerNames::new(settings.names.clone()));
-        Self { settings, rates: RateTracker::new(), names }
+        Self {
+            settings,
+            rates: RateTracker::new(),
+            names,
+            rounds: 0,
+            discovered: Vec::new(),
+            discovery_note: None,
+        }
     }
 
     fn select(&self, paths: &HostPaths) -> Result<Selection, CollectError> {
@@ -269,6 +338,14 @@ impl CgroupCollector {
                 }
             }
         }
+        let measured: HashSet<PathBuf> =
+            found.iter().map(|scope| scope.directory.clone()).collect();
+        found.extend(
+            self.discovered
+                .iter()
+                .filter(|scope| scope.directory.is_dir() && !measured.contains(&scope.directory))
+                .cloned(),
+        );
         let mut labels = HashSet::new();
         found.retain(|scope| labels.insert(scope.label.clone()));
         let kept = found.len().min(self.settings.max_cgroups);
@@ -276,52 +353,10 @@ impl CgroupCollector {
             found.split_off(kept).into_iter().map(|scope| scope.label).collect();
         let mut listed = HashSet::new();
         missing.retain(|path| listed.insert(path.clone()));
-        let mut findings = Findings::default();
-        if let Some(first) = unreadable.first() {
-            let code = if first.kind == io::ErrorKind::PermissionDenied {
-                ReasonCode::PermissionDenied
-            } else {
-                ReasonCode::Faulted
-            };
-            let directories: Vec<String> = unreadable
-                .iter()
-                .map(|entry| {
-                    if entry.directory.is_empty() {
-                        "the cgroup root".to_owned()
-                    } else {
-                        entry.directory.clone()
-                    }
-                })
-                .collect();
-            findings.add(code, format!("cannot list {}: {}", summarize(&directories), first.kind));
-        }
-        if !missing.is_empty() {
-            let noun = counted(
-                missing.len(),
-                "configured cgroup directory",
-                "configured cgroup directories",
-            );
-            findings
-                .add(ReasonCode::NotPresent, format!("{noun} not found: {}", summarize(&missing)));
-        }
-        if !dropped.is_empty() {
-            let noun = counted(dropped.len(), "cgroup", "cgroups");
-            let detail = format!(
-                "max_cgroups is {}: {noun} not measured: {}",
-                self.settings.max_cgroups,
-                summarize(&dropped)
-            );
-            findings.add(ReasonCode::Limited, detail);
-        }
-        if !capped.is_empty() {
-            let noun = counted(capped.len(), "wildcard path", "wildcard paths");
-            let detail = format!(
-                "{noun} reached the scan limit of {} entries per directory, so cgroups may be missing: {}",
-                glob::MAX_DIRECTORY_ENTRIES,
-                summarize(&capped)
-            );
-            findings.add(ReasonCode::Limited, detail);
-        }
+        let findings = selection_findings(
+            &Shortfalls { unreadable, missing, dropped, capped },
+            self.settings.max_cgroups,
+        );
         Ok(Selection { scopes: found, findings })
     }
 
@@ -378,18 +413,122 @@ impl CgroupCollector {
         Ok(())
     }
 
+    fn io(
+        &mut self,
+        context: &CollectContext<'_>,
+        scope: &Scope,
+        labels: &Labels,
+        buffer: &mut SampleBuffer,
+    ) -> Result<bool, CollectError> {
+        let Some(text) = read_optional(&scope.directory.join("io.stat"))? else { return Ok(false) };
+        let cut = text.lines().filter(|line| !line.trim().is_empty()).count() > MAX_IO_DEVICES;
+        for line in text.lines().take(MAX_IO_DEVICES) {
+            let mut fields = line.split_whitespace();
+            let Some(device) = fields.next().filter(|device| device.contains(':')) else {
+                continue;
+            };
+            let device_labels = labels.with("device", device.to_owned());
+            for field in fields {
+                let Some((key, value)) = field.split_once('=') else { continue };
+                let Ok(total) = value.parse::<u64>() else { continue };
+                let metric = match key {
+                    "rbytes" => &CGROUP_IO_READ_BYTES_PER_SECOND,
+                    "wbytes" => &CGROUP_IO_WRITE_BYTES_PER_SECOND,
+                    _ => continue,
+                };
+                let step = self.rates.rate(
+                    &format!("{}\0{device}\0{key}", scope.label),
+                    total,
+                    context.elapsed,
+                );
+                if let Some(rate) = context.settle(metric, &device_labels, step) {
+                    buffer.labeled(metric, &device_labels, rate);
+                }
+            }
+        }
+        Ok(cut)
+    }
+
+    fn pressure(
+        &mut self,
+        context: &CollectContext<'_>,
+        scope: &Scope,
+        labels: &Labels,
+        buffer: &mut SampleBuffer,
+    ) {
+        for resource in PRESSURE_RESOURCES {
+            let path = scope.directory.join(format!("{resource}.pressure"));
+            let labels = labels.with("resource", resource);
+            let noted = read_noted(context, &path, &CGROUP_PRESSURE_SOME_AVG10, &labels);
+            let Some(text) = noted.ok().flatten() else { continue };
+            let Ok(parsed) = parse_pressure(&path, &text) else { continue };
+            for (line, average, stall, kind) in [
+                (
+                    parsed.some,
+                    &CGROUP_PRESSURE_SOME_AVG10,
+                    &CGROUP_PRESSURE_SOME_STALL_PERCENT,
+                    "some",
+                ),
+                (
+                    parsed.full,
+                    &CGROUP_PRESSURE_FULL_AVG10,
+                    &CGROUP_PRESSURE_FULL_STALL_PERCENT,
+                    "full",
+                ),
+            ] {
+                let Some(line) = line else { continue };
+                buffer.labeled(average, &labels, line.avg10);
+                let Some(total) = line.total_micros else { continue };
+                let key = format!("{}\0pressure.{resource}.{kind}", scope.label);
+                let step = self.rates.rate(&key, total, context.elapsed);
+                if let Some(rate) = context.settle(stall, &labels, step) {
+                    buffer.labeled(stall, &labels, stall_percent(rate));
+                }
+            }
+        }
+    }
+
+    fn refresh_discovery(&mut self, context: &CollectContext<'_>) {
+        let settings = self.settings.discovery.clone();
+        let due = self.rounds.is_multiple_of(u64::from(settings.every.max(1)));
+        self.rounds += 1;
+        if !settings.enabled || !due {
+            return;
+        }
+        let root = context.paths.cgroup_root();
+        let walk = discover::walk(&root, &settings);
+        self.discovery_note = discover::shortfall(walk.completeness, &settings);
+        self.discovered = discover::busiest(&walk.found, settings.top)
+            .into_iter()
+            .map(|found| {
+                let label = found.path.trim_start_matches('/').to_owned();
+                Scope { directory: root.join(&label), label }
+            })
+            .collect();
+        context.observe(Scan::Cgroups(CgroupScan {
+            at: context.at,
+            completeness: walk.completeness,
+            records: walk
+                .found
+                .into_iter()
+                .map(|found| CgroupRecord { id: found.id, path: found.path })
+                .collect(),
+        }));
+    }
+
     fn read_scope(
         &mut self,
         context: &CollectContext<'_>,
         scope: &Scope,
         container: Option<&str>,
-    ) -> (Vec<Sample>, Option<CollectError>) {
+    ) -> ScopeRead {
         let mut labels = Labels::single("cgroup", scope.label.clone());
         if let Some(name) = container {
             labels = labels.with("container", name.to_owned());
         }
         let mut buffer = SampleBuffer::new(context.at);
         let mut failure = None;
+        let mut devices_cut = false;
         for outcome in [
             memory(context, scope, &labels, &mut buffer),
             self.cpu(context, scope, &labels, &mut buffer),
@@ -399,8 +538,14 @@ impl CgroupCollector {
                 failure.get_or_insert(error);
             }
         }
-        pressure(context, scope, &labels, &mut buffer);
-        (buffer.finish(), failure)
+        match self.io(context, scope, &labels, &mut buffer) {
+            Ok(cut) => devices_cut = cut,
+            Err(error) => {
+                failure.get_or_insert(error);
+            }
+        }
+        self.pressure(context, scope, &labels, &mut buffer);
+        ScopeRead { samples: buffer.finish(), failure, devices_cut }
     }
 }
 
@@ -410,6 +555,7 @@ impl Collector for CgroupCollector {
     }
 
     fn collect(&mut self, context: &CollectContext<'_>) -> Result<Vec<Sample>, CollectError> {
+        self.refresh_discovery(context);
         let Selection { scopes, findings: selection } = self.select(context.paths)?;
         let names_reason = self.names.as_mut().and_then(|names| {
             names.refresh(context.elapsed, scopes.iter().map(|scope| scope.label.as_str()))
@@ -417,16 +563,20 @@ impl Collector for CgroupCollector {
         let mut samples = Vec::new();
         let mut first_failure = None;
         let mut read_any = false;
+        let mut cut = Vec::new();
         for scope in &scopes {
             let container = self
                 .names
                 .as_ref()
                 .and_then(|names| names.name_of(&scope.label))
                 .map(str::to_owned);
-            let (scope_samples, failure) = self.read_scope(context, scope, container.as_deref());
-            read_any |= failure.is_none() || !scope_samples.is_empty();
-            samples.extend(scope_samples);
-            if let Some(error) = failure {
+            let read = self.read_scope(context, scope, container.as_deref());
+            read_any |= read.failure.is_none() || !read.samples.is_empty();
+            samples.extend(read.samples);
+            if read.devices_cut {
+                cut.push(scope.label.clone());
+            }
+            if let Some(error) = read.failure {
                 first_failure.get_or_insert((scope.label.as_str(), error));
             }
         }
@@ -443,6 +593,19 @@ impl Collector for CgroupCollector {
             None => {}
         }
         findings.append(selection);
+        if !cut.is_empty() {
+            let noun = counted(cut.len(), "cgroup", "cgroups");
+            findings.add(
+                ReasonCode::Limited,
+                format!(
+                    "io.stat lists more than {MAX_IO_DEVICES} devices, only the first {MAX_IO_DEVICES} are reported for {noun}: {}",
+                    summarize(&cut)
+                ),
+            );
+        }
+        if let Some(note) = &self.discovery_note {
+            findings.add(ReasonCode::Limited, note.clone());
+        }
         if let Some(reason) = names_reason {
             findings.push(reason);
         }
@@ -1433,5 +1596,288 @@ mod tests {
         assert_close(value_where(&samples, "cgroup.pids_current", "cgroup", &scope), 25.0);
         assert_close(value_where(&samples, "cgroup.pids_current", "container", "web"), 25.0);
         assert_eq!(runtime.accepted(), 2);
+    }
+
+    fn collect_at(
+        collector: &mut CgroupCollector,
+        host: &FakeHost,
+        seconds: u64,
+    ) -> Vec<sysora_telemetry::Sample> {
+        collector.collect(&host.context(seconds)).unwrap()
+    }
+
+    #[test]
+    fn memory_high_events_and_pids_limit_hits_are_cumulative_counters() {
+        let host = host();
+        host.sys(&format!("{SELF_DIR}/memory.events"), "low 0\nhigh 12\nmax 7\noom_kill 1\n")
+            .sys(&format!("{SELF_DIR}/pids.events"), "max 5\n");
+        let samples = collect_at(&mut CgroupCollector::new(CgroupSettings::default()), &host, 0);
+        assert_close(own(&samples, "cgroup.memory_high_events_total"), 12.0);
+        assert_close(own(&samples, "cgroup.pids_limit_hits_total"), 5.0);
+    }
+
+    #[test]
+    fn without_a_pids_events_file_there_is_no_hit_counter() {
+        let host = host();
+        let samples = collect_at(&mut CgroupCollector::new(CgroupSettings::default()), &host, 0);
+        assert!(!has(&samples, "cgroup.pids_limit_hits_total"));
+        assert_close(own(&samples, "cgroup.memory_high_events_total"), 0.0);
+    }
+
+    #[test]
+    fn io_stat_gives_a_read_and_write_rate_per_device() {
+        let host = host();
+        let io = format!("{SELF_DIR}/io.stat");
+        host.sys(&io, "8:0 rbytes=1000 wbytes=2000 rios=1 wios=2 dbytes=0 dios=0\n259:1 rbytes=500 wbytes=0 rios=1 wios=0\n");
+        let mut collector = CgroupCollector::new(CgroupSettings::default());
+        let first = collect_at(&mut collector, &host, 0);
+        assert!(!has(&first, "cgroup.io_read_bytes_per_second"));
+        host.sys(&io, "8:0 rbytes=11000 wbytes=2500 rios=1 wios=2\n259:1 rbytes=500 wbytes=40500 rios=1 wios=0\n");
+        let second = collect_at(&mut collector, &host, 10);
+        let rate = |name: &str, device: &str| {
+            second
+                .iter()
+                .find(|s| s.metric.name() == name && s.labels.get("device") == Some(device))
+                .map(|s| s.value)
+        };
+        assert_close(rate("cgroup.io_read_bytes_per_second", "8:0").unwrap(), 1_000.0);
+        assert_close(rate("cgroup.io_write_bytes_per_second", "8:0").unwrap(), 50.0);
+        assert_close(rate("cgroup.io_read_bytes_per_second", "259:1").unwrap(), 0.0);
+        assert_close(rate("cgroup.io_write_bytes_per_second", "259:1").unwrap(), 4_050.0);
+    }
+
+    fn device_lines(count: u32) -> String {
+        (0..count)
+            .map(|minor| "8:".to_owned() + &minor.to_string() + " rbytes=1 wbytes=2\n")
+            .collect()
+    }
+
+    #[test]
+    fn more_io_devices_than_the_cap_are_reported_as_a_limit_not_dropped_silently() {
+        let host = host();
+        let lines = device_lines(20);
+        host.sys(&format!("{SELF_DIR}/io.stat"), &lines);
+        let mut collector = CgroupCollector::new(CgroupSettings::default());
+        let context = host.context(0);
+        let samples = collector.collect(&context).unwrap();
+        assert_eq!(count(&samples, "cgroup.io_read_bytes_per_second"), 0);
+        let reasons = degradations(&context);
+        assert_eq!(reasons.len(), 1);
+        assert_eq!(reasons[0].code, ReasonCode::Limited);
+        assert!(
+            reasons[0].detail.contains("only the first 16 are reported"),
+            "{}",
+            reasons[0].detail
+        );
+        let exact = device_lines(16);
+        host.sys(&format!("{SELF_DIR}/io.stat"), &exact);
+        let context = host.context(10);
+        collector.collect(&context).unwrap();
+        assert_eq!(degradations(&context).len(), 0);
+    }
+
+    #[test]
+    fn a_device_line_cut_short_or_with_other_keys_is_ignored_without_failing() {
+        let host = host();
+        host.sys(&format!("{SELF_DIR}/io.stat"), "garbage\n8:0 dbytes=1 rbytes=x\n8:0 rbytes\n");
+        let mut collector = CgroupCollector::new(CgroupSettings::default());
+        collect_at(&mut collector, &host, 0);
+        let samples = collect_at(&mut collector, &host, 10);
+        assert!(!has(&samples, "cgroup.io_read_bytes_per_second"));
+    }
+
+    #[test]
+    fn a_counter_reset_in_io_stat_is_a_discontinuity_not_a_rate() {
+        let host = host();
+        let io = format!("{SELF_DIR}/io.stat");
+        host.sys(&io, "8:0 rbytes=9000 wbytes=9000\n");
+        let mut collector = CgroupCollector::new(CgroupSettings::default());
+        collect_at(&mut collector, &host, 0);
+        host.sys(&io, "8:0 rbytes=10 wbytes=10\n");
+        let context = host.context(10);
+        let samples = collector.collect(&context).unwrap();
+        assert!(!has(&samples, "cgroup.io_read_bytes_per_second"));
+        assert_eq!(interruptions(&context).len(), 2);
+    }
+
+    #[test]
+    fn the_stall_percent_of_a_cgroup_comes_from_the_growth_of_its_totals() {
+        let host = host();
+        let memory = format!("{SELF_DIR}/memory.pressure");
+        let mut collector = CgroupCollector::new(CgroupSettings::default());
+        collect_at(&mut collector, &host, 0);
+        host.sys(&memory, "some avg10=1.00 avg60=0.50 avg300=0.10 total=1100100\nfull avg10=0.25 avg60=0.10 avg300=0.05 total=250050\n");
+        let samples = collect_at(&mut collector, &host, 10);
+        let stall = |name: &str| {
+            samples
+                .iter()
+                .find(|s| s.metric.name() == name && s.labels.get("resource") == Some("memory"))
+                .map(|s| s.value)
+                .unwrap()
+        };
+        assert_close(stall("cgroup.pressure_some_stall_percent"), 11.0);
+        assert_close(stall("cgroup.pressure_full_stall_percent"), 2.5);
+    }
+
+    fn discovery_settings(top: usize) -> CgroupSettings {
+        CgroupSettings {
+            include_self: false,
+            discovery: super::DiscoverySettings {
+                enabled: true,
+                max_depth: 4,
+                max_walked: 100,
+                top,
+                every: 1,
+            },
+            ..CgroupSettings::default()
+        }
+    }
+
+    fn discovery_host() -> FakeHost {
+        let host = FakeHost::new();
+        host.sys("fs/cgroup/cgroup.controllers", "cpu memory io pids\n");
+        for (path, bytes) in [
+            ("system.slice", 1_000),
+            ("system.slice/a.service", 100),
+            ("system.slice/b.service", 900),
+            ("user.slice", 50),
+        ] {
+            host.sys(&format!("fs/cgroup/{path}/memory.current"), &format!("{bytes}\n"));
+        }
+        host
+    }
+
+    #[test]
+    fn discovery_is_off_by_default_and_hands_nothing_to_the_graph() {
+        let host = discovery_host();
+        let context = host.context(0);
+        let samples = CgroupCollector::new(CgroupSettings {
+            include_self: false,
+            ..CgroupSettings::default()
+        })
+        .collect(&context)
+        .unwrap();
+        assert_eq!(samples.len(), 0);
+        assert_eq!(context.take_scans().len(), 0);
+    }
+
+    #[test]
+    fn discovery_measures_the_busiest_cgroups_and_reports_the_whole_tree_to_the_graph() {
+        let host = discovery_host();
+        let context = host.context(0);
+        let samples = CgroupCollector::new(discovery_settings(2)).collect(&context).unwrap();
+        let measured: std::collections::BTreeSet<&str> = samples
+            .iter()
+            .filter(|s| s.metric.name() == "cgroup.memory_current_bytes")
+            .filter_map(|s| s.labels.get("cgroup"))
+            .collect();
+        assert_eq!(
+            measured,
+            std::collections::BTreeSet::from(["system.slice", "system.slice/b.service"])
+        );
+        let scans = context.take_scans();
+        assert_eq!(scans.len(), 1);
+        let sysora_graph::Scan::Cgroups(scan) = &scans[0] else { panic!("not a cgroup scan") };
+        let paths: Vec<&str> = scan.records.iter().map(|r| r.path.as_str()).collect();
+        assert_eq!(
+            paths,
+            [
+                "/",
+                "/system.slice",
+                "/system.slice/a.service",
+                "/system.slice/b.service",
+                "/user.slice"
+            ]
+        );
+        assert_eq!(scan.completeness, sysora_graph::Completeness::Complete);
+        let ids: std::collections::BTreeSet<u64> = scan.records.iter().map(|r| r.id).collect();
+        assert_eq!(ids.len(), 5);
+    }
+
+    #[test]
+    fn the_walk_repeats_every_n_rounds_and_the_chosen_cgroups_stay_measured_between_walks() {
+        let host = discovery_host();
+        let mut settings = discovery_settings(1);
+        settings.discovery.every = 3;
+        let mut collector = CgroupCollector::new(settings);
+        let mut walks = 0;
+        for round in 0..6_u64 {
+            let context = host.context(round * 10);
+            let samples = collector.collect(&context).unwrap();
+            walks += context.take_scans().len();
+            assert_eq!(count(&samples, "cgroup.memory_current_bytes"), 1, "round {round}");
+        }
+        assert_eq!(walks, 2);
+    }
+
+    #[test]
+    fn a_walk_that_hit_its_cap_degrades_the_collector_and_says_why() {
+        let host = discovery_host();
+        let mut settings = discovery_settings(1);
+        settings.discovery.max_walked = 16;
+        for index in 0..40 {
+            host.sys(&format!("fs/cgroup/pad{index:02}/memory.current"), "1\n");
+        }
+        let context = host.context(0);
+        CgroupCollector::new(settings).collect(&context).unwrap();
+        let reasons = degradations(&context);
+        assert_eq!(reasons.len(), 1);
+        assert_eq!(reasons[0].code, ReasonCode::Limited);
+        assert!(
+            reasons[0].detail.contains("stopped after 16 directories"),
+            "{}",
+            reasons[0].detail
+        );
+    }
+
+    #[test]
+    fn a_discovered_cgroup_that_is_already_measured_is_not_measured_twice() {
+        let host = discovery_host();
+        let mut settings = discovery_settings(3);
+        settings.paths = vec!["system.slice/b.service".to_owned()];
+        let samples = CgroupCollector::new(settings).collect(&host.context(0)).unwrap();
+        let labels: Vec<&str> = samples
+            .iter()
+            .filter(|s| s.metric.name() == "cgroup.memory_current_bytes")
+            .filter_map(|s| s.labels.get("cgroup"))
+            .collect();
+        assert_eq!(labels.iter().filter(|label| **label == "system.slice/b.service").count(), 1);
+        assert_eq!(labels.len(), 3);
+    }
+
+    #[test]
+    fn configured_cgroups_keep_their_place_when_the_cap_leaves_no_room_for_discovered_ones() {
+        let host = discovery_host();
+        let mut settings = discovery_settings(3);
+        settings.paths = vec!["user.slice".to_owned()];
+        settings.max_cgroups = 1;
+        let samples = CgroupCollector::new(settings).collect(&host.context(0)).unwrap();
+        let labels: Vec<&str> = samples
+            .iter()
+            .filter(|s| s.metric.name() == "cgroup.memory_current_bytes")
+            .filter_map(|s| s.labels.get("cgroup"))
+            .collect();
+        assert_eq!(labels, ["user.slice"]);
+    }
+
+    #[test]
+    fn discovered_cgroups_count_against_the_cgroup_cap() {
+        let host = discovery_host();
+        let mut settings = discovery_settings(3);
+        settings.max_cgroups = 1;
+        let context = host.context(0);
+        let samples = CgroupCollector::new(settings).collect(&context).unwrap();
+        assert_eq!(count(&samples, "cgroup.memory_current_bytes"), 1);
+        assert!(degradations(&context)[0].detail.contains("max_cgroups is 1"));
+    }
+
+    #[test]
+    fn discovery_settings_are_strict_and_nest_under_the_cgroup_table() {
+        let settings: CgroupSettings =
+            toml::from_str("[discovery]\nenabled = true\ntop = 4").unwrap();
+        assert!(settings.discovery.enabled);
+        assert_eq!(settings.discovery.top, 4);
+        assert_eq!(settings.discovery.max_walked, 2_048);
+        assert!(toml::from_str::<CgroupSettings>("[discovery]\nenable = true").is_err());
     }
 }

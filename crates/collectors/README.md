@@ -35,7 +35,7 @@ assert_eq!(collectors.status().len(), collectors.len());
 | `tcp` | `/proc/net/snmp`, `/proc/net/netstat` | established connections, retransmits, resets and errors, and the share of data segments that were retransmitted |
 | `limits` | `/proc/sys` | file handle, connection tracking and task table fill levels |
 | `cgroup` | cgroup v2 files | memory working set against its limit, OOM kills, CPU usage and throttling, pids, pressure |
-| `process` | `/proc/self` | the agent's own memory, CPU, open files and threads |
+| `process` | `/proc/self`, and with `scan` enabled `/proc/<pid>` | the agent's own memory, CPU, open files and threads, and with `scan` enabled the top consumers per family |
 
 `sysora_collectors::catalog()` lists every metric with its name, unit and kind. Names are dotted lower snake case, the unit follows the suffix (`_bytes`, `_percent`, `_seconds`, `_per_second`), and only counters end in `_total`.
 
@@ -135,6 +135,12 @@ With `enabled = true` in `[cgroup.names]`, the collector sends one `GET /contain
 
 It is off by default, because access to the Docker socket is equivalent to root on the host. The lookup runs on a short-lived thread, and a round waits at most `timeout` for it. Names are cached, a container without one is looked up again at most once per `retry`, and a name is accepted only if it matches `[A-Za-z0-9][A-Za-z0-9_.-]{0,127}`. A failure leaves the series unnamed and marks the collector degraded with `not_present`, `permission_denied`, `deadline_exceeded` or `malformed`. It never stops the collector. It was run against Docker only, and Podman's compatible API is **Verify**.
 
+## Process scan and cgroup discovery
+
+Both are off by default. `[process] scan = true` makes the `process` collector read `/proc/<pid>` in tiers under a read count and a time budget, rank the top consumers of CPU, memory (RSS, and PSS for a few), storage I/O, descriptors and threads, and publish them as `process.*` series labelled with `pid`, `start` and `name`. `[cgroup.discovery] enabled = true` walks the cgroup tree under a depth and a directory cap and measures the busiest cgroups. What each pass could not read is stated, not zeroed: `Denied`, `Degraded` with `limited`, and the coverage series say how much was seen.
+
+Both also produce scans for the entity graph. `CollectContext::observe` takes a `sysora_graph::Scan`, and `CollectionReport::scans` returns the scans of a round, with the completeness of each read, so a consumer can tell an empty result from an unread one.
+
 ## Containers and Kubernetes
 
 Run the agent with `hostPID: true` and `hostNetwork: true` so `/proc` and `/proc/net` describe the node, and mount the host's `/sys/fs/cgroup` and root filesystem read-only. Then point `HostPaths` at the mounts, and read the mount table of the host's init process:
@@ -148,6 +154,7 @@ Mount points are resolved below the host root, so the filesystem collector measu
 
 ## Limits
 
+- The process scan ranks memory by RSS and reads PSS only for the few largest processes, reads processes in rotation when there are more than `max_reads` allows, and detects a reused pid at the next read of that pid. A non-root agent cannot read `io`, `fd`, `smaps_rollup` or namespace links of other users' processes. It has no `other` aggregate.
 - Only cgroup v2 is supported. On a cgroup v1 host the `cgroup` collector reports itself `Unavailable`.
 - Container names need a Docker or Podman compatible socket. CRI runtimes such as containerd and CRI-O are not supported, and their scopes keep the cgroup path as their only label.
 - At most one name lookup thread exists. A connection that cannot even be opened can keep it blocked until the kernel returns, and every round reports that as `deadline_exceeded`.

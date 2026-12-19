@@ -28,6 +28,10 @@ pub enum ConfigProblem {
     EmptyNamesSocket,
     #[error("collectors.cgroup.names.timeout must be greater than zero")]
     NoNamesTimeout,
+    #[error(transparent)]
+    ProcessScan(#[from] sysora_collectors::ProcessSettingsProblem),
+    #[error(transparent)]
+    CgroupDiscovery(#[from] sysora_collectors::DiscoveryProblem),
     #[error("logging.level {0:?} is not one of error, warn, info, debug, trace")]
     LogLevel(String),
     #[error(transparent)]

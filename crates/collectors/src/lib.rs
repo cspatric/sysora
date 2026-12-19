@@ -5,6 +5,7 @@ mod cgroup;
 mod container;
 mod context;
 mod cpu;
+mod discover;
 mod disk;
 mod error;
 mod filesystem;
@@ -20,6 +21,7 @@ mod pressure;
 mod probe;
 mod process;
 mod rate;
+mod scan;
 mod set;
 mod settings;
 mod tcp;
@@ -33,6 +35,7 @@ pub use cgroup::{CgroupCollector, CgroupSettings};
 pub use container::ContainerNamesSettings;
 pub use context::{CollectContext, Collector, Note, Notes};
 pub use cpu::CpuCollector;
+pub use discover::{DiscoveryProblem, DiscoverySettings};
 pub use disk::{DiskCollector, DiskSettings};
 pub use error::CollectError;
 pub use filesystem::{FilesystemCollector, FilesystemSettings};
@@ -44,6 +47,7 @@ pub use network::{NetworkCollector, NetworkSettings};
 pub use pressure::PressureCollector;
 pub use process::ProcessCollector;
 pub use rate::{RateTracker, Step};
+pub use scan::{ProcessSettings, ProcessSettingsProblem};
 pub use set::{
     CapabilityChange, CollectionReport, CollectorFailure, CollectorHealth, CollectorSet,
     CollectorStatus, Discontinuity,

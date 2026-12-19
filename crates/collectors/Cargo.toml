@@ -15,11 +15,13 @@ readme = "README.md"
 rustix.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sysora-graph.workspace = true
 sysora-host.workspace = true
 sysora-telemetry.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+sysora-fixtures.workspace = true
 tempfile.workspace = true
 toml.workspace = true
 

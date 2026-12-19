@@ -239,6 +239,8 @@ impl Config {
                 return Err(ConfigProblem::NoNamesTimeout);
             }
         }
+        self.collectors.process.validate()?;
+        self.collectors.cgroup.discovery.validate()?;
         if !LOG_LEVELS.contains(&self.logging.level.as_str()) {
             return Err(ConfigProblem::LogLevel(self.logging.level.clone()));
         }
@@ -254,6 +256,20 @@ mod tests {
 
     use super::{Config, LogFormat, SinkConfig};
     use crate::{ConfigError, ConfigProblem};
+
+    #[test]
+    fn scan_and_discovery_limits_are_validated_at_load() {
+        assert!(matches!(
+            Config::from_toml("[collectors.process]\ntop_k = 0\n"),
+            Err(ConfigError::Invalid(ConfigProblem::ProcessScan(_)))
+        ));
+        assert!(matches!(
+            Config::from_toml("[collectors.cgroup.discovery]\nmax_depth = 99\n"),
+            Err(ConfigError::Invalid(ConfigProblem::CgroupDiscovery(_)))
+        ));
+        assert!(Config::from_toml("[collectors.process]\nscan = true\ntop_k = 4\n").is_ok());
+        assert!(Config::from_toml("[collectors.process]\nscna = true\n").is_err());
+    }
 
     #[test]
     fn the_default_configuration_is_valid() {

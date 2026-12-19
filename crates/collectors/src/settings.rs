@@ -8,7 +8,7 @@ use crate::{
     CgroupCollector, CgroupSettings, Collector, CollectorSet, CpuCollector, DiskCollector,
     DiskSettings, FilesystemCollector, FilesystemSettings, LimitsCollector, LoadCollector,
     MemoryCollector, NetworkCollector, NetworkSettings, PressureCollector, ProcessCollector,
-    TcpCollector, UptimeCollector, VmstatCollector,
+    ProcessSettings, TcpCollector, UptimeCollector, VmstatCollector,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -79,6 +79,7 @@ pub struct CollectorsSettings {
     pub disk: DiskSettings,
     pub network: NetworkSettings,
     pub cgroup: CgroupSettings,
+    pub process: ProcessSettings,
 }
 
 impl Default for CollectorsSettings {
@@ -89,6 +90,7 @@ impl Default for CollectorsSettings {
             disk: DiskSettings::default(),
             network: NetworkSettings::default(),
             cgroup: CgroupSettings::default(),
+            process: ProcessSettings::default(),
         }
     }
 }
@@ -125,7 +127,7 @@ impl CollectorsSettings {
             CollectorKind::Tcp => Box::new(TcpCollector::new()),
             CollectorKind::Limits => Box::new(LimitsCollector::new()),
             CollectorKind::Cgroup => Box::new(CgroupCollector::new(self.cgroup.clone())),
-            CollectorKind::Process => Box::new(ProcessCollector::new()),
+            CollectorKind::Process => Box::new(ProcessCollector::configured(self.process.clone())),
         }
     }
 }
@@ -206,6 +208,17 @@ mod tests {
         assert_eq!(settings.filesystem.mounts_file, "self/mounts");
         let names: Vec<&str> = settings.build().status().iter().map(|status| status.name).collect();
         assert_eq!(names, ["memory", "cpu", "cgroup"]);
+    }
+
+    #[test]
+    fn the_process_scan_is_configured_in_its_own_table_and_validated_by_the_caller() {
+        assert!(!CollectorsSettings::default().process.scan);
+        let settings: CollectorsSettings =
+            toml::from_str("[process]\nscan = true\ntop_k = 5\nmax_reads = 100").unwrap();
+        assert!(settings.process.scan);
+        assert_eq!(settings.process.top_k, 5);
+        assert_eq!(settings.process.validate(), Ok(()));
+        assert!(toml::from_str::<CollectorsSettings>("[process]\nscna = true").is_err());
     }
 
     #[test]

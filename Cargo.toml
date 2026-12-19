@@ -18,6 +18,7 @@ sysora-cloud = { path = "crates/cloud" }
 sysora-collectors = { path = "crates/collectors" }
 sysora-event-engine = { path = "crates/event-engine" }
 sysora-fixtures = { path = "crates/fixtures" }
+sysora-graph = { path = "crates/graph" }
 sysora-host = { path = "crates/host" }
 sysora-models = { path = "crates/models" }
 sysora-observers = { path = "crates/observers" }

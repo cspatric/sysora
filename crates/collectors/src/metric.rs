@@ -98,6 +98,26 @@ define_metrics! {
     CGROUP_PIDS_USED_PERCENT = gauge("cgroup.pids_used_percent", Percent);
     CGROUP_PRESSURE_SOME_AVG10 = gauge("cgroup.pressure_some_avg10", Percent);
     CGROUP_PRESSURE_FULL_AVG10 = gauge("cgroup.pressure_full_avg10", Percent);
+    CGROUP_PRESSURE_SOME_STALL_PERCENT = gauge("cgroup.pressure_some_stall_percent", Percent);
+    CGROUP_PRESSURE_FULL_STALL_PERCENT = gauge("cgroup.pressure_full_stall_percent", Percent);
+    CGROUP_MEMORY_HIGH_EVENTS_TOTAL = counter("cgroup.memory_high_events_total", Count);
+    CGROUP_PIDS_LIMIT_HITS_TOTAL = counter("cgroup.pids_limit_hits_total", Count);
+    CGROUP_IO_READ_BYTES_PER_SECOND = gauge("cgroup.io_read_bytes_per_second", BytesPerSecond);
+    CGROUP_IO_WRITE_BYTES_PER_SECOND = gauge("cgroup.io_write_bytes_per_second", BytesPerSecond);
+
+    PROCESS_CPU_CORES = gauge("process.cpu_cores", Cores);
+    PROCESS_MEMORY_RSS_BYTES = gauge("process.memory_rss_bytes", Bytes);
+    PROCESS_MEMORY_PSS_BYTES = gauge("process.memory_pss_bytes", Bytes);
+    PROCESS_MEMORY_GROWTH_BYTES_PER_SECOND =
+        gauge("process.memory_growth_bytes_per_second", BytesPerSecond);
+    PROCESS_IO_READ_BYTES_PER_SECOND = gauge("process.io_read_bytes_per_second", BytesPerSecond);
+    PROCESS_IO_WRITE_BYTES_PER_SECOND = gauge("process.io_write_bytes_per_second", BytesPerSecond);
+    PROCESS_OPEN_FILES = gauge("process.open_files", Count);
+    PROCESS_THREADS = gauge("process.threads", Count);
+    PROCESS_COUNT = gauge("process.count", Count);
+    PROCESS_SCAN_COVERAGE_PERCENT = gauge("process.scan_coverage_percent", Percent);
+    PROCESS_SCAN_DURATION_SECONDS = gauge("process.scan_duration_seconds", Seconds);
+    PROCESS_SCAN_READS = gauge("process.scan_reads", Count);
 
     AGENT_MEMORY_RSS_BYTES = gauge("agent.memory_rss_bytes", Bytes);
     AGENT_CPU_PERCENT = gauge("agent.cpu_percent", Percent);

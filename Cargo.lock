@@ -542,6 +542,8 @@ dependencies = [
  "rustix",
  "serde",
  "serde_json",
+ "sysora-fixtures",
+ "sysora-graph",
  "sysora-host",
  "sysora-telemetry",
  "tempfile",
