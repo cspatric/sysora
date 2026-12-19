@@ -9,6 +9,7 @@ use sysora_event_engine::StoreLimits;
 use sysora_host::HostPaths;
 use sysora_observers::ObserversConfig;
 use sysora_redact::{PrivacySettings, SamplingSettings};
+use sysora_trust::TrustSettings;
 
 use crate::{ConfigError, ConfigProblem};
 
@@ -162,6 +163,7 @@ pub struct Config {
     pub logging: LoggingConfig,
     pub privacy: PrivacySettings,
     pub sampling: SamplingSettings,
+    pub trust: TrustSettings,
 }
 
 impl Default for Config {
@@ -179,6 +181,7 @@ impl Default for Config {
             logging: LoggingConfig::default(),
             privacy: PrivacySettings::default(),
             sampling: SamplingSettings::default(),
+            trust: TrustSettings::default(),
         }
     }
 }
@@ -250,6 +253,7 @@ impl Config {
         self.observers.validate()?;
         self.privacy.validate()?;
         self.sampling.validate()?;
+        self.trust.validate()?;
         Ok(())
     }
 }

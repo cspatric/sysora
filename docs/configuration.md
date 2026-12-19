@@ -222,6 +222,10 @@ window = "10s"
 budget_per_window = 1000
 max_sources = 64
 max_one_in = 1024
+
+[trust]
+keys = []
+require_signed_models = false
 ```
 
 ## `agent`
@@ -497,6 +501,17 @@ A source that produces more events than the agent can use should not fill the si
 | `budget_per_window` | integer, at least 1 | `1000` | Most events accepted per source in a window. |
 | `max_sources` | integer, 1 to 1024 | `64` | Source names tracked. Further names share one `other` source. |
 | `max_one_in` | integer, 1 to 65536 | `1024` | The most the sampler thins a source that stays over budget: it then accepts one event in this many. |
+
+## `trust`
+
+Which signatures the agent accepts on a model pack. A pack is signed by one detached Ed25519 signature over its `manifest.toml`, stored beside it as `manifest.toml.sig`, and the manifest lists the SHA-256 of every weight file, so the signature covers the whole pack. The check is made by the `sysora-trust` crate: when the agent loads the pack, in `models verify`, in `models install` and in `models pull`. [ADR 0043](adr/0043-distribution-trust.md) records the design.
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `keys` | array of strings | `[]` | Up to 16 public keys, each `ed25519:` and 64 hexadecimal digits, that may sign a pack. The keys that this build of Sysora carries are added to them, and that built-in list is empty today because no project signing key has been published. |
+| `require_signed_models` | boolean | `false` | Refuse a pack that has no valid signature by a trusted key. The agent then runs without it, as it does for any pack that fails the check. |
+
+A signature that is present and does not verify refuses the pack whatever `require_signed_models` says. A pack with no signature file loads as before unless `require_signed_models` is set. To rotate a key, list the new key beside the old one, sign new packs with the new key, and remove the old key once no pack that it signed remains in use. `sysora models pull` adds `--trusted-key` for the keys of a single pull, see [cli.md](cli.md#models-pull). The key id that the commands print is the first 8 bytes of the SHA-256 of the key, in hexadecimal.
 
 ## Writing custom rules
 

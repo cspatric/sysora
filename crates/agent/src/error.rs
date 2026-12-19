@@ -36,6 +36,8 @@ pub enum ConfigProblem {
     Privacy(#[from] sysora_redact::PrivacyProblem),
     #[error(transparent)]
     Sampling(#[from] sysora_redact::SamplingProblem),
+    #[error(transparent)]
+    Trust(#[from] sysora_trust::TrustProblem),
 }
 
 #[derive(Debug, Error)]

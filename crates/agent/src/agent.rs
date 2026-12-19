@@ -73,7 +73,7 @@ impl AgentBuilder {
         let environment = environment
             .unwrap_or_else(|| Environment::detect(&Sources::from_process(config.paths.clone())));
         let guard = Guard::new(&config.privacy, &config.sampling).map_err(ConfigError::Invalid)?;
-        let models = models::load(&config.models, config.agent.interval);
+        let models = models::load(&config.models, config.agent.interval, &config.trust);
         let mut pipeline = config.observers.pipeline(models.loaded)?;
         for observer in custom {
             pipeline.push(observer);
