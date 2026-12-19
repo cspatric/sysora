@@ -205,6 +205,21 @@ fn gaps_say_which_scans_never_ran_failed_or_went_stale() {
 }
 
 #[test]
+fn a_capped_read_is_reported_as_a_gap_that_says_how_far_it_got() {
+    let mut graph = graph();
+    graph.apply(&Scan::Cgroups(CgroupScan {
+        at: at(1_000),
+        completeness: Completeness::Capped { examined: 2_048 },
+        records: Vec::new(),
+    }));
+    let gaps = graph.gaps(at(1_500));
+    let found = gaps.iter().find(|gap| gap.source == Source::Cgroups).map(|gap| gap.reason);
+    assert_eq!(found, Some(UnknownReason::Capped { examined: 2_048 }));
+    let json = serde_json::to_string(&found).unwrap();
+    assert_eq!(json, r#"{"reason":"capped","examined":2048}"#);
+}
+
+#[test]
 fn views_carry_only_the_gaps_of_the_relations_they_used() {
     let graph = chain();
     let root = id_of(&graph, &process_key(2, 20));

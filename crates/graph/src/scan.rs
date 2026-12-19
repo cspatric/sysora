@@ -19,6 +19,7 @@ pub enum Unavailable {
 pub enum Completeness {
     Complete,
     Partial { examined: u32, total: u32 },
+    Capped { examined: u32 },
     Unavailable { reason: Unavailable },
 }
 
@@ -226,6 +227,14 @@ mod tests {
         );
         assert_ne!(base.fingerprint, peer_key(1, address, 444, Protocol::Tcp).fingerprint);
         assert_ne!(base.fingerprint, peer_key(1, address, 443, Protocol::Udp).fingerprint);
+    }
+
+    #[test]
+    fn a_capped_read_is_neither_complete_nor_unavailable() {
+        let capped = Completeness::Capped { examined: 8 };
+        assert!(!capped.is_complete());
+        assert!(!capped.is_unavailable());
+        assert_eq!(serde_json::to_string(&capped).unwrap(), r#"{"state":"capped","examined":8}"#);
     }
 
     #[test]

@@ -19,6 +19,7 @@ pub enum UnknownReason {
     NeverScanned,
     Unavailable { cause: Unavailable },
     Partial { examined: u32, total: u32 },
+    Capped { examined: u32 },
     Stale { age_ms: u64 },
 }
 
@@ -259,6 +260,7 @@ impl Graph {
                     Completeness::Partial { examined, total } => {
                         Some(UnknownReason::Partial { examined, total })
                     }
+                    Completeness::Capped { examined } => Some(UnknownReason::Capped { examined }),
                     Completeness::Complete => {
                         let age = now.duration_since(record.at);
                         (age > self.settings.edge_ttl).then(|| UnknownReason::Stale {
