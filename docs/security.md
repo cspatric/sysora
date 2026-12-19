@@ -157,6 +157,10 @@ Implemented in v0.1: the manifest of hashes and its check, and an agent that nee
 
 Implemented on this branch and described in [ADR 0043](adr/0043-distribution-trust.md): an Ed25519 signature over the manifest of a model pack (`manifest.toml.sig`), checked against keys that the operator pins in `[trust]`, and `sysora models pull`, which needs a pinned revision, checks the size of every file against the memory budget before it fetches one, refuses redirects to other hosts unless they are allowed, reads archives with a strict reader and installs atomically. No project signing key has been published, so nothing the project ships is signed yet, and the built-in key list is empty. The HTTP client is not in the release binaries: it is the `registry-http` build option, and pulling from Hugging Face or any real registry has not been run. **Verify.** Conceptual: signed release artifacts, trusted publishing and the npm wrapper. The release workflow publishes SHA-256 files and signs nothing.
 
+## Confinement
+
+The agent does not confine itself. `deploy/` ships a systemd unit with hardening settings, a seccomp allowlist for container runtimes and an AppArmor profile that the operator applies from outside, see [Confinement profiles](deployment.md#confinement-profiles) and [ADR 0045](adr/0045-confinement-profiles.md). The seccomp list was derived from one traced run and the profiles were not loaded into a runtime or a kernel, so they are **unverified** there. No SELinux policy exists, and nothing in the process drops capabilities or installs a filter: those are not built.
+
 ## Illustrative default configuration
 
 Conceptual. This is an illustration of the intended safe defaults, not a finalized schema. The earlier sketch used YAML. The agent reads TOML, so it is shown in TOML:
