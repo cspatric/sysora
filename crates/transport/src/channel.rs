@@ -22,12 +22,19 @@ pub trait Link: Send {
 pub trait Wire: Read + Write + Send {
     fn set_read_timeout(&mut self, timeout: Option<Duration>) -> io::Result<()>;
     fn shutdown(&mut self);
+    fn abort(&mut self) {
+        self.shutdown();
+    }
     fn peer_fingerprint(&self) -> Option<Fingerprint>;
 }
 
 impl Wire for StreamOwned<ClientConnection, TcpStream> {
     fn set_read_timeout(&mut self, timeout: Option<Duration>) -> io::Result<()> {
         self.sock.set_read_timeout(timeout)
+    }
+
+    fn abort(&mut self) {
+        let _ = self.sock.shutdown(Shutdown::Both);
     }
 
     fn shutdown(&mut self) {
@@ -44,6 +51,10 @@ impl Wire for StreamOwned<ClientConnection, TcpStream> {
 impl Wire for StreamOwned<ServerConnection, TcpStream> {
     fn set_read_timeout(&mut self, timeout: Option<Duration>) -> io::Result<()> {
         self.sock.set_read_timeout(timeout)
+    }
+
+    fn abort(&mut self) {
+        let _ = self.sock.shutdown(Shutdown::Both);
     }
 
     fn shutdown(&mut self) {
@@ -84,6 +95,7 @@ pub struct StreamLink<W> {
     payload: Vec<u8>,
     sent_bytes: u64,
     received_bytes: u64,
+    failed: bool,
 }
 
 impl<W> fmt::Debug for StreamLink<W> {
@@ -116,6 +128,7 @@ impl<W: Wire> StreamLink<W> {
             payload: Vec::new(),
             sent_bytes: 0,
             received_bytes: 0,
+            failed: false,
         }
     }
 
@@ -177,8 +190,11 @@ impl<W: Wire> StreamLink<W> {
 impl<W: Wire> Link for StreamLink<W> {
     fn send(&mut self, message: &Message) -> Result<(), TransportError> {
         let frame = message.encode(&self.limits)?;
-        self.wire.write_all(&frame)?;
-        self.wire.flush()?;
+        let written = self.wire.write_all(&frame).and_then(|()| self.wire.flush());
+        if let Err(error) = written {
+            self.failed = true;
+            return Err(error.into());
+        }
         self.sent_bytes += u64::try_from(frame.len()).unwrap_or(0);
         Ok(())
     }
@@ -186,7 +202,11 @@ impl<W: Wire> Link for StreamLink<W> {
     fn receive(&mut self, timeout: Option<Duration>) -> Result<Message, TransportError> {
         let timeout = timeout.map(|value| value.max(Duration::from_millis(1)));
         self.wire.set_read_timeout(timeout)?;
-        self.read_frame()
+        let outcome = self.read_frame();
+        if matches!(&outcome, Err(error) if !matches!(error, TransportError::Timeout)) {
+            self.failed = true;
+        }
+        outcome
     }
 
     fn set_limits(&mut self, limits: Limits) {
@@ -198,6 +218,10 @@ impl<W: Wire> Link for StreamLink<W> {
     }
 
     fn close(&mut self) {
-        self.wire.shutdown();
+        if self.failed {
+            self.wire.abort();
+        } else {
+            self.wire.shutdown();
+        }
     }
 }
