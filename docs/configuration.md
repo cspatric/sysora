@@ -783,3 +783,73 @@ $ sysora config show --config sysora.toml
 ```
 
 `sysora doctor` runs the same validation, and also reports the collectors, the model pack and the status path of the host it runs on. Its first line says where the configuration came from: a loaded file is a pass that names the path, and the built-in defaults are information that points to `sysora init`.
+
+## The providers file
+
+Model providers and agent roles are not in `sysora.toml`. They are in `providers.toml`, which only builds with the `intelligence` feature of `sysora-cli` read and the host agent never reads. The reasons and the rules are in [ADR 0031](adr/0031-providers-and-credential-references.md), and the commands that edit it are in [cli.md](cli.md#model-providers).
+
+- `sysora --providers <PATH>` or `SYSORA_PROVIDERS` names the file. Without either, the first that exists of `$XDG_CONFIG_HOME/sysora/providers.toml` (or `~/.config/sysora/providers.toml`) and `/etc/sysora/providers.toml` is used. Root never reads the user file. An explicit path that cannot be read is an error.
+- The file is strict TOML. An unknown key or table is an error that names it. The file is checked as a whole when it is loaded, and a literal credential is refused before anything else is parsed.
+- A missing file is an empty one: no provider and no role.
+
+```toml
+[providers.local]
+kind = "gguf"
+class = "local"
+model = "qwen-small"
+binary = "/usr/local/bin/llama-server"
+model_file = "/var/lib/sysora/models/qwen-small.gguf"
+model_sha256 = "<64 hexadecimal digits>"
+
+[providers.cloud]
+kind = "openai"
+class = "external"
+model = "model-name"
+endpoint = "https://api.example.com/v1"
+api_key = "env:EXAMPLE_API_KEY"
+
+[providers.cloud.capabilities]
+context_window = 128000
+
+[agents.diagnosis]
+provider = "local"
+max_output_tokens = 512
+```
+
+### `[providers.NAME]`
+
+`NAME` is a lowercase letter or digit followed by up to 47 lowercase letters, digits, dashes or underscores.
+
+| Key | Default | Applies to | Meaning |
+| --- | --- | --- | --- |
+| `kind` | required | all | `openai`, `ollama`, `anthropic`, `bedrock` or `gguf` |
+| `class` | required, no default | all | `local`, `private` or `external`: where the data goes |
+| `model` | required | all | The model name, or the alias of the GGUF model |
+| `endpoint` | `http://127.0.0.1:11434` for `ollama` | `openai` (required), `ollama`, `anthropic` | The base URL. A credential is not sent over `http://` to a host that is not a loopback address |
+| `api_key` | none | `openai` (optional), `anthropic` (required) | A credential reference |
+| `region`, `access_key_id`, `secret_access_key`, `session_token` | `region`, `access_key_id` and `secret_access_key` are required; `session_token` is optional | `bedrock` | The AWS region and credential references |
+| `token_field` | `openai`'s default | `openai` | `max_tokens` or `max_completion_tokens` |
+| `num_ctx` | none | `ollama` | The context size that is asked of the server |
+| `binary`, `model_file`, `model_sha256` | required, required, computed by `sysora config provider add` | `gguf` | The `llama-server` binary, the GGUF file and its pinned SHA-256 |
+| `threads`, `startup_timeout_seconds` | none, 120 | `gguf` | Threads of the server and the wait for it to be ready |
+| `max_sensitivity` | the ceiling of the class | all | `aggregate`, `identifying` or `restricted`. It can lower the ceiling and never raise it. `secret` is never sent |
+| `timeout_seconds` | 60 | all | The call timeout, above zero and at most ten minutes |
+| `max_concurrent` | 2 | all | Calls in flight to this provider. One more fails as busy |
+| `max_response_bytes` | 4 MiB | all | The cap on a reply |
+| `retry_attempts` | the policy default | all | Attempts, with a wait of 500 ms that doubles up to 8 s |
+
+`[providers.NAME.capabilities]` declares what the provider cannot report itself: `context_window` (required for `openai`, `anthropic` and `bedrock`), `max_output_tokens`, `tool_calling`, `streaming`, `structured_output` and `vision`. A declared value is shown as declared, and a discovered one is shown as discovered. What is in neither is unknown and is never assumed.
+
+A key that does not apply to the `kind` is an error, and so is a required key that is missing. A credential key whose value is not a reference is an error that names the key and says `env:NAME`, `file:/path` or `credential:NAME`, and the error does not contain the value.
+
+### `[agents.ROLE]`
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `provider` | required | The provider that serves the role |
+| `model` | the model of the provider | A model that replaces it |
+| `max_input_tokens`, `max_output_tokens` | none | Budgets of one request. A request over the input budget is not sent, and the output budget is always sent to the provider |
+| `session_tokens` | none | Tokens the role may use in one session |
+| `fallbacks` | empty | Providers to try, in order, when a call fails for a reason that a fallback can fix. A fallback more external than the primary is refused, and a call that the egress gate refuses is not retried |
+
+`sysora config check` validates the file with the rest of the configuration. Run `sysora provider test` to talk to the providers.

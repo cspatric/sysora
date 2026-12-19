@@ -103,47 +103,33 @@ A capability is taken from the provider's own metadata when it exists, from a ta
 
 ### Configuration
 
-Illustrative. The file stays strict TOML ([ADR 0009](adr/0009-toml-configuration.md)) and unknown keys are refused.
+Providers and roles live in `providers.toml`, a strict TOML file that only builds with the `intelligence` feature read. The schema and its rules are in [configuration.md](configuration.md#the-providers-file) and [ADR 0031](adr/0031-providers-and-credential-references.md). A file with two providers and a role looks like this.
 
 ```toml
 [providers.local]
-kind = "openai-compatible"
-endpoint = "http://127.0.0.1:8080/v1"
-data_class = "local"
-max_concurrency = 2
+kind = "ollama"
+class = "local"
+model = "qwen3"
+
+[providers.local.capabilities]
+context_window = 32768
 
 [providers.cloud]
 kind = "anthropic"
-credential = "keyring:sysora/anthropic"
-data_class = "external"
-max_concurrency = 4
-requests_per_minute = 50
+class = "external"
+model = "claude-model"
+api_key = "env:ANTHROPIC_API_KEY"
 
-[providers.aws]
-kind = "bedrock"
-region = "us-east-1"
-credential = "aws:profile/sysora"
-data_class = "external"
+[providers.cloud.capabilities]
+context_window = 200000
 
-[agents.reasoner]
-provider = "local"
-model = "reasoner"
-context_tokens = 32768
-budget = { tokens = 200000, tool_calls = 40, wall_time = "10m" }
-fallback = []
-
-[agents.coder]
+[agents.diagnosis]
 provider = "cloud"
-model = "coder"
-budget = { tokens = 500000, tool_calls = 100, wall_time = "30m" }
-fallback = [{ provider = "aws", model = "coder", when = ["unavailable", "rate_limited"] }]
-
-[agents.verifier]
-provider = "aws"
-model = "verifier"
+max_output_tokens = 512
+session_tokens = 50000
 ```
 
-Each agent role names its own provider and model, so the Reasoner can run locally while the Coder and the Verifier use different external providers. Independence of the Verifier is a configuration choice that the checker encourages, because a verifier that shares the author's model shares its blind spots.
+Each role names its own provider and model, so one role can run locally while another uses an external provider. The role names, the tool-call, wall-time and per-role budgets of the harness, and the independence of the Verifier are **Conceptual**: only the token budgets above exist.
 
 ### Credentials
 
@@ -153,26 +139,25 @@ A credential is a reference and never a value.
 |---|---|
 | `env:NAME` | An environment variable of the process that holds the provider client |
 | `file:/path` | A file. The loader refuses it if others can read it |
-| `keyring:service/name` | The operating system's secret store |
-| `aws:profile/name` or `aws:default` | The AWS credential chain |
+| `credential:NAME` | A file in the directory that `CREDENTIALS_DIRECTORY` names, as systemd hands it to a service |
 
-There is no reference that runs a command. Secrets are held in types that do not print and are zeroed when dropped. They are not in model context, in records, in logs or in the audit record, and the configuration checker rejects a literal key. Core dumps are disabled for processes that hold credentials.
+There is no reference that runs a command, and `keyring:` and `aws:` are refused with a message: the system keyring and the AWS credential chain are not implemented, and Bedrock takes its key id, secret key and optional session token as three references. Secrets are held in types that do not print and are zeroed when dropped. The configuration loader rejects a literal key without echoing it, and core dumps are disabled for the commands that resolve a secret. That secrets stay out of records and of the audit record is a rule of the layers that write them: the audit record, signed checkpoints and `sysora audit verify` are **Conceptual**. See [ADR 0031](adr/0031-providers-and-credential-references.md).
 
 ### Discovery and health
 
-`sysora provider test` connects, lists the models that the provider offers, resolves capabilities, sends a small request with a tool call to check that tool calling works, and reports latency. The result is cached with an expiry and used for routing. A health check that fails marks the provider unavailable for fallback decisions and is shown in the status, and no other part of the system changes behavior because of it.
+`sysora provider test [NAME]` checks the health of the provider, forces a discovery of its models, reports the capabilities and where each came from (declared, discovered or unknown), prints what the egress gate would allow at each sensitivity and sends one tiny request, unless `--no-request` is given. A capability that cannot be found stays unknown and is never assumed. The test sends no tool call, and the result is not cached or used for routing: both are **Conceptual**.
 
 ### Budgets, concurrency and fallback
 
-- **Token budgets** apply per session, per task, per agent role and per day, and are counted from the provider's own usage figures. A request that would exceed a budget is not sent.
-- **Concurrency limits** are a semaphore per provider and model and a global one, so that a burst of incidents queues and does not hit a rate limit.
-- **Fallback is explicit.** An agent has an ordered list, and each entry names the conditions that allow it: unavailable, rate limited, context exceeded. There is no implicit fallback.
-- **A fallback cannot weaken the data class.** An entry whose provider is more external than the first choice is refused unless the entry says that it is allowed. Each use of a fallback is recorded in the audit record, with the reason.
+- **Token budgets** exist per request (input and output) and per session of a role, and are counted from the provider's own usage figures. A request that would exceed a budget is not sent. Budgets per task and per day are **Conceptual**.
+- **Concurrency limits** are a limit per provider (`max_concurrent`), and a call over the limit fails as busy. A global limit and a queue are **Conceptual**.
+- **Fallback is explicit.** A role has an ordered `fallbacks` list. There is no implicit fallback, and a call that the egress gate refuses is not retried on another provider.
+- **A fallback cannot weaken the data class.** An entry whose provider is more external than the primary is refused, with no way to allow it in the file ([ADR 0031](adr/0031-providers-and-credential-references.md)). Each use of a fallback is kept in the audit of the gateway, with the reason. The signed audit record of the harness is **Conceptual**.
 - With no provider allowed, the system keeps working on the deterministic path: detection, correlation, notification and recommendations from statistics and compact models. This is the default.
 
 ### Local inference
 
-Most local use will go through a server that Sysora does not own: `llama-server` or Ollama, reached with the OpenAI-compatible or the Ollama adapter. In-process GGUF inference is an optional adapter for installations that do not want a separate server. A GGUF file is untrusted input to a parser. It is pinned by hash and revision, and an unpinned file is not loaded ([threat T21](threat-model.md#supply-chain)).
+Most local use will go through a server that Sysora does not own: `llama-server` or Ollama, reached with the OpenAI-compatible or the Ollama adapter. The `gguf` adapter starts `llama-server` itself as a supervised child and talks to it on a loopback port, so that no model code runs in the process that holds the credentials. A GGUF file is untrusted input to a parser: it is pinned by SHA-256 and an unpinned file is not loaded ([threat T21](threat-model.md#supply-chain), [ADR 0033](adr/0033-gguf-through-a-supervised-llama-server.md)).
 
 ### The command line
 
@@ -180,12 +165,12 @@ Provider setup happens during initialization and can be changed afterwards, in b
 
 | Command | Effect |
 |---|---|
-| `sysora init` | An interactive setup. It asks for the role of this installation (host, hub or workstation), detects local servers on their usual ports, offers external providers, takes credentials as references or stores a pasted secret in the system keyring and never in the file, tests each provider, assigns providers to roles, sets budgets and the data classes, and writes the configuration. `--non-interactive` and flags give the same result for automation. `--dry-run` prints the file |
-| `sysora config provider add`, `set`, `remove`, `list`, `test`, `models` | Change and inspect providers |
-| `sysora config agent set reasoner --provider local --model m` and `fallback add`, `remove` | Assign models and fallbacks to roles |
-| `sysora config validate` | Checks the file, including the data class rules and broad grants, and prints what each agent can reach |
+| `sysora init` | After its own questions, a build with the `intelligence` feature offers to add a provider: its kind, name, data class, model, endpoint and credential reference, or a key that is typed without echo and stored in a private file. A build without the feature says so and skips the question. `init --non-interactive` writes only `sysora.toml` |
+| `sysora config provider add`, `list`, `show`, `remove`, `test` | Change and inspect providers. `add` takes every field as an option, or asks for what is missing on a terminal |
+| `sysora config agent set ROLE --provider NAME` and `config agent show` | Bind a role to a provider, with budgets and fallbacks |
+| `sysora provider test [NAME]` | The same test as `config provider test` |
 
-**Status.** Only part of `sysora init` exists. Today it asks for what the agent reads: the interval, the collectors, the container groups, the sinks, the status file, the recorder, the log level and format, and the memory for models. It writes only what differs from the defaults, and `--non-interactive`, `--dry-run` and the flags exist, as [cli.md](cli.md#init) describes. The rest of the row is Conceptual: the role of the installation, the detection of local servers, providers, credentials and the keyring, the assignment of providers to roles, the budgets of the roles and the data classes. So are the three rows below it, and `config validate` does not exist: `config check` is the command that checks the file today. They wait for [milestone I0](roadmap.md#i0-providers-credentials-and-sysora-init), and [ADR 0019](adr/0019-interactive-setup-in-the-cli.md) records where the setup lives.
+**Status.** The rows above exist and are described in [cli.md](cli.md#model-providers). `sysora init` does not detect local servers on their usual ports, does not ask for the role of the installation, does not test the provider it adds and does not ask for budgets or classes of roles: those are **Conceptual**, as is `config validate`. `config check` validates the providers file when one is found. The setup lives where [ADR 0019](adr/0019-interactive-setup-in-the-cli.md) put it.
 
 The interface is built on the `Terminal` trait of the crate [`sysora-prompt`](../crates/prompt/README.md), so that the interactive paths are tested without a terminal. That part exists.
 

@@ -59,7 +59,7 @@ Crates marked **new** are proposals. "Needs" names the milestone of the [roadmap
 | `sysora-probes` **new** | The typed read-only tools of the host, with their cost model and budgets | M9 |
 | `sysora-cognition` **new** | The blackboard, the policy trait, the host agents and the case file builder | M9 |
 | `sysora-agent` (grows) | The governor, independent schedules, bounded queues, the sinks | M1 |
-| `sysora-cli` | The `sysora` binary. `init` exists for the settings of today. It gains the provider and agent configuration commands, and `init` asks for them once they exist. See [packaging](#packaging) | I0 |
+| `sysora-cli` | The `sysora` binary. `init` exists for the settings of today. With the `intelligence` feature it has the provider and agent configuration commands, and `init` offers to add a provider. See [packaging](#packaging) | I0 |
 
 ### Intelligence plane
 
@@ -67,6 +67,10 @@ Crates marked **new** are proposals. "Needs" names the milestone of the [roadmap
 |---|---|---|
 | `sysora-provider` | The provider trait and the neutral request, message, event and error types. No vendor code | I0 |
 | `sysora-provider-openai`, `-ollama`, `-anthropic`, `-bedrock`, `-gguf` | One adapter per crate, each behind a feature of the composition root | I0, I3 |
+| `sysora-secret` | Credential references (`env:`, `file:`, `credential:`) and secret values that do not print and are zeroed. With the adapters that send a key, it is the only crate that reads secret bytes, and a test lists them | I0 |
+| `sysora-provider-http` | The blocking HTTP client with rustls that the HTTP adapters share: bounded bodies and times, no redirects, no proxy | I0 |
+| `sysora-provider-contract` | The mock server and the contract tests that every adapter passes. A dev-dependency | I0 |
+| `sysora-intelligence` | The `providers.toml` schema and validation, the factory that builds a gateway from it and the provider test runner. Linked only by the `intelligence` feature of the CLI | I0 |
 | `sysora-harness` | Sessions, the loop, context building and compression, budgets, approvals, the session store | I1 |
 | `sysora-policy` | The typed policy engine. Inputs are typed requests and outputs are decisions. It cannot link a provider crate | I2 |
 | `sysora-code` | Repository access, search, syntax queries, symbols, patches. No model | I4 |
