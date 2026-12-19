@@ -8,11 +8,13 @@ use thiserror::Error;
 
 use crate::digest::{sha256_file_hex, sha256_hex};
 use crate::manifest::SCHEMA;
-use crate::{DenseNetwork, Manifest, MemoryBudget, Model, ModelEntry, PackError, Tier};
+use crate::manifest2::{ManifestV2, SCHEMA_V2};
+use crate::{
+    Architecture, Manifest, MemoryBudget, Mode, Model, ModelEntry, Network, PackError, Tier,
+};
 
 pub const MANIFEST_FILE: &str = "manifest.toml";
 
-const SUPPORTED_ARCHITECTURE: &str = "mlp";
 const HEADER_ALLOWANCE: usize = 64 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq, Error, Serialize, Deserialize)]
@@ -32,6 +34,10 @@ pub enum Rejection {
     InputMismatch { expected: usize, actual: usize },
     #[error("the network produces {0} outputs but a score needs exactly one")]
     OutputMismatch(usize),
+    #[error("the network produces {actual} outputs but the manifest names {expected}")]
+    OutputCount { expected: usize, actual: usize },
+    #[error("the features do not form the channel by step layout the network reads")]
+    SequenceLayout,
     #[error("it needs {needed} bytes but only {remaining} remain in the memory budget")]
     OverBudget { needed: usize, remaining: usize },
     #[error(
@@ -55,7 +61,7 @@ impl Verification {
 #[derive(Debug)]
 pub struct LoadedModel {
     pub entry: ModelEntry,
-    pub network: DenseNetwork,
+    pub network: Network,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,6 +71,14 @@ pub struct ModelSummary {
     pub domain: String,
     pub parameters: usize,
     pub memory_bytes: usize,
+    #[serde(default)]
+    pub architecture: String,
+    #[serde(default)]
+    pub mode: Mode,
+    #[serde(default)]
+    pub version: Option<String>,
+    #[serde(default)]
+    pub outputs: Vec<String>,
 }
 
 impl LoadedModel {
@@ -75,6 +89,10 @@ impl LoadedModel {
             domain: self.entry.domain.clone(),
             parameters: self.network.parameter_count(),
             memory_bytes: self.network.memory_bytes(),
+            architecture: self.network.architecture().to_string(),
+            mode: self.entry.mode,
+            version: self.entry.version.clone(),
+            outputs: self.entry.outputs.iter().map(|output| output.name.clone()).collect(),
         }
     }
 }
@@ -137,11 +155,13 @@ impl ModelPack {
             .map_err(|source| PackError::Read { path: path.clone(), source })?;
         let probe: SchemaProbe = toml::from_str(&text)
             .map_err(|source| PackError::Parse { path: path.clone(), source })?;
-        if probe.schema != SCHEMA {
-            return Err(PackError::UnsupportedSchema { found: probe.schema, supported: SCHEMA });
-        }
-        let manifest =
-            Manifest::parse(&text).map_err(|source| PackError::Parse { path, source })?;
+        let manifest = match probe.schema {
+            SCHEMA => Manifest::parse(&text).map_err(|source| PackError::Parse { path, source })?,
+            SCHEMA_V2 => ManifestV2::parse(&text)
+                .map_err(|source| PackError::Parse { path, source })?
+                .into_manifest()?,
+            found => return Err(PackError::UnsupportedSchema { found, supported: SCHEMA_V2 }),
+        };
         manifest.validate()?;
         Ok(Self { root, manifest })
     }
@@ -195,10 +215,11 @@ impl ModelPack {
         entry: &ModelEntry,
         interval: Option<Duration>,
         remaining: usize,
-    ) -> Result<DenseNetwork, Rejection> {
-        if entry.architecture != SUPPORTED_ARCHITECTURE {
-            return Err(Rejection::UnsupportedArchitecture(entry.architecture.clone()));
-        }
+    ) -> Result<Network, Rejection> {
+        let architecture: Architecture = entry
+            .architecture
+            .parse()
+            .map_err(|name: String| Rejection::UnsupportedArchitecture(name))?;
         check_interval(entry, interval)?;
         let path = self.root.join(&entry.file);
         let size = fs::metadata(&path).map_err(|error| read_rejection(&error))?.len();
@@ -208,14 +229,35 @@ impl ModelPack {
         }
         let bytes = fs::read(&path).map_err(|error| read_rejection(&error))?;
         digest_matches(entry, &sha256_hex(&bytes))?;
-        let network = DenseNetwork::from_safetensors(&bytes, &entry.activations)
-            .map_err(|error| Rejection::InvalidWeights(error.to_string()))?;
-        let expected = entry.input.input_len();
+        let features = entry
+            .feature_set()
+            .map_err(|problem| Rejection::InvalidWeights(problem.to_string()))?;
+        let expected = features.output_len();
+        let network = Network::from_safetensors(
+            architecture,
+            &bytes,
+            &entry.activations,
+            entry.precision,
+            expected,
+        )
+        .map_err(|error| Rejection::InvalidWeights(error.to_string()))?;
         if network.input_len() != expected {
             return Err(Rejection::InputMismatch { expected, actual: network.input_len() });
         }
-        if network.output_len() != 1 {
-            return Err(Rejection::OutputMismatch(network.output_len()));
+        if let Some(channels) = network.channels()
+            && features.sequence_shape().map(|(count, _)| count) != Some(channels)
+        {
+            return Err(Rejection::SequenceLayout);
+        }
+        if entry.outputs.is_empty() {
+            if network.output_len() != 1 {
+                return Err(Rejection::OutputMismatch(network.output_len()));
+            }
+        } else if network.output_len() != entry.outputs.len() {
+            return Err(Rejection::OutputCount {
+                expected: entry.outputs.len(),
+                actual: network.output_len(),
+            });
         }
         let needed = network.memory_bytes();
         if needed > remaining {
@@ -490,7 +532,7 @@ mod tests {
             .unwrap();
         assert!(matches!(
             ModelPack::open(directory.path()),
-            Err(PackError::UnsupportedSchema { found: 99, supported: 1 })
+            Err(PackError::UnsupportedSchema { found: 99, supported: 2 })
         ));
     }
 

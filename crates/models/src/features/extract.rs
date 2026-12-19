@@ -82,6 +82,18 @@ impl FeatureSet {
         self.output_len
     }
 
+    pub fn sequence_shape(&self) -> Option<(usize, usize)> {
+        let steps = match self.shapes.first()? {
+            Shape::Window { window, .. } | Shape::Delta { window, .. } => *window,
+            _ => return None,
+        };
+        let uniform = self.defs.iter().zip(&self.shapes).all(|(def, shape)| {
+            !def.optional
+                && matches!(shape, Shape::Window { window, .. } | Shape::Delta { window, .. } if *window == steps)
+        });
+        uniform.then_some((self.defs.len(), steps))
+    }
+
     pub fn points_needed(&self, index: usize) -> usize {
         self.shapes.get(index).map_or(0, Shape::points_needed)
     }
