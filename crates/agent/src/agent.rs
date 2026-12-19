@@ -174,6 +174,10 @@ impl Agent {
         &self.resource
     }
 
+    pub fn boot_id(&self) -> &str {
+        &self.boot_id
+    }
+
     pub fn models(&self) -> &ModelsStatus {
         &self.models
     }

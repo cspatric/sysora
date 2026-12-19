@@ -9,7 +9,7 @@ use sysora_event_engine::StoreLimits;
 use sysora_host::HostPaths;
 use sysora_observers::ObserversConfig;
 
-use crate::{ConfigError, ConfigProblem};
+use crate::{ConfigError, ConfigProblem, HubConfig};
 
 const MINIMUM_INTERVAL: Duration = Duration::from_secs(1);
 const LOG_LEVELS: [&str; 5] = ["error", "warn", "info", "debug", "trace"];
@@ -158,6 +158,8 @@ pub struct Config {
     pub sinks: Vec<SinkConfig>,
     pub status: StatusConfig,
     pub recorder: RecorderConfig,
+    #[serde(skip_serializing_if = "HubConfig::is_default")]
+    pub hub: HubConfig,
     pub logging: LoggingConfig,
 }
 
@@ -173,6 +175,7 @@ impl Default for Config {
             sinks: vec![SinkConfig::Stdout {}],
             status: StatusConfig::default(),
             recorder: RecorderConfig::default(),
+            hub: HubConfig::default(),
             logging: LoggingConfig::default(),
         }
     }
@@ -239,6 +242,7 @@ impl Config {
                 return Err(ConfigProblem::NoNamesTimeout);
             }
         }
+        self.hub.validate().map_err(ConfigProblem::Hub)?;
         if !LOG_LEVELS.contains(&self.logging.level.as_str()) {
             return Err(ConfigProblem::LogLevel(self.logging.level.clone()));
         }

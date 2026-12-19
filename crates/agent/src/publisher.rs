@@ -7,6 +7,8 @@ use crate::{Record, Sink};
 pub struct SinkStatus {
     pub name: String,
     pub failing: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<serde_json::Value>,
 }
 
 struct Channel {
@@ -40,6 +42,7 @@ impl Publisher {
             .map(|channel| SinkStatus {
                 name: channel.sink.name().to_owned(),
                 failing: channel.failing,
+                detail: channel.sink.detail(),
             })
             .collect()
     }
@@ -147,6 +150,32 @@ mod tests {
                 windows: Vec::new(),
             },
         }
+    }
+
+    struct Detailed;
+
+    impl Sink for Detailed {
+        fn name(&self) -> &'static str {
+            "detailed"
+        }
+
+        fn publish(&mut self, _records: &[Record]) -> Result<(), SinkError> {
+            Ok(())
+        }
+
+        fn detail(&self) -> Option<serde_json::Value> {
+            Some(serde_json::json!({"state": "connected"}))
+        }
+    }
+
+    #[test]
+    fn a_sink_can_report_detail_and_others_report_none() {
+        let publisher = Publisher::new(vec![Box::new(Detailed), Box::new(MemorySink::new())]);
+        let statuses = publisher.statuses();
+        assert_eq!(statuses[0].detail, Some(serde_json::json!({"state": "connected"})));
+        assert_eq!(statuses[1].detail, None);
+        let text = serde_json::to_string(&statuses[1]).unwrap();
+        assert!(!text.contains("detail"));
     }
 
     #[test]

@@ -30,6 +30,8 @@ pub enum ConfigProblem {
     NoNamesTimeout,
     #[error("logging.level {0:?} is not one of error, warn, info, debug, trace")]
     LogLevel(String),
+    #[error("{0}")]
+    Hub(String),
     #[error(transparent)]
     Observers(#[from] sysora_observers::ConfigError),
 }

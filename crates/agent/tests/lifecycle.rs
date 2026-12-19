@@ -213,8 +213,8 @@ fn a_failing_sink_is_counted_and_never_stops_the_others_or_the_agent() {
     assert_eq!(
         sinks,
         [
-            SinkStatus { name: "broken".to_owned(), failing: true },
-            SinkStatus { name: "memory".to_owned(), failing: false },
+            SinkStatus { name: "broken".to_owned(), failing: true, detail: None },
+            SinkStatus { name: "memory".to_owned(), failing: false, detail: None },
         ]
     );
     let counted = agent.store().latest_value(&SeriesKey::bare("agent.sink_errors_total"));

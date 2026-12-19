@@ -3,6 +3,7 @@
 mod agent;
 mod config;
 mod error;
+mod hub;
 mod jsonl;
 pub mod metric;
 mod models;
@@ -22,6 +23,7 @@ pub use config::{
     StatusConfig, StoreConfig,
 };
 pub use error::{AgentError, ConfigError, ConfigProblem, SinkError, StatusError, TraceError};
+pub use hub::{HubConfig, Redaction};
 pub use jsonl::{JsonLinesSink, RotatingFile};
 pub use models::ModelsStatus;
 pub use publisher::SinkStatus;
