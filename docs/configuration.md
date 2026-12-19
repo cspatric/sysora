@@ -448,6 +448,57 @@ The agent's own logs go to stderr and never to stdout, where the records are.
 | `level` | string | `"info"` | One of `"error"`, `"warn"`, `"info"`, `"debug"`, `"trace"`. Anything else is refused. |
 | `format` | string | `"text"` | `"text"` or `"json"`. |
 
+## Tooling file
+
+The MCP client and server read their own file, `tooling.toml`, and not `sysora.toml`. The agent rejects keys it does not know, and it does not link the MCP crate, so these settings cannot live in its file. The file is read by `sysora mcp` (a binary built with the `mcp` feature), next to the configuration (`~/.config/sysora/tooling.toml`, then `/etc/sysora/tooling.toml`) or from `--tooling`. It is strict: an unknown key, a repeated name, a literal credential or a non-loopback bind without tokens is an error. When no file exists the defaults apply and no server is configured.
+
+```toml
+[limits]
+max_tools = 256
+
+[[servers]]
+name = "files"
+kind = "stdio"
+command = "/usr/local/bin/example-mcp-server"
+args = ["--stdio"]
+read_only_paths = ["/opt/example"]
+sandbox = "required"
+[servers.env]
+LEVEL = "info"
+
+[[servers]]
+name = "remote"
+kind = "http"
+url = "http://127.0.0.1:8080/mcp"
+bearer = "file:/etc/sysora/remote.token"
+
+[serve]
+bind = "127.0.0.1:7777"
+audit_log = "/var/lib/sysora/mcp-audit.jsonl"
+repository = "/srv/checkout"
+max_connections = 16
+[[serve.tokens]]
+name = "ops"
+sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
+requests_per_minute = 60
+max_response_bytes = 262144
+```
+
+| Key | Meaning |
+| --- | --- |
+| `limits.*` | Bounds of the client: `max_message_bytes` (1 MiB), `max_tools` (256), `max_description_bytes` (8 KiB), `max_schema_bytes` (32 KiB), `max_result_bytes` (256 KiB), `max_pages` (8), `request_timeout_secs` (30), `max_stderr_bytes` (64 KiB). Each has a range that is checked |
+| `servers[].name` | Lowercase letters, digits, `-` and `_`. Unique |
+| `servers[].kind` | `stdio` or `http` |
+| `command`, `args`, `env` | A stdio server. `env` is the complete environment it gets, nothing is inherited |
+| `read_only_paths` | Absolute paths that a sandboxed stdio server can read |
+| `sandbox` | `required` (the default) starts the server inside the sandbox and refuses if no backend reaches the namespace tier. `disabled` starts it as a plain child with the explicit environment, and is for servers you trust |
+| `url`, `bearer` | An `http://` URL (`https` is refused). `bearer` is `env:NAME` or `file:/absolute/path` (mode 0600, at most 4 KiB). A literal token is an error. A non-loopback host needs `allow_plaintext_remote = true` |
+| `serve.bind` | The address of `sysora mcp serve --http`. A non-loopback address needs at least one token and `allow_remote_plaintext = true` |
+| `serve.tokens[]` | `name`, `sha256` of the token (64 hex digits, from `sysora mcp token`), `requests_per_minute` (60) and `max_response_bytes` |
+| `serve.audit_log`, `serve.repository`, `serve.max_connections` | The audit file, the repository the code tools read, and the connection cap (1 to 256) |
+
+Wherever a default is shown above, `sysora-mcp` is the source and its tests fix it. [ADR 0048](adr/0048-mcp-client-and-read-only-server.md) explains the choices.
+
 ## Writing custom rules
 
 A rule watches one metric. If it names no labels, it applies to every series of that metric and keeps separate state for each, so a rule on `fs.used_percent` produces one finding per mount. The metrics that exist are listed in [Observability](observability.md#what-the-v01-agent-collects). A model that is loaded adds `model.score`.

@@ -400,6 +400,8 @@ The executor and the policy engine are described in [Security](security.md#execu
 
 ## MCP
 
+**Status.** The client and the read-only server are built and tested in `sysora-mcp`, behind the `mcp` feature of the CLI: stdio and plain HTTP transports, the server allowlist, hash pinning of tools and resources, a stdio server inside the sandbox with an explicit environment, size and time limits, and a hostile-server test fixture; and a server with bearer tokens, quotas and an audit entry per message. [ADR 0048](adr/0048-mcp-client-and-read-only-server.md) records the decisions. **Not built:** TLS and certificate pinning (an entry is a command or a plain `http` URL, not a pinned certificate), a command hash in the entry, per-tool risk classes, the `tool_search` integration, and any harness that calls the registry. The server offers incidents, case files, code search and history. Its budgeted probe tools are in the library and not wired.
+
 Sysora speaks the Model Context Protocol in both directions. The protocol revision and transports are **Verify** items at implementation. The security rules below do not depend on them.
 
 ### As a client
@@ -491,7 +493,7 @@ The harness and the Hub are new code on the side of the existing agent. The per-
 
 ## Open questions
 
-- **Sandbox backends.** Rootless containers, an unprivileged namespace helper, or a microVM, chosen by risk, each with an escape test suite. Needs an ADR before the first sandboxed tool. The [survey](related-work.md#isolating-the-code-that-the-coder-runs) proposes three tiers and a start-up check of what the host offers.
+- **Sandbox backends.** Decided in [ADR 0047](adr/0047-tiered-sandbox-without-unsafe-code.md): an unprivileged namespace helper and a process tier are built with escape suites, a rootless container backend exists only as an argument builder, and the microVM is **not built**. The [survey](related-work.md#isolating-the-code-that-the-coder-runs) proposes three tiers and a start-up check of what the host offers.
 - **The policy language.** A small typed rule set or an existing language. Needs an ADR before the executor. The [survey](related-work.md#policy-engines-and-defenses-against-injection) leans toward typed rules first.
 - **Provider adapters.** Thin adapters or a multi-provider crate. The [survey](related-work.md#provider-libraries-in-rust) leans toward thin adapters, with the AWS SDK for Bedrock behind a feature.
 - **The session store.** An embedded relational database or an embedded key-value store, weighed against dependency weight and tooling.
