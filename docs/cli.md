@@ -40,8 +40,9 @@ sysora [--config <PATH>] <COMMAND>
 | [`status`](#status) | Print the status file of a running agent. |
 | [`health`](#health) | Probe for containers and Kubernetes. |
 | [`doctor`](#doctor) | Check the configuration, the host and the model pack. |
-| [`config check`](#config-check-and-config-show) | Validate the configuration. |
-| [`config show`](#config-check-and-config-show) | Print the effective configuration as TOML. |
+| [`config check`](#config-check-config-show-and-config-schema) | Validate the configuration. |
+| [`config show`](#config-check-config-show-and-config-schema) | Print the effective configuration as TOML. |
+| [`config schema`](#config-check-config-show-and-config-schema) | Print the JSON Schema of the configuration file. |
 | [`models list`](#models-list-models-verify-and-models-install) | List the models of the installed pack. |
 | [`models verify`](#models-list-models-verify-and-models-install) | Verify the SHA-256 digest of every model file. |
 | [`models install`](#models-install) | Verify a pack and copy it to the model directory. |
@@ -809,7 +810,7 @@ The values here are examples.
 
 When a configuration file was found, the first line is `[ ok ]` and names it, as in `valid (/home/me/.config/sysora/sysora.toml)`. A file that exists and is invalid fails the command before the report. The collectors run once, so rate metrics have no value yet and `disk` says so. The `environment` line is what detection found. [deployment.md](deployment.md#cloud-notes) explains it for AWS, GCP and Azure.
 
-## `config check` and `config show`
+## `config check`, `config show` and `config schema`
 
 ```console
 $ sysora config check
@@ -818,6 +819,8 @@ $ sysora config show
 ```
 
 `config check` validates the configuration and names where it came from: a file, or `built-in defaults`. It exits 1 with the reason when the configuration is invalid. `config show` prints the effective configuration, the file merged over the defaults, as TOML. Feed the output back to `config check` and it is valid. See [How the file is loaded](configuration.md#how-the-file-is-loaded).
+
+`config schema` prints the JSON Schema (draft 2020-12) of the file, 29,924 bytes, and reads no configuration. It is the schema that [Checking a configuration](configuration.md#checking-a-configuration) describes.
 
 ## `models list`, `models verify` and `models install`
 

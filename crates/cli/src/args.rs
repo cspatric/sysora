@@ -396,6 +396,8 @@ pub enum ConfigCommand {
     Check,
     #[command(about = "Print the effective configuration as TOML")]
     Show,
+    #[command(about = "Print the JSON Schema of the configuration file")]
+    Schema,
 }
 
 #[derive(Debug, Subcommand)]

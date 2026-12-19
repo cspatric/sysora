@@ -7,6 +7,11 @@ pub(crate) fn check(context: &Context, out: &mut dyn Write) -> Result<Outcome, C
     Ok(Outcome::Success)
 }
 
+pub(crate) fn schema(out: &mut dyn Write) -> Result<Outcome, CliError> {
+    out.write_all(sysora_schema::SCHEMA.as_bytes())?;
+    Ok(Outcome::Success)
+}
+
 pub(crate) fn show(context: &Context, out: &mut dyn Write) -> Result<Outcome, CliError> {
     out.write_all(context.config.to_toml()?.as_bytes())?;
     Ok(Outcome::Success)

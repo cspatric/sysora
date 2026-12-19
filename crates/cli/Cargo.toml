@@ -35,6 +35,7 @@ sysora-observers.workspace = true
 sysora-prompt.workspace = true
 sysora-redact.workspace = true
 sysora-registry.workspace = true
+sysora-schema.workspace = true
 sysora-telemetry.workspace = true
 sysora-trust.workspace = true
 thiserror.workspace = true

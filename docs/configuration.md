@@ -847,4 +847,6 @@ configuration is valid (sysora.toml)
 $ sysora config show --config sysora.toml
 ```
 
+`sysora config schema` prints the JSON Schema of the file. It is generated from the Rust types by the `sysora-schema` crate, committed at [`crates/schema/schema/sysora-config.schema.json`](../crates/schema/schema/sysora-config.schema.json) and embedded in the binary, so it needs no configuration file and no network. A test fails when the committed file differs from what the types generate. The schema gives an editor the keys, the types, the enumerations, the defaults and the refusal of unknown keys, and it does not carry the ranges and cross checks that `config check` makes. Taplo (the TOML language server) uses it for files named `sysora.toml` through the `.taplo.toml` of the repository, and for any other editor a first line `#:schema <url or path>` does the same. Both `deploy/config/sysora.toml` and `deploy/kubernetes/sysora.toml` were checked against it with a general JSON Schema validator on 2026-12-18, and a misspelled key was rejected.
+
 `sysora doctor` runs the same validation, and also reports the collectors, the model pack and the status path of the host it runs on. Its first line says where the configuration came from: a loaded file is a pass that names the path, and the built-in defaults are information that points to `sysora init`.

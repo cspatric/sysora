@@ -45,6 +45,7 @@ pub fn execute(cli: Cli, out: &mut dyn Write, err: &mut dyn Write) -> Result<Out
         Command::Doctor => doctor::execute(&load()?, out),
         Command::Config { command: ConfigCommand::Check } => config::check(&load()?, out),
         Command::Config { command: ConfigCommand::Show } => config::show(&load()?, out),
+        Command::Config { command: ConfigCommand::Schema } => config::schema(out),
         Command::Models { command: ModelsCommand::List } => models::list(&load()?.config, out),
         Command::Models { command: ModelsCommand::Verify } => models::verify(&load()?.config, out),
         Command::Models { command: ModelsCommand::Install(args) } => {
