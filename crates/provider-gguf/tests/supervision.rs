@@ -354,6 +354,17 @@ mod supervision {
     }
 
     #[test]
+    fn a_port_that_another_process_took_is_replaced_by_a_new_start() {
+        let marker = tempfile::tempdir().expect("a temporary directory");
+        let rig = rig(&format!("bind_fail_once={}", marker.path().join("seen").display()));
+        let provider = provider(config(&rig));
+        assert_eq!(ask(&gateway(&provider)).unwrap(), ANSWER);
+        assert!(marker.path().join("seen").exists(), "the first start must have failed to bind");
+        assert_eq!(provider.starts(), 1);
+        assert!(provider.pid().is_some());
+    }
+
+    #[test]
     fn a_binary_that_others_can_write_or_that_is_missing_is_refused() {
         let rig = rig("");
         std::fs::set_permissions(&rig.binary, std::fs::Permissions::from_mode(0o770)).unwrap();

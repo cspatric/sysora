@@ -206,6 +206,12 @@ fn main() {
     if let Some(millis) = settings.directives.get("slow_start_ms").and_then(|v| v.parse().ok()) {
         std::thread::sleep(Duration::from_millis(millis));
     }
+    if let Some(marker) = settings.directives.get("bind_fail_once")
+        && std::fs::OpenOptions::new().write(true).create_new(true).open(marker).is_ok()
+    {
+        log("fatal: cannot bind the port");
+        std::process::exit(2);
+    }
     let Ok(listener) = TcpListener::bind(("127.0.0.1", port)) else {
         log("fatal: cannot bind the port");
         std::process::exit(2);

@@ -10,6 +10,8 @@ use crate::config::GgufConfig;
 use crate::model::{self, Stamp};
 use crate::server::Server;
 
+const PORT_ATTEMPTS: usize = 3;
+
 #[derive(Debug)]
 struct Running {
     server: Server,
@@ -122,11 +124,30 @@ impl Supervisor {
         };
         state.verified = Some(verified);
         state.starts += 1;
-        let mut server = Server::start(&self.config)?;
-        let client = Arc::new(server.client(&self.resolver)?);
-        server.wait_ready(&client, &self.config.alias, self.config.startup_timeout, cancel)?;
-        state.running = Some(Running { server, client: Arc::clone(&client) });
-        Ok(client)
+        let mut last = None;
+        for _ in 0..PORT_ATTEMPTS {
+            let mut server = Server::start(&self.config)?;
+            let client = Arc::new(server.client(&self.resolver)?);
+            match server.wait_ready(
+                &client,
+                &self.config.alias,
+                self.config.startup_timeout,
+                cancel,
+            ) {
+                Ok(()) => {
+                    state.running = Some(Running { server, client: Arc::clone(&client) });
+                    return Ok(client);
+                }
+                Err(error) if lost_the_port(error.message()) => {
+                    server.terminate();
+                    last = Some(error);
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        Err(last.unwrap_or_else(|| {
+            ProviderError::new(ErrorKind::Unavailable, "no free port for the local model server")
+        }))
     }
 
     fn record_failure(&self, state: &mut State, after_long_run: bool, reason: String) {
@@ -149,6 +170,11 @@ impl Supervisor {
             ),
         )
     }
+}
+
+fn lost_the_port(message: &str) -> bool {
+    let lower = message.to_ascii_lowercase();
+    lower.contains("bind") || lower.contains("address already in use")
 }
 
 impl Drop for Supervisor {
