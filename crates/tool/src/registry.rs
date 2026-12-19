@@ -102,6 +102,7 @@ impl fmt::Debug for Registry {
     }
 }
 
+#[derive(Clone)]
 pub struct Prepared {
     pub call_id: String,
     pub tool: String,
@@ -230,6 +231,10 @@ impl Registry {
             sensitivity: entry.snapshot.output_sensitivity,
             reversible: entry.snapshot.reversible,
         })
+    }
+
+    pub fn output_schema(&self, name: &str) -> Option<Schema> {
+        self.read().get(name).map(|entry| entry.snapshot.output.clone())
     }
 
     pub fn describe(&self, grant: &Grant, now: Timestamp) -> Vec<ToolSummary> {
@@ -532,6 +537,19 @@ mod tests {
         assert_eq!(facts.sensitivity, Sensitivity::Restricted);
         assert!(facts.reversible);
         assert_eq!(registry.facts("missing"), None);
+    }
+
+    #[test]
+    fn the_output_schema_of_a_registered_tool_is_available_to_callers() {
+        let registry = Registry::new();
+        registry
+            .register(
+                Arc::new(Probe::external("probe.tool", RiskClass::Read)),
+                Admission::External { classified: None },
+            )
+            .unwrap();
+        assert!(registry.output_schema("probe.tool").is_some());
+        assert!(registry.output_schema("missing").is_none());
     }
 
     #[test]
