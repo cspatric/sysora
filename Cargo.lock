@@ -567,6 +567,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "sysora-lab"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "clap",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2",
+ "signal-hook",
+ "sysora-agent",
+ "sysora-collectors",
+ "sysora-host",
+ "sysora-telemetry",
+ "tempfile",
+ "thiserror",
+ "toml",
+]
+
+[[package]]
 name = "sysora-models"
 version = "0.1.0-alpha.3"
 dependencies = [
