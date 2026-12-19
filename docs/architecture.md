@@ -54,11 +54,11 @@ The [roadmap](roadmap.md) tracks each item against a milestone.
 
 ## The agent round
 
-The agent is a loop. One pass is a round, and the code is `Agent::tick` in `crates/agent/src/agent.rs`. This is what the v0.1 agent does, in order, every `agent.interval`.
+The agent is a loop. One pass is a round, and the code is `Agent::tick` in `crates/agent/src/agent.rs`. This is what the agent does, in order, every `agent.interval`.
 
 ```mermaid
 flowchart TD
-  WAKE["Round starts at a fixed deadline,<br/>every agent.interval"] --> COLLECT["Run the collectors over<br/>procfs, sysfs and cgroup v2"]
+  WAKE["Round starts at a fixed deadline,<br/>every agent.interval"] --> COLLECT["Run the collectors that are due,<br/>each at its own cadence"]
   COLLECT --> VITALS["Add the agent vitals<br/>of the previous round"]
   VITALS --> INGEST["Ingest the samples into<br/>the bounded series store"]
 
@@ -70,27 +70,30 @@ flowchart TD
   CU --> OUTS["Ingest the samples that observers<br/>produced, such as model.score"]
   OUTS --> INC["Incident tracker:<br/>one open incident per domain"]
   INC --> REC["Build finding and incident records<br/>with the resource labels"]
-  REC --> PUB["Publish to every sink"]
+  REC --> PUB["Queue the records for every sink"]
   PUB --> EVICT["Evict series that stopped reporting"]
-  EVICT --> STAT["Write the status file atomically"]
+  EVICT --> GOV["Measure the round and let the<br/>governor change the level"]
+  GOV --> STAT["Write the status file atomically"]
   STAT --> NEXT{"Wait for the next deadline.<br/>Stop requested meanwhile?"}
   NEXT -- no --> WAKE
+  NEXT -- reload --> RELOAD["Read the configuration again,<br/>apply it whole or keep the last good one"] --> NEXT
   NEXT -- yes --> STOP["Flush the sinks and write the final<br/>status with running set to false"]
 ```
 
-1. **Collect.** The collectors run in a fixed order over the paths in `[paths]`. A collector that fails is logged at `warn` and counted in `agent.collector_errors`, and the others still run. After a failure it is skipped for 1, then 2, then 4 rounds, up to 32. A collector whose data source is missing or cannot be read, and that has never worked, is `unavailable` and is not counted as an error.
+1. **Collect.** The collectors that are due run in a fixed order over the paths in `[paths]`. Each source has a cost class and a cadence that is a multiple of `agent.interval`, and by default every source runs in every round. A source that the governor paused is reported as paused, never as zero. See [budgets.md](budgets.md#cadence). A collector that fails is logged at `warn` and counted in `agent.collector_errors`, and the others still run. After a failure it is skipped for 1, then 2, then 4 rounds, up to 32. A collector whose data source is missing or cannot be read, and that has never worked, is `unavailable` and is not counted as an error.
 2. **Add the vitals.** The agent adds series about itself, such as `agent.tick_duration_seconds` and `agent.open_incidents`. They hold the values of the previous round. See [agent vitals](observability.md#agent-vitals).
 3. **Ingest.** All samples go into the series store. The store refuses and counts a sample that is not finite, whose timestamp is older than the last point of its series, or that would add a series beyond `store.max_series`.
 4. **Observe.** The pipeline gives every observer an `Update`: the samples of this round and a read-only view of the store. The order is threshold, forecast, anomaly and shift, each only when it has rules, then the models in manifest order, then any observer that an embedding program added. A panic in one observer is caught. After three in a row the observer is disabled and its findings are cleared. See [observers.md](observers.md#fault-isolation).
 5. **Ingest what observers produced.** Samples published by observers, such as `model.score`, join the store. Rules see them in the next round.
 6. **Track incidents.** Findings that are raised, updated or cleared are grouped into incidents, one open incident per domain. See [incidents and cooldown](observers.md#incidents-and-cooldown).
-7. **Publish.** Findings and incident events become records with the resource labels of the host. Every sink receives them. A sink that fails is counted in `agent.sink_errors_total` and does not stop the others.
+7. **Publish.** Findings and incident events become records with the resource labels of the host. Every sink has its own bounded queue and its own worker thread, so a slow sink cannot hold the round: when a queue is full the oldest or the newest record is dropped, as `flow.drop` says, and the drop is counted. A sink that fails is counted in `agent.sink_errors_total` and does not stop the others. See [bounded flow](budgets.md#bounded-flow).
 8. **Evict.** A series that has not reported for `store.stale_after` is dropped. A finding on it is cleared in the next round, with the summary "stopped reporting".
-9. **Write the status file.** The file is written atomically, and it names the process of the agent in `pid`. `sysora status` and `sysora health` read it, and `sysora agent start` and `sysora stop` find the agent through it, see [`agent stop` and `stop`](cli.md#agent-stop-and-stop).
+9. **Govern.** The agent measures its own CPU, memory, round time and queue fill. Over a window of rounds the governor compares them with the budget and moves between the levels Normal, Conserve, Minimal and Safe, which widen the cadences or pause sources by cost class. Every change is a finding and a series. See [the governor](budgets.md#the-governor).
+10. **Write the status file.** The file is written atomically, and it names the process of the agent in `pid`. `sysora status` and `sysora health` read it, and `sysora agent start` and `sysora stop` find the agent through it, see [`agent stop` and `stop`](cli.md#agent-stop-and-stop).
 
-The next deadline is the previous deadline plus `agent.interval`, so a slow round does not move the schedule. A round that overruns the interval logs a warning, and the rounds it missed are skipped, not run in a burst. On SIGINT or SIGTERM the agent flushes the sinks, writes a final status with `running` set to false, and exits with status 0.
+The next deadline is the previous deadline plus `agent.interval`, so a slow round does not move the schedule. A round that overruns the interval logs a warning, and the rounds it missed are skipped, not run in a burst. On SIGINT or SIGTERM the agent flushes the sinks, writes a final status with `running` set to false, and exits with status 0. On SIGHUP it reads the configuration again between two rounds, and applies it as a whole or keeps the previous one, see [Reloading the configuration](configuration.md#reloading-the-configuration).
 
-Nothing in the round touches the network. The round does not send anything to a Hub, redact, change its sampling rate or act on a finding. Those parts of the design are Conceptual. The same `Agent` can run inside another program, with extra observers: see [Adding a detector](observers.md#adding-a-detector).
+Nothing in the round touches the network. The round does not send anything to a Hub, redact or act on a finding. Those parts of the design are Conceptual. The same `Agent` can run inside another program, with extra observers: see [Adding a detector](observers.md#adding-a-detector).
 
 ## Self-contained by design
 
@@ -336,6 +339,9 @@ The table above is the design. What the v0.1 agent does today:
 | An observer panics | The panic is caught. After three in a row the observer is disabled and its findings are cleared. |
 | A model is missing, tampered with, unsupported or over budget | The model is rejected and counted in `agent.models_rejected`. The agent keeps running. |
 | A sink fails | The records of that round are dropped for that sink and counted in `agent.sink_errors_total`. Delivery is retried in the next round. |
+| A sink is slow | Its queue fills and then drops records by the configured policy, counted in `agent.sink_dropped_total`. The round does not wait for it beyond `flow.settle`. |
+| The agent exceeds its own budget | The governor widens cadences and pauses sources by cost class, says so in a finding, and returns when the agent is calm again. At the hard cap in the Safe level it can stop the agent. |
+| A reload is rejected | The agent keeps the last good configuration, counts the failure and raises the finding `agent.reload_failed`. |
 | The store reaches `store.max_series` | New series are rejected and counted in `agent.samples_rejected_total`. |
 | A round takes longer than the interval | A warning is logged and the missed rounds are skipped. |
 | The agent crashes or is stopped | Applications are unaffected. The agent only reads, and nothing depends on it. systemd restarts it on failure, and Kubernetes restarts the container when its liveness probe fails. |

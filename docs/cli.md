@@ -33,6 +33,7 @@ sysora [--config <PATH>] <COMMAND>
 | [`agent start`](#agent-start) | Start the agent in the background and wait until it reports. |
 | [`agent stop`](#agent-stop-and-stop) | Ask the agent to stop and wait until it has. |
 | [`stop`](#agent-stop-and-stop) | The same as `agent stop`. |
+| [`reload`](#reload) | Ask the running agent to read its configuration again and report the result. |
 | [`incidents`](#incidents) | List the incidents the agent opened, or show one in detail. |
 | [`diagnose`](#diagnose) | Run a short check of this host and print what the observers find. |
 | [`run`](#run) | Run the agent until SIGINT or SIGTERM. |
@@ -384,6 +385,42 @@ error: the agent (pid 1521173) was asked to stop and still runs after 2s, it was
 - It does not look for processes called `sysora`, as `pkill` would. The agent that the status file names is the only one it can stop.
 - It does not delete the status file or the log.
 
+## `reload`
+
+```console
+$ sysora reload [--timeout <DURATION>]
+```
+
+Asks the running agent to read its configuration again, waits until the agent reports the result, and prints it. The agent is found as [`stop`](#how-the-agent-is-found) finds it, through the process id in the status file, so it needs `[status] enabled = true` and the same `--config` as the agent for `status.path`. A process that is not the agent is never signalled. It sends SIGHUP to that one process and waits, checking every 50 milliseconds, until the `reload` section of the status file shows a newer attempt. `--timeout` is how long to wait, `10s` by default.
+
+The agent reads its own file again, the one it started with, and not the file that `reload` was given. Which tables a reload applies and which need a restart is in [Reloading the configuration](configuration.md#reloading-the-configuration). These are the answers of a real agent that ran on one host with a one second interval:
+
+```console
+$ sysora reload --config sysora.toml
+The agent (pid 777047) already runs this configuration, nothing was applied.
+$ sysora reload --config sysora.toml
+Reloaded the configuration of the agent (pid 777047). Applied: schedule, budget.
+These sections changed and need a restart to take effect: store.
+$ sysora reload --config sysora.toml
+error: the agent (pid 777047) did not apply the new configuration and keeps running on the previous one: cannot write to /proc/1/nope/records.jsonl: No such file or directory (os error 2)
+```
+
+| The agent | What `reload` prints | Exit |
+| --- | --- | --- |
+| Applied the reload | `Reloaded the configuration of the agent (pid N). Applied: <tables>.` and, when other tables differ, `These sections changed and need a restart to take effect: <tables>.` | 0 |
+| Found nothing to apply | `The agent (pid N) already runs this configuration, nothing was applied.` | 0 |
+| Rejected the reload | `error: the agent (pid N) did not apply the new configuration and keeps running on the previous one: <reason>` | 1 |
+| Did not answer in time | `error: the agent (pid N) was asked to reload and did not report a result within 10s` | 1 |
+| Exited before it answered | `error: the agent (pid N) exited before it reported the result of the reload` | 1 |
+| Is not running, or there is no status file | A line that says so, and nothing is signalled | 1 |
+| Cannot be verified | `error: cannot tell whether the agent that updates <path> is running here: <reason>` | 1 |
+
+A file that does not parse or validate is refused by `reload` itself, with the same error as `config check`, before anything is sent. A reason that only the agent can find, such as a sink that cannot be opened or a model pack that does not verify, comes back as a rejection. A rejection is also in the log of the agent, in `agent.reload_failures_total`, in the finding `agent.reload_failed` and in the `reload` section of the status file.
+
+- **Another user's process.** When the signal is refused because the process belongs to another user, it exits 1 with `error: not allowed to signal process <pid>: it belongs to another user, run this command as that user or as root`. **Verify.** The refusal is derived from the error that `kill` returns, and no signal was sent to a process of another user.
+- **A service manager.** The unit has `ExecReload=/bin/kill -HUP $MAINPID`, so `systemctl reload sysora` does the same. **Verify.** It was not run against a real systemd.
+- **It only signals.** It never kills the agent and sends no signal other than SIGHUP.
+
 ## `incidents`
 
 ```console
@@ -632,7 +669,7 @@ SIGINT and SIGTERM end the wait between two rounds. `diagnose` then prints the r
 $ sysora run --config /etc/sysora/sysora.toml
 ```
 
-Runs the agent: collect, observe, publish, write the status file, and wait for the next round. It stops on SIGINT or SIGTERM. On the way out it flushes the sinks, writes a final status with `running` set to false, and exits 0. A configuration that is invalid, or a sink that cannot be opened, stops it before the first round with exit 1. The agent also stops itself, with exit 1, when the [governor](budgets.md#the-governor) finds its memory still at the hard cap after three windows at the safe level. The final status then has `running` set to false and the reason in `stopped_reason`, and a supervisor that restarts on failure, as the systemd unit and the DaemonSet do, starts a fresh agent.
+Runs the agent: collect, observe, publish, write the status file, and wait for the next round. It stops on SIGINT or SIGTERM. On the way out it flushes the sinks, writes a final status with `running` set to false, and exits 0. A configuration that is invalid, or a sink that cannot be opened, stops it before the first round with exit 1. On SIGHUP it reads the configuration again, see [`reload`](#reload). The agent also stops itself, with exit 1, when the [governor](budgets.md#the-governor) finds its memory still at the hard cap after three windows at the safe level. The final status then has `running` set to false and the reason in `stopped_reason`, and a supervisor that restarts on failure, as the systemd unit and the DaemonSet do, starts a fresh agent.
 
 Records go to stdout, or to the sinks in `[[sinks]]`. Logs go to stderr. A start looks like this in the `text` format:
 
@@ -739,6 +776,7 @@ open incidents
 - **collectors.** `healthy`, `degraded` (failing, and skipped for a growing number of rounds, up to 32) or `unavailable` (the data source is missing or cannot be read, and the collector has never worked), with the number of runs and failures, the samples of the last run, how long it took, and the last error.
 - **capabilities.** Every source or signal that is not `available`, with its state (`degraded`, `unsupported`, `denied`, `disabled` or `stuck`), how long that has held and the reason code with its detail. It says `every source is available` when there is nothing to list. A collector that the configuration leaves out is `disabled`. The JSON report has the whole registry.
 - **observers.** Rounds run and findings produced per observer, and whether it is `active` or `disabled` after repeated faults. `EVALUATED`, `INSUFFICIENT` and `UNAVAILABLE` count the series evaluations of each outcome: a series with too little history, or with data that is stale, is counted and its finding is held, not cleared. A model appears as `model:<id>`.
+- **reload.** Only after the agent was reloaded: the attempts, how many were rejected, the result of the last one with its time, the reason of a rejection, and the tables that need a restart.
 - **stopped.** Only when the governor stopped the agent: `stopped by the governor: <reason>`.
 - **governor.** The level (`normal`, `conserve`, `minimal` or `safe`), how long it has held, the windows measured with their size in rounds, and the level changes since the start. At a level other than normal the next line is the reason. `last window` is the use over budget of the last window: the CPU with its percentage of a core, the memory, the mean round against its limit and the fullest queue. `not measured: cpu and memory` appears when the agent cannot read its own `/proc/self` files, and `stopped by the governor: the models` when the level stopped the models. With the governor turned off the line says `off, budget.governor is false`, and a file from an agent without a governor says `not reported by this version of the agent`.
 - **schedule.** Each source with its cost class, its multiple of the interval (`EVERY`), the period that results, and `runs`. A source that is paused shows `paused by governor: <reason>` and a dash for the multiple and the period, never a period of zero.
@@ -813,7 +851,7 @@ The values here are examples.
 | `[warn]` | Something to look at: a degraded collector, a model that the loader rejected, a stale or unreadable status file, no sink configured. |
 | `[FAIL]` | The agent cannot do its job: no collector has a data source (usually `/proc` is not mounted where `paths.proc` points), or the model pack is present but its manifest is invalid. |
 
-When the status file shows an agent that is running, `doctor` adds what the agent says about itself: a `governor` check (`[ ok ]` at the normal level, `[warn]` with the level, how long it holds and the reason at any other, `[info]` when it is off), a `governor measurements` warning when the agent cannot measure its own CPU or memory, one `source <name>` warning for each paused source with who paused it and why, one `sink <name>` warning for a sink that dropped records, abandoned records or failed batches, and one `cap <name>` warning for each cap that refused or left out items. A stopped agent that stopped itself shows a `governor` warning with the reason. None of them fails the command, because a degraded agent is protecting itself and is still observing.
+When the status file shows an agent that is running, `doctor` adds what the agent says about itself: a `governor` check (`[ ok ]` at the normal level, `[warn]` with the level, how long it holds and the reason at any other, `[info]` when it is off), a `governor measurements` warning when the agent cannot measure its own CPU or memory, one `source <name>` warning for each paused source with who paused it and why, one `sink <name>` warning for a sink that dropped records, abandoned records or failed batches, and one `cap <name>` warning for each cap that refused or left out items. A stopped agent that stopped itself shows a `governor` warning with the reason. After a reload, a `reload` check is `[ ok ]` when the last reload was applied or found nothing to change, and `[warn]` when it was rejected, with the reason, or when the file differs from what runs in tables that need a restart. None of them fails the command, because a degraded agent is protecting itself and is still observing.
 
 When a configuration file was found, the first line is `[ ok ]` and names it, as in `valid (/home/me/.config/sysora/sysora.toml)`. A file that exists and is invalid fails the command before the report. The collectors run once, so rate metrics have no value yet and `disk` says so. The `environment` line is what detection found. [deployment.md](deployment.md#cloud-notes) explains it for AWS, GCP and Azure.
 

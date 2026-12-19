@@ -19,7 +19,7 @@ unknown field `agnet`, expected one of `agent`, `paths`, `store`, `collectors`, 
 - The agent validates the whole configuration before it starts: an interval under 1 second, a `store.stale_after` under three intervals, `store.max_series = 0`, a file sink with an empty path or a zero `max_bytes`, an empty status path while the status file is enabled, an empty recorder path or a zero recorder `max_bytes` while the recorder is on, a zero model budget while models are enabled, an unknown log level, any invalid observer rule, a schedule whose floor, multiple and ceiling are not in order or that names a collector that does not exist, budget thresholds that are not in order, and flow limits out of range are all refused.
 - Durations are strings such as `"500ms"`, `"10s"`, `"1m 30s"` or `"2h"`. The units are `ns`, `us`, `ms`, `s`, `m`, `h`, `d` and `w`, the numbers are whole, and a bare number is rejected. The same form is used by `--wait` on the command line.
 - A list that you set replaces the built-in list. This holds for `collectors.enabled`, for the filter lists of each collector, and for `sinks`. Rules are the exception: custom rules are added to the default rules, as described in [Writing custom rules](#writing-custom-rules).
-- The file is read once, at start. Change it and restart the agent. Reloading on SIGHUP is Conceptual: the agent handles only SIGINT and SIGTERM, so SIGHUP ends it at once, like any signal without a handler, and the status file keeps `running` set to true. The systemd unit has no `ExecReload`.
+- The file is read at start and again when the agent receives `SIGHUP`, or when you run [`sysora reload`](cli.md#reload), which sends it. A reload applies the sections that can change while the agent runs and reports the others, which need a restart. A file that does not validate is not applied and the agent keeps the last good configuration. See [Reloading the configuration](#reloading-the-configuration).
 
 `sysora config check` validates a file and exits 1 when it is invalid. `sysora config show` prints the effective configuration, the file merged over the defaults, as TOML. Both are described in [cli.md](cli.md).
 
@@ -38,6 +38,21 @@ unknown field `agnet`, expected one of `agent`, `paths`, `store`, `collectors`, 
 | [`schedule`](#schedule) | how often each source runs, by cost class and by collector |
 | [`budget`](#budget) | the CPU, memory, round and queue budgets that the governor holds the agent to |
 | [`flow`](#flow) | the bounded queue of each sink, what a full queue drops, and the limits of delivery |
+
+## Reloading the configuration
+
+`kill -HUP <pid>` and `sysora reload` make the agent read the file again. The agent validates the whole file first and builds the observers, the model pack and the sinks next to the running ones. Only when all of it is valid does it swap them, so a reload is applied as a whole or not at all. If the file does not parse or validate, if the model pack cannot be used, if a model that runs would no longer verify, or if a sink cannot be opened, the agent keeps running on the previous configuration, counts the failure in `agent.reload_failures_total`, writes the reason to the log and to the `reload` section of the status file, and raises the finding `agent.reload_failed`. The next reload that is not rejected clears that finding.
+
+| Table | After a reload |
+| --- | --- |
+| `schedule` | Applied. The plan is made again for the current governor level. |
+| `budget` | Applied. The governor takes the new limits and starts a new window. The level stays. |
+| `flow` and `sinks` | Applied. The sinks that come from the file are replaced and the ones that an embedding program added are kept. What was queued for a replaced sink is delivered before it is closed, up to `flow.flush_timeout`. |
+| `observers` | Applied. The statistical observers are built again, so a finding that one held open is cleared once, with the reason `the configuration was reloaded`, and they learn again. The history in the store stays. |
+| `models` | Applied. The pack is read and every digest checked at every reload, even when the table did not change, so a pack that you replaced on disk is picked up by a reload. If only the pack changed, only the model observers are replaced. A pack that fails its checks, or a model that stops verifying, is not swapped in while models run. |
+| `agent`, `paths`, `store`, `collectors`, `status`, `recorder`, `logging` | Not applied. They are read at start, so change them and restart. A reload lists them as needing a restart, and the running values stay. |
+
+The result of the last reload is in the `reload` section of the status file and in the output of `sysora reload`. A reload is refused while the agent replays a trace. The series `agent.reloads_total` and `agent.reload_failures_total` count the attempts ([observability.md](observability.md#configuration-reloads)).
 
 ## What the file does not control
 
