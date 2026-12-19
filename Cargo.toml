@@ -25,6 +25,7 @@ sysora-protocol = { path = "crates/protocol" }
 sysora-spool = { path = "crates/spool" }
 sysora-telemetry = { path = "crates/telemetry" }
 sysora-transport = { path = "crates/transport" }
+sysora-uplink = { path = "crates/uplink" }
 
 clap = { version = "4.6", features = ["derive", "env"] }
 clap_complete = "4.6"

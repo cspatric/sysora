@@ -985,6 +985,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "sysora-uplink"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "serde_json",
+ "sha2",
+ "sysora-agent",
+ "sysora-observers",
+ "sysora-protocol",
+ "sysora-spool",
+ "sysora-telemetry",
+ "sysora-transport",
+ "tempfile",
+ "thiserror",
+ "tracing",
+]
+
+[[package]]
 name = "tempfile"
 version = "3.27.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
