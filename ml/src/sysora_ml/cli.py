@@ -81,6 +81,14 @@ def _parser() -> argparse.ArgumentParser:
         ),
     )
     compare.add_argument("--baseline", choices=sorted(BASELINES))
+    compare.add_argument(
+        "--shadow",
+        action="store_true",
+        help=(
+            "judge the shadow models of the records: the second detector is the same alerts "
+            "with the findings of the shadow models counted as if they had been promoted"
+        ),
+    )
     compare.add_argument("--format", choices=("text", "json"), default="text")
     compare.add_argument("--seed", type=int, default=0)
     commands.add_parser(
@@ -144,6 +152,10 @@ def _second_detector(options: argparse.Namespace) -> str | None:
         raise EvaluationError("--run takes TRACE TIMELINE ALERTS [SECOND_ALERTS]")
     if len(sizes) > 1:
         raise EvaluationError("every --run must give second alerts, or none must")
+    if options.shadow:
+        if sizes != {3} or options.baseline:
+            raise EvaluationError("--shadow takes TRACE TIMELINE ALERTS and no baseline")
+        return None
     if sizes == {3}:
         return options.baseline or DEFAULT_BASELINE
     if options.baseline:
@@ -160,11 +172,14 @@ def _compare(options: argparse.Namespace) -> int:
         for trace, timeline, alerts, *rest in options.run:
             score, torn = evaluate_run(RunFiles(trace, timeline, alerts), None)
             given.append(score)
-            second_files = RunFiles(trace, timeline, rest[0] if rest else None)
+            promoted = rest[0] if rest else (alerts if options.shadow else None)
+            second_files = RunFiles(trace, timeline, promoted, include_shadow=options.shadow)
             other.append(evaluate_run(second_files, baseline)[0])
             if torn:
                 truncated.append(str(trace))
         name = BASELINES[baseline] if baseline else SECOND_ALERTS
+        if options.shadow:
+            name = "alerts with shadow models promoted"
         first = build_report("alerts", given, truncated, seed=options.seed)
         second = build_report(name, other, truncated, seed=options.seed)
         comparison = compare_reports(first, second, seed=options.seed)
