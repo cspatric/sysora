@@ -166,6 +166,10 @@ The agent keys are in [Configuration](configuration.md#models). The earlier sket
 - Conceptual: the SDK package and signing beyond the provenance statement that npm generates for a publication made by CI. The workflow publishes unsigned tarballs with SHA-256 files.
 - The names `sysora`, `@sysora/cli-linux-x64` and `@sysora/cli-linux-arm64` returned 404 from the registry on 2026-12-14, before the first publication ([naming](naming.md)).
 
+### The `intelligence` feature
+
+`sysora-cli` has a non-default Cargo feature, `intelligence`, that adds `sysora config provider`, `sysora config agent` and `sysora provider test` and the offer in `sysora init` ([cli.md](cli.md#model-providers)). The release tarballs, the container image and the npm packages are built without it, so the binary that runs on a monitored host does not link a TLS stack or a provider. A build with `cargo build --release -p sysora-cli --features intelligence` was 7,885,008 bytes against 4,507,320 without it, as [ADR 0032](adr/0032-thin-adapters-on-one-http-client.md) records. A release artifact that includes the feature is **Conceptual**.
+
 ## Publishing to npm
 
 Each of the three packages has one published version, `0.1.0-alpha.1`, which a maintainer published by hand. The path through CI has not run. The steps below follow npm's documentation as read on 2026-12-14. npm changed its rules for tokens, two-factor authentication and staged publishing several times in 2025 and 2026, so compare each screen with the current documentation. Verify every step that mentions an npm setting.
