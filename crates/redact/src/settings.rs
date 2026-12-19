@@ -11,6 +11,7 @@ pub const MAX_EXTRA_KEYS: usize = 64;
 pub const MAX_KEY_LENGTH: usize = 64;
 pub const MAX_DESTINATIONS: usize = 256;
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 #[allow(clippy::struct_excessive_bools)]

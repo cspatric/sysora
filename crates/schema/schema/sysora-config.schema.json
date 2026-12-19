@@ -1,0 +1,1349 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Config",
+  "type": "object",
+  "properties": {
+    "agent": {
+      "$ref": "#/$defs/AgentSection",
+      "default": {
+        "interval": "10s"
+      }
+    },
+    "collectors": {
+      "$ref": "#/$defs/CollectorsSettings",
+      "default": {
+        "cgroup": {
+          "include_self": true,
+          "max_cgroups": 16,
+          "names": {
+            "enabled": false,
+            "retry": "30s",
+            "socket": "/var/run/docker.sock",
+            "timeout": "500ms"
+          },
+          "paths": []
+        },
+        "disk": {
+          "exclude_prefixes": [
+            "loop",
+            "ram",
+            "fd",
+            "sr"
+          ],
+          "include_partitions": false,
+          "max_devices": 32
+        },
+        "enabled": [
+          "memory",
+          "vmstat",
+          "pressure",
+          "load",
+          "uptime",
+          "cpu",
+          "filesystem",
+          "disk",
+          "network",
+          "tcp",
+          "limits",
+          "cgroup",
+          "process"
+        ],
+        "filesystem": {
+          "exclude_mount_prefixes": [
+            "/proc",
+            "/sys",
+            "/dev",
+            "/run/containerd",
+            "/run/docker",
+            "/var/lib/docker",
+            "/var/lib/containerd",
+            "/var/lib/kubelet/pods",
+            "/var/lib/kubelet/plugins",
+            "/tmp/containerd-mount*"
+          ],
+          "include_fstypes": [
+            "ext2",
+            "ext3",
+            "ext4",
+            "xfs",
+            "btrfs",
+            "zfs",
+            "f2fs",
+            "vfat",
+            "exfat",
+            "ntfs",
+            "ntfs3",
+            "nfs",
+            "nfs4",
+            "cifs",
+            "fuseblk",
+            "virtiofs",
+            "overlay"
+          ],
+          "max_mounts": 64,
+          "mounts_file": "self/mounts",
+          "probe_deadline": "1s"
+        },
+        "network": {
+          "exclude_names": [
+            "lo"
+          ],
+          "exclude_prefixes": [
+            "veth",
+            "docker",
+            "br-",
+            "cni",
+            "flannel",
+            "cali",
+            "cilium",
+            "lxc",
+            "virbr",
+            "tunl",
+            "kube-",
+            "weave",
+            "vxlan",
+            "nodelocaldns"
+          ],
+          "max_interfaces": 32
+        }
+      }
+    },
+    "logging": {
+      "$ref": "#/$defs/LoggingConfig",
+      "default": {
+        "format": "text",
+        "level": "info"
+      }
+    },
+    "models": {
+      "$ref": "#/$defs/ModelsConfig",
+      "default": {
+        "dir": "/usr/share/sysora/models",
+        "enabled": true,
+        "memory_budget_mb": 100
+      }
+    },
+    "observers": {
+      "$ref": "#/$defs/ObserversConfig",
+      "default": {
+        "anomaly": {
+          "defaults": true,
+          "disable": [],
+          "enabled": true,
+          "rules": []
+        },
+        "forecast": {
+          "defaults": true,
+          "disable": [],
+          "enabled": true,
+          "rules": []
+        },
+        "incidents": {
+          "cooldown": "2m",
+          "max_members": 64,
+          "min_severity": "warning"
+        },
+        "shift": {
+          "defaults": true,
+          "disable": [],
+          "enabled": true,
+          "rules": []
+        },
+        "threshold": {
+          "defaults": true,
+          "disable": [],
+          "enabled": true,
+          "rules": []
+        }
+      }
+    },
+    "paths": {
+      "$ref": "#/$defs/HostPaths",
+      "default": {
+        "proc": "/proc",
+        "root": "/",
+        "sys": "/sys"
+      }
+    },
+    "privacy": {
+      "$ref": "#/$defs/PrivacySettings",
+      "default": {
+        "allowed_destinations": [],
+        "entropy_min_length": 28,
+        "entropy_threshold": 4.0,
+        "external_upload": false,
+        "extra_secret_keys": [],
+        "high_entropy": true,
+        "mask_emails": false,
+        "mask_ip_addresses": false,
+        "redact_secrets": true
+      }
+    },
+    "recorder": {
+      "$ref": "#/$defs/RecorderConfig",
+      "default": {
+        "enabled": false,
+        "keep": 3,
+        "max_bytes": 67108864,
+        "path": "/var/lib/sysora/trace.jsonl"
+      }
+    },
+    "sampling": {
+      "$ref": "#/$defs/SamplingSettings",
+      "default": {
+        "budget_per_window": 1000,
+        "enabled": false,
+        "max_one_in": 1024,
+        "max_sources": 64,
+        "window": "10s"
+      }
+    },
+    "sinks": {
+      "type": "array",
+      "default": [
+        {
+          "kind": "stdout"
+        }
+      ],
+      "items": {
+        "$ref": "#/$defs/SinkConfig"
+      }
+    },
+    "status": {
+      "$ref": "#/$defs/StatusConfig",
+      "default": {
+        "enabled": true,
+        "path": "/run/sysora/status.json"
+      }
+    },
+    "store": {
+      "$ref": "#/$defs/StoreConfig",
+      "default": {
+        "capacity_per_series": 360,
+        "max_series": 4096,
+        "stale_after": "10m"
+      }
+    },
+    "trust": {
+      "$ref": "#/$defs/TrustSettings",
+      "default": {
+        "keys": [],
+        "require_signed_models": false
+      }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "AgentSection": {
+      "type": "object",
+      "properties": {
+        "interval": {
+          "type": "string",
+          "default": "10s"
+        }
+      },
+      "additionalProperties": false
+    },
+    "AnomalyRule": {
+      "type": "object",
+      "properties": {
+        "clear_after": {
+          "type": "integer",
+          "format": "uint32",
+          "default": 3,
+          "minimum": 0
+        },
+        "critical_z": {
+          "type": "number",
+          "format": "double",
+          "default": 12.0
+        },
+        "description": {
+          "type": "string",
+          "default": ""
+        },
+        "direction": {
+          "$ref": "#/$defs/Direction",
+          "default": "up"
+        },
+        "domain": {
+          "$ref": "#/$defs/Domain",
+          "default": "other"
+        },
+        "id": {
+          "type": "string",
+          "default": ""
+        },
+        "labels": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "metric": {
+          "type": "string",
+          "default": ""
+        },
+        "min_points": {
+          "type": "integer",
+          "format": "uint",
+          "default": 30,
+          "minimum": 0
+        },
+        "min_scale": {
+          "type": "number",
+          "format": "double",
+          "default": 1.0
+        },
+        "raise_after": {
+          "type": "integer",
+          "format": "uint32",
+          "default": 3,
+          "minimum": 0
+        },
+        "warning_z": {
+          "type": "number",
+          "format": "double",
+          "default": 6.0
+        },
+        "window": {
+          "type": "integer",
+          "format": "uint",
+          "default": 60,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "CgroupSettings": {
+      "type": "object",
+      "properties": {
+        "include_self": {
+          "type": "boolean",
+          "default": true
+        },
+        "max_cgroups": {
+          "type": "integer",
+          "format": "uint",
+          "default": 16,
+          "minimum": 0
+        },
+        "names": {
+          "$ref": "#/$defs/ContainerNamesSettings",
+          "default": {
+            "enabled": false,
+            "retry": "30s",
+            "socket": "/var/run/docker.sock",
+            "timeout": "500ms"
+          }
+        },
+        "paths": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "CollectorKind": {
+      "type": "string",
+      "enum": [
+        "memory",
+        "vmstat",
+        "pressure",
+        "load",
+        "uptime",
+        "cpu",
+        "filesystem",
+        "disk",
+        "network",
+        "tcp",
+        "limits",
+        "cgroup",
+        "process"
+      ]
+    },
+    "CollectorsSettings": {
+      "type": "object",
+      "properties": {
+        "cgroup": {
+          "$ref": "#/$defs/CgroupSettings",
+          "default": {
+            "include_self": true,
+            "max_cgroups": 16,
+            "names": {
+              "enabled": false,
+              "retry": "30s",
+              "socket": "/var/run/docker.sock",
+              "timeout": "500ms"
+            },
+            "paths": []
+          }
+        },
+        "disk": {
+          "$ref": "#/$defs/DiskSettings",
+          "default": {
+            "exclude_prefixes": [
+              "loop",
+              "ram",
+              "fd",
+              "sr"
+            ],
+            "include_partitions": false,
+            "max_devices": 32
+          }
+        },
+        "enabled": {
+          "type": "array",
+          "default": [
+            "memory",
+            "vmstat",
+            "pressure",
+            "load",
+            "uptime",
+            "cpu",
+            "filesystem",
+            "disk",
+            "network",
+            "tcp",
+            "limits",
+            "cgroup",
+            "process"
+          ],
+          "items": {
+            "$ref": "#/$defs/CollectorKind"
+          },
+          "uniqueItems": true
+        },
+        "filesystem": {
+          "$ref": "#/$defs/FilesystemSettings",
+          "default": {
+            "exclude_mount_prefixes": [
+              "/proc",
+              "/sys",
+              "/dev",
+              "/run/containerd",
+              "/run/docker",
+              "/var/lib/docker",
+              "/var/lib/containerd",
+              "/var/lib/kubelet/pods",
+              "/var/lib/kubelet/plugins",
+              "/tmp/containerd-mount*"
+            ],
+            "include_fstypes": [
+              "ext2",
+              "ext3",
+              "ext4",
+              "xfs",
+              "btrfs",
+              "zfs",
+              "f2fs",
+              "vfat",
+              "exfat",
+              "ntfs",
+              "ntfs3",
+              "nfs",
+              "nfs4",
+              "cifs",
+              "fuseblk",
+              "virtiofs",
+              "overlay"
+            ],
+            "max_mounts": 64,
+            "mounts_file": "self/mounts",
+            "probe_deadline": "1s"
+          }
+        },
+        "network": {
+          "$ref": "#/$defs/NetworkSettings",
+          "default": {
+            "exclude_names": [
+              "lo"
+            ],
+            "exclude_prefixes": [
+              "veth",
+              "docker",
+              "br-",
+              "cni",
+              "flannel",
+              "cali",
+              "cilium",
+              "lxc",
+              "virbr",
+              "tunl",
+              "kube-",
+              "weave",
+              "vxlan",
+              "nodelocaldns"
+            ],
+            "max_interfaces": 32
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "Comparison": {
+      "type": "string",
+      "enum": [
+        "above",
+        "below"
+      ]
+    },
+    "ContainerNamesSettings": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "retry": {
+          "type": "string",
+          "default": "30s"
+        },
+        "socket": {
+          "type": "string",
+          "default": "/var/run/docker.sock"
+        },
+        "timeout": {
+          "type": "string",
+          "default": "500ms"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Direction": {
+      "type": "string",
+      "enum": [
+        "up",
+        "down",
+        "both"
+      ]
+    },
+    "DiskSettings": {
+      "type": "object",
+      "properties": {
+        "exclude_prefixes": {
+          "type": "array",
+          "default": [
+            "loop",
+            "ram",
+            "fd",
+            "sr"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "include_partitions": {
+          "type": "boolean",
+          "default": false
+        },
+        "max_devices": {
+          "type": "integer",
+          "format": "uint",
+          "default": 32,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "Domain": {
+      "type": "string",
+      "enum": [
+        "memory",
+        "cpu",
+        "storage",
+        "network",
+        "kernel",
+        "container",
+        "agent",
+        "other"
+      ]
+    },
+    "FilesystemSettings": {
+      "type": "object",
+      "properties": {
+        "exclude_mount_prefixes": {
+          "type": "array",
+          "default": [
+            "/proc",
+            "/sys",
+            "/dev",
+            "/run/containerd",
+            "/run/docker",
+            "/var/lib/docker",
+            "/var/lib/containerd",
+            "/var/lib/kubelet/pods",
+            "/var/lib/kubelet/plugins",
+            "/tmp/containerd-mount*"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "include_fstypes": {
+          "type": "array",
+          "default": [
+            "ext2",
+            "ext3",
+            "ext4",
+            "xfs",
+            "btrfs",
+            "zfs",
+            "f2fs",
+            "vfat",
+            "exfat",
+            "ntfs",
+            "ntfs3",
+            "nfs",
+            "nfs4",
+            "cifs",
+            "fuseblk",
+            "virtiofs",
+            "overlay"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "max_mounts": {
+          "type": "integer",
+          "format": "uint",
+          "default": 64,
+          "minimum": 0
+        },
+        "mounts_file": {
+          "type": "string",
+          "default": "self/mounts"
+        },
+        "probe_deadline": {
+          "type": "string",
+          "default": "1s"
+        }
+      },
+      "additionalProperties": false
+    },
+    "ForecastRule": {
+      "type": "object",
+      "properties": {
+        "clear_after": {
+          "type": "integer",
+          "format": "uint32",
+          "default": 3,
+          "minimum": 0
+        },
+        "critical_within": {
+          "type": "string",
+          "default": "1h"
+        },
+        "description": {
+          "type": "string",
+          "default": ""
+        },
+        "domain": {
+          "$ref": "#/$defs/Domain",
+          "default": "other"
+        },
+        "id": {
+          "type": "string",
+          "default": ""
+        },
+        "labels": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "limit": {
+          "type": "number",
+          "format": "double",
+          "default": 0.0
+        },
+        "metric": {
+          "type": "string",
+          "default": ""
+        },
+        "min_points": {
+          "type": "integer",
+          "format": "uint",
+          "default": 30,
+          "minimum": 0
+        },
+        "min_r_squared": {
+          "type": "number",
+          "format": "double",
+          "default": 0.8
+        },
+        "raise_after": {
+          "type": "integer",
+          "format": "uint32",
+          "default": 3,
+          "minimum": 0
+        },
+        "warning_within": {
+          "type": "string",
+          "default": "1d"
+        },
+        "window": {
+          "type": "integer",
+          "format": "uint",
+          "default": 120,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "HostPaths": {
+      "type": "object",
+      "properties": {
+        "proc": {
+          "type": "string",
+          "default": "/proc"
+        },
+        "root": {
+          "type": "string",
+          "default": "/"
+        },
+        "sys": {
+          "type": "string",
+          "default": "/sys"
+        }
+      },
+      "additionalProperties": false
+    },
+    "IncidentConfig": {
+      "type": "object",
+      "properties": {
+        "cooldown": {
+          "type": "string",
+          "default": "2m"
+        },
+        "max_members": {
+          "type": "integer",
+          "format": "uint",
+          "default": 64,
+          "minimum": 0
+        },
+        "min_severity": {
+          "$ref": "#/$defs/Severity",
+          "default": "warning"
+        }
+      },
+      "additionalProperties": false
+    },
+    "LogFormat": {
+      "type": "string",
+      "enum": [
+        "text",
+        "json"
+      ]
+    },
+    "LoggingConfig": {
+      "type": "object",
+      "properties": {
+        "format": {
+          "$ref": "#/$defs/LogFormat",
+          "default": "text"
+        },
+        "level": {
+          "type": "string",
+          "default": "info"
+        }
+      },
+      "additionalProperties": false
+    },
+    "ModelsConfig": {
+      "type": "object",
+      "properties": {
+        "dir": {
+          "type": "string",
+          "default": "/usr/share/sysora/models"
+        },
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "memory_budget_mb": {
+          "type": "integer",
+          "format": "uint64",
+          "default": 100,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "NetworkSettings": {
+      "type": "object",
+      "properties": {
+        "exclude_names": {
+          "type": "array",
+          "default": [
+            "lo"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "exclude_prefixes": {
+          "type": "array",
+          "default": [
+            "veth",
+            "docker",
+            "br-",
+            "cni",
+            "flannel",
+            "cali",
+            "cilium",
+            "lxc",
+            "virbr",
+            "tunl",
+            "kube-",
+            "weave",
+            "vxlan",
+            "nodelocaldns"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "max_interfaces": {
+          "type": "integer",
+          "format": "uint",
+          "default": 32,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "ObserverSection": {
+      "type": "object",
+      "properties": {
+        "defaults": {
+          "type": "boolean",
+          "default": true
+        },
+        "disable": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ThresholdRule"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "ObserverSection2": {
+      "type": "object",
+      "properties": {
+        "defaults": {
+          "type": "boolean",
+          "default": true
+        },
+        "disable": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ForecastRule"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "ObserverSection3": {
+      "type": "object",
+      "properties": {
+        "defaults": {
+          "type": "boolean",
+          "default": true
+        },
+        "disable": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AnomalyRule"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "ObserverSection4": {
+      "type": "object",
+      "properties": {
+        "defaults": {
+          "type": "boolean",
+          "default": true
+        },
+        "disable": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ShiftRule"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "ObserversConfig": {
+      "type": "object",
+      "properties": {
+        "anomaly": {
+          "$ref": "#/$defs/ObserverSection3",
+          "default": {
+            "defaults": true,
+            "disable": [],
+            "enabled": true,
+            "rules": []
+          }
+        },
+        "forecast": {
+          "$ref": "#/$defs/ObserverSection2",
+          "default": {
+            "defaults": true,
+            "disable": [],
+            "enabled": true,
+            "rules": []
+          }
+        },
+        "incidents": {
+          "$ref": "#/$defs/IncidentConfig",
+          "default": {
+            "cooldown": "2m",
+            "max_members": 64,
+            "min_severity": "warning"
+          }
+        },
+        "shift": {
+          "$ref": "#/$defs/ObserverSection4",
+          "default": {
+            "defaults": true,
+            "disable": [],
+            "enabled": true,
+            "rules": []
+          }
+        },
+        "threshold": {
+          "$ref": "#/$defs/ObserverSection",
+          "default": {
+            "defaults": true,
+            "disable": [],
+            "enabled": true,
+            "rules": []
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "PrivacySettings": {
+      "type": "object",
+      "properties": {
+        "allowed_destinations": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "entropy_min_length": {
+          "type": "integer",
+          "format": "uint",
+          "default": 28,
+          "minimum": 0
+        },
+        "entropy_threshold": {
+          "type": "number",
+          "format": "double",
+          "default": 4.0
+        },
+        "external_upload": {
+          "type": "boolean",
+          "default": false
+        },
+        "extra_secret_keys": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "high_entropy": {
+          "type": "boolean",
+          "default": true
+        },
+        "mask_emails": {
+          "type": "boolean",
+          "default": false
+        },
+        "mask_ip_addresses": {
+          "type": "boolean",
+          "default": false
+        },
+        "redact_secrets": {
+          "type": "boolean",
+          "default": true
+        }
+      },
+      "additionalProperties": false
+    },
+    "RecorderConfig": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "keep": {
+          "type": "integer",
+          "format": "uint32",
+          "default": 3,
+          "minimum": 0
+        },
+        "max_bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "default": 67108864,
+          "minimum": 0
+        },
+        "path": {
+          "type": "string",
+          "default": "/var/lib/sysora/trace.jsonl"
+        }
+      },
+      "additionalProperties": false
+    },
+    "SamplingSettings": {
+      "type": "object",
+      "properties": {
+        "budget_per_window": {
+          "type": "integer",
+          "format": "uint32",
+          "default": 1000,
+          "minimum": 0
+        },
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "max_one_in": {
+          "type": "integer",
+          "format": "uint32",
+          "default": 1024,
+          "minimum": 0
+        },
+        "max_sources": {
+          "type": "integer",
+          "format": "uint",
+          "default": 64,
+          "minimum": 0
+        },
+        "window": {
+          "type": "string",
+          "default": "10s"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Severity": {
+      "type": "string",
+      "enum": [
+        "info",
+        "warning",
+        "critical"
+      ]
+    },
+    "ShiftRule": {
+      "type": "object",
+      "properties": {
+        "baseline": {
+          "type": "integer",
+          "format": "uint",
+          "default": 60,
+          "minimum": 0
+        },
+        "clear_after": {
+          "type": "integer",
+          "format": "uint32",
+          "default": 3,
+          "minimum": 0
+        },
+        "critical_h": {
+          "type": "number",
+          "format": "double",
+          "default": 16.0
+        },
+        "description": {
+          "type": "string",
+          "default": ""
+        },
+        "direction": {
+          "$ref": "#/$defs/Direction",
+          "default": "up"
+        },
+        "domain": {
+          "$ref": "#/$defs/Domain",
+          "default": "other"
+        },
+        "drift": {
+          "type": "number",
+          "format": "double",
+          "default": 0.5
+        },
+        "id": {
+          "type": "string",
+          "default": ""
+        },
+        "labels": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "metric": {
+          "type": "string",
+          "default": ""
+        },
+        "min_scale": {
+          "type": "number",
+          "format": "double",
+          "default": 1.0
+        },
+        "raise_after": {
+          "type": "integer",
+          "format": "uint32",
+          "default": 3,
+          "minimum": 0
+        },
+        "recent": {
+          "type": "integer",
+          "format": "uint",
+          "default": 12,
+          "minimum": 0
+        },
+        "warning_h": {
+          "type": "number",
+          "format": "double",
+          "default": 8.0
+        }
+      },
+      "additionalProperties": false
+    },
+    "Signal": {
+      "type": "string",
+      "enum": [
+        "latest",
+        "delta",
+        "onset"
+      ]
+    },
+    "SinkConfig": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "stdout"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "keep": {
+              "type": "integer",
+              "format": "uint32",
+              "default": 3,
+              "minimum": 0
+            },
+            "kind": {
+              "type": "string",
+              "const": "file"
+            },
+            "max_bytes": {
+              "type": "integer",
+              "format": "uint64",
+              "default": 67108864,
+              "minimum": 0
+            },
+            "path": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "path"
+          ]
+        }
+      ]
+    },
+    "StatusConfig": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "path": {
+          "type": "string",
+          "default": "/run/sysora/status.json"
+        }
+      },
+      "additionalProperties": false
+    },
+    "StoreConfig": {
+      "type": "object",
+      "properties": {
+        "capacity_per_series": {
+          "type": "integer",
+          "format": "uint",
+          "default": 360,
+          "minimum": 1
+        },
+        "max_series": {
+          "type": "integer",
+          "format": "uint",
+          "default": 4096,
+          "minimum": 0
+        },
+        "stale_after": {
+          "type": "string",
+          "default": "10m"
+        }
+      },
+      "additionalProperties": false
+    },
+    "ThresholdRule": {
+      "type": "object",
+      "properties": {
+        "clear_after": {
+          "type": "integer",
+          "format": "uint32",
+          "default": 3,
+          "minimum": 0
+        },
+        "comparison": {
+          "$ref": "#/$defs/Comparison"
+        },
+        "critical": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "default": null
+        },
+        "description": {
+          "type": "string"
+        },
+        "domain": {
+          "$ref": "#/$defs/Domain"
+        },
+        "id": {
+          "type": "string"
+        },
+        "labels": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "metric": {
+          "type": "string"
+        },
+        "raise_after": {
+          "type": "integer",
+          "format": "uint32",
+          "default": 3,
+          "minimum": 0
+        },
+        "signal": {
+          "$ref": "#/$defs/Signal",
+          "default": "latest"
+        },
+        "warning": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "default": null
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "description",
+        "metric",
+        "domain",
+        "comparison"
+      ]
+    },
+    "TrustSettings": {
+      "type": "object",
+      "properties": {
+        "keys": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "require_signed_models": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

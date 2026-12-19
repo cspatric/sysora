@@ -12,9 +12,11 @@ publish.workspace = true
 readme = "README.md"
 
 [features]
+schema = ["dep:schemars"]
 sign = []
 
 [dependencies]
+schemars = { workspace = true, optional = true }
 ed25519-compact.workspace = true
 serde.workspace = true
 sha2.workspace = true

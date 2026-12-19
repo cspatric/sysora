@@ -26,6 +26,7 @@ const ROOT_LABEL: &str = "root";
 const PRESSURE_RESOURCES: [&str; 3] = ["cpu", "memory", "io"];
 const MICROSECONDS_PER_SECOND: f64 = 1_000_000.0;
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct CgroupSettings {

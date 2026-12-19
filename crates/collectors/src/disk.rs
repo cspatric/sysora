@@ -30,6 +30,7 @@ const SERIES: [&Metric; 8] = [
     &DISK_WRITE_LATENCY_SECONDS,
 ];
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct DiskSettings {

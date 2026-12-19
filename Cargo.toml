@@ -23,6 +23,7 @@ sysora-observers = { path = "crates/observers" }
 sysora-prompt = { path = "crates/prompt" }
 sysora-redact = { path = "crates/redact" }
 sysora-registry = { path = "crates/registry" }
+sysora-schema = { path = "crates/schema" }
 sysora-telemetry = { path = "crates/telemetry" }
 sysora-trust = { path = "crates/trust" }
 
@@ -37,6 +38,7 @@ serde_json = "1.0"
 sha2 = "0.11"
 signal-hook = "0.4"
 tempfile = "3.27"
+schemars = { version = "1.2", default-features = false, features = ["derive", "std"] }
 ureq = { version = "3.6", default-features = false, features = ["rustls"] }
 thiserror = "2.0"
 toml = "1.2"

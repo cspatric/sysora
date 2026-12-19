@@ -11,11 +11,13 @@ pub const OVERFLOW_SOURCE: &str = "other";
 
 const MAX_CATCH_UP: u32 = 32;
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct SamplingSettings {
     pub enabled: bool,
     #[serde(with = "sysora_telemetry::duration::text")]
+    #[cfg_attr(feature = "schema", schemars(with = "String"))]
     pub window: Duration,
     pub budget_per_window: u32,
     pub max_sources: usize,
@@ -70,6 +72,7 @@ pub enum Decision {
     Drop,
 }
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SourceState {
     pub source: String,
@@ -81,6 +84,7 @@ pub struct SourceState {
     pub window_accepted: u64,
 }
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SamplingSnapshot {
     #[serde(default)]

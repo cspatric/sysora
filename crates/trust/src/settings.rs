@@ -14,6 +14,7 @@ pub enum TrustProblem {
     Key { index: usize, source: KeyError },
 }
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct TrustSettings {

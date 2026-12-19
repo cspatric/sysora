@@ -6,10 +6,12 @@ use sysora_telemetry::Timestamp;
 
 use crate::{Domain, Finding, Phase, Severity, Subject};
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct IncidentConfig {
     #[serde(with = "sysora_telemetry::duration::text")]
+    #[cfg_attr(feature = "schema", schemars(with = "String"))]
     pub cooldown: Duration,
     pub min_severity: Severity,
     pub max_members: usize,
