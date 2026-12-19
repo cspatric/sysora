@@ -2,7 +2,8 @@ use std::io::{self, Write};
 use std::time::Duration;
 
 use sysora_agent::{
-    GovernorStatus, Level as GovernorLevel, Reload, ReloadOutcome, StatusReport, WindowSummary,
+    BaselineStatus, GovernorStatus, Level as GovernorLevel, Reload, ReloadOutcome, StatusReport,
+    WindowSummary,
 };
 use sysora_telemetry::{Timestamp, lossy_f64};
 
@@ -95,6 +96,37 @@ pub(super) fn write_summary(
     }
     if let Some(names) = shed(governor) {
         writeln!(out, "             stopped by the governor: {names}")?;
+    }
+    Ok(())
+}
+
+pub(super) fn write_history(out: &mut dyn Write, report: &StatusReport) -> io::Result<()> {
+    let Some(history) = &report.history else {
+        return Ok(());
+    };
+    let suspended = if history.tiers_suspended { ", suspended by the governor" } else { "" };
+    writeln!(
+        out,
+        "history      {} series in {} buckets, {} of at most {}{suspended}",
+        history.tiers_series,
+        history.tiers_buckets,
+        render::bytes(lossy_f64(history.tiers_bytes)),
+        render::bytes(lossy_f64(history.tiers_declared_bytes))
+    )?;
+    let baselines = match &history.baselines {
+        BaselineStatus::Disabled => return Ok(()),
+        BaselineStatus::Missing => "no file yet".to_owned(),
+        BaselineStatus::Loaded { series, buckets, saved_at } => {
+            format!(
+                "loaded {series} series and {buckets} buckets saved at {}",
+                render::utc(*saved_at)
+            )
+        }
+        BaselineStatus::Ignored { reason } => format!("the file was ignored: {reason}"),
+    };
+    writeln!(out, "             baselines: {baselines}, {} saves", history.baseline_saves)?;
+    if let Some(error) = &history.baseline_last_error {
+        writeln!(out, "             the last save failed: {error}")?;
     }
     Ok(())
 }
@@ -320,15 +352,15 @@ mod tests {
     use std::time::Duration;
 
     use sysora_agent::{
-        Agent, CapReport, Level as GovernorLevel, Reload, ReloadOutcome, ReloadStatus, SinkFlow,
-        StatusFile, StatusReport,
+        Agent, BaselineStatus, CapReport, Level as GovernorLevel, Reload, ReloadOutcome,
+        ReloadStatus, SinkFlow, StatusFile, StatusReport,
     };
     use sysora_collectors::Pause;
     use sysora_telemetry::Timestamp;
 
     use super::{
-        checks, stopped, write_caps, write_flow, write_reload, write_schedule, write_stages,
-        write_summary,
+        checks, stopped, write_caps, write_flow, write_history, write_reload, write_schedule,
+        write_stages, write_summary,
     };
     use crate::commands::doctor::{Check, Level};
     use crate::testing::{Host, at};
@@ -557,6 +589,29 @@ mod tests {
             restart_required: restart.iter().map(|name| (*name).to_owned()).collect(),
             error: error.map(str::to_owned),
         }
+    }
+
+    #[test]
+    fn the_history_line_shows_the_tiers_and_what_became_of_the_baseline_file() {
+        let host = Host::new();
+        let mut report = calm_report(&host);
+        let shown = text(|out| write_history(out, &report));
+        assert!(shown.starts_with("history      "), "{shown}");
+        assert!(shown.contains("series in"), "{shown}");
+        assert!(!shown.contains("baselines:"), "{shown}");
+        let mut history = report.history.clone().unwrap();
+        history.baselines = BaselineStatus::Ignored {
+            reason: "the content does not match its checksum".to_owned(),
+        };
+        history.tiers_suspended = true;
+        history.baseline_last_error = Some("permission denied".to_owned());
+        report.history = Some(history);
+        let shown = text(|out| write_history(out, &report));
+        assert!(shown.contains("suspended by the governor"), "{shown}");
+        assert!(shown.contains("the file was ignored: the content does not match"), "{shown}");
+        assert!(shown.contains("the last save failed: permission denied"), "{shown}");
+        report.history = None;
+        assert_eq!(text(|out| write_history(out, &report)), "");
     }
 
     #[test]

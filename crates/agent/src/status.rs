@@ -11,8 +11,8 @@ use sysora_observers::{Incident, ObserverStats};
 use sysora_telemetry::{CapabilityReport, CapabilityState, Reason, Timestamp};
 
 use crate::{
-    Change, GovernorReport, ModelsStatus, RecorderStatus, ReloadStatus, SinkFlow, SinkStatus,
-    StageReport, StatusError, TickReport,
+    Change, GovernorReport, HistoryStatus, ModelsStatus, RecorderStatus, ReloadStatus, SinkFlow,
+    SinkStatus, StageReport, StatusError, TickReport,
 };
 
 const STALE_AFTER_INTERVALS: u32 = 3;
@@ -193,6 +193,8 @@ pub struct StatusReport {
     pub stopped_reason: Option<String>,
     #[serde(default)]
     pub reload: Option<ReloadStatus>,
+    #[serde(default)]
+    pub history: Option<HistoryStatus>,
 }
 
 impl StatusReport {
@@ -312,6 +314,7 @@ mod tests {
             caps: Vec::new(),
             stopped_reason: None,
             reload: None,
+            history: None,
         }
     }
 

@@ -2,6 +2,7 @@
 
 mod agent;
 mod announce;
+mod bounds;
 mod budget;
 mod cadence;
 mod caps;
@@ -9,6 +10,7 @@ mod config;
 mod error;
 mod flow;
 mod governor;
+mod history;
 mod jsonl;
 mod meter;
 pub mod metric;
@@ -28,6 +30,7 @@ mod tick;
 mod trace;
 
 pub use agent::{Agent, AgentBuilder, Exit};
+pub use bounds::{Bound, BoundKind, POINT_BYTES, bounds, declared_memory_bytes};
 pub use budget::{BudgetConfig, BudgetProblem};
 pub use cadence::{Cadence, MAX_MULTIPLE, ScheduleConfig, ScheduleProblem, SourceOverride};
 pub use config::{
@@ -42,6 +45,10 @@ pub use flow::{
 pub use governor::{
     Change, ExitRequest, Governor, GovernorReport, Level, Limits, Pressure, Reading, Stretch,
     WindowSummary,
+};
+pub use history::{
+    BASELINE_SCHEMA, BaselineError, BaselineSettings, BaselineStatus, HistoryStatus,
+    MAX_BASELINE_BYTES, TierSettings, encode as encode_baselines,
 };
 pub use jsonl::{JsonLinesSink, RotatingFile};
 pub use models::ModelsStatus;

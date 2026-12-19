@@ -5,6 +5,7 @@ use crate::status::CapReport;
 
 pub(crate) const STORE_SERIES: &str = "store.max_series";
 pub(crate) const STORE_OWNER_QUOTA: &str = "store.owner_quota";
+pub(crate) const TIER_SERIES: &str = "store.tiers.max_series";
 pub(crate) const SINK_QUEUE: &str = "flow.sink_queue_records";
 pub(crate) const FILESYSTEM_MOUNTS: &str = "collectors.filesystem.max_mounts";
 pub(crate) const CGROUP_CGROUPS: &str = "collectors.cgroup.max_cgroups";

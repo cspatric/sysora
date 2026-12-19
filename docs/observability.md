@@ -199,7 +199,17 @@ A round has five stages: `collect` (the collectors), `store` (ingest and evictio
 | --- | --- | --- | --- |
 | `agent.model_inferences_total` | counter | `count` | Inferences of a model that produced a score, with the label `model`. |
 | `agent.model_latency_seconds` | gauge | `seconds` | How long the model observer took in the last round in which it ran an inference, with the label `model`. It covers reading the window and the inference. A round without an inference gives no value. |
-| `agent.caps_hit_total` | counter | `count` | Items that a cap refused or left out, counted in every round, with the label `cap`: `store.max_series`, `flow.sink_queue_records`, `collectors.filesystem.max_mounts`, `collectors.cgroup.max_cgroups`, `collectors.disk.max_devices` and `collectors.network.max_interfaces`. The status file lists each cap with its limit. |
+| `agent.caps_hit_total` | counter | `count` | Items that a cap refused or left out, counted in every round, with the label `cap`: `store.max_series`, `flow.sink_queue_records`, `collectors.filesystem.max_mounts`, `collectors.cgroup.max_cgroups`, `collectors.disk.max_devices`, `collectors.network.max_interfaces`, `store.owner_quota` when a quota is set and `store.tiers.max_series` when tiers are on. The status file lists each cap with its limit. |
+
+#### History tiers and baselines
+
+| Metric | Kind | Unit | Meaning |
+| --- | --- | --- | --- |
+| `agent.tier_series` | gauge | `count` | Series that have tier buckets. Absent when `store.tiers.enabled` is false. |
+| `agent.tier_bytes` | gauge | `bytes` | Bytes held by the tier buckets that exist now, at 32 bytes a bucket. The most it can reach is in the status file as `tiers_declared_bytes`. |
+| `agent.baseline_saves_total` | counter | `count` | Times the baselines were written to disk. Absent when `store.baselines.enabled` is false. |
+
+The `history` section of the status file also has the state of the baseline file: `disabled`, `missing`, `loaded` with its series, buckets and time, or `ignored` with the reason, and the last error of a save.
 
 #### Configuration reloads
 

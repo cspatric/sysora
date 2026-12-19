@@ -75,6 +75,27 @@ sys = "/sys"
 capacity_per_series = 360
 max_series = 4096
 stale_after = "10m"
+owner_quota = 0
+
+[store.tiers]
+enabled = true
+metrics = [
+    "mem.available_bytes",
+    "mem.used_percent",
+    "swap.used_percent",
+    "fs.avail_bytes",
+    "fs.used_percent",
+    "fs.inodes_used_percent",
+    "cpu.usage_percent",
+    "load.per_core_1m",
+    "agent.memory_rss_bytes",
+]
+max_series = 64
+
+[store.baselines]
+enabled = false
+path = "/var/lib/sysora/baselines.bin"
+save_every = "10m"
 
 [collectors]
 enabled = [
@@ -290,7 +311,33 @@ The store keeps recent points of every series in bounded ring buffers. Observers
 | `max_series` | integer, above 0 | `4096` | Series kept. A sample for a new series over the limit is rejected and counted in `agent.samples_rejected_total`. |
 | `stale_after` | duration | `"10m"` | A series with no new point for this long is dropped. A finding on a series that stops reporting is cleared with the summary "stopped reporting" when the series leaves the store. At least three times `agent.interval`. |
 
+| `owner_quota` | integer, 0 or more | `0` | Series that one source may hold. Each collector, the observers and the agent itself are owners. A sample for a new series over the quota is rejected and counted in `agent.caps_hit_total` with the cap `store.owner_quota`, and the other owners are not affected. `0` sets no quota. |
+
 At the defaults the points of all series take at most 360 × 4096 × 16 bytes, about 22.5 MiB, because a point is 16 bytes. That is an upper bound computed from the type, not a measurement of the agent's resident memory.
+
+### `store.tiers`
+
+Coarser history for a short list of series, kept next to the raw ring buffers. Each bucket holds the minimum, the maximum, the sum and the count of the points in it, so a mean is exact and a short spike is not averaged away. There are two resolutions: 1 minute buckets for 24 hours, and 10 minute buckets for 7 days.
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `enabled` | boolean | `true` | Keep the tiers. Their memory is reserved only as buckets fill. |
+| `metrics` | list of metric names | the nine in the block above | Metrics that get tiers. Every series of a listed metric is tracked, up to `max_series`. |
+| `max_series` | integer, above 0 | `64` | Tier series kept. A series over the limit is not tiered and is counted in `agent.caps_hit_total` with the cap `store.tiers.max_series`. |
+
+A bucket takes 32 bytes, so the most that 64 series can hold is 64 × (1440 + 1008) × 32 bytes, 4.78 MiB, which is checked when the file is loaded and shown in the status file. The governor suspends the tiers at the Minimal and Safe levels: nothing is recorded and nothing is saved while they are suspended, and the status file says so. The [budgets page](budgets.md) explains why the layout is not the one of the first plan.
+
+### `store.baselines`
+
+Saves the tiers to a file so that the history survives a restart, and loads it at start. It is off by default because the agent of a regular user cannot write `/var/lib/sysora`.
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `enabled` | boolean | `false` | Load the file at start and save it while running and when the agent stops. It needs `store.tiers.enabled`. |
+| `path` | path | `"/var/lib/sysora/baselines.bin"` | The file. It is written to `<path>.tmp` and renamed, so a crash never leaves half a file. The unit of the repository has this directory as its `StateDirectory`. |
+| `save_every` | duration, at least `"1m"` | `"10m"` | How often to save. |
+
+The file has a header with its schema and a SHA-256 of its content, and the agent reads at most 32 MiB of it. A file that is missing, damaged, written by another schema, or kept for other resolutions is not used: the agent starts with empty tiers and the status file says which of the four it was and why. The agent does not delete it, and the next save replaces it. A baseline file is a copy of values of the host, so it should be as private as the records are. It is not a trace and `sysora replay` does not read it.
 
 ## `collectors`
 

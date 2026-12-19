@@ -35,6 +35,9 @@ pub const CAPS_HIT_TOTAL: Metric = Metric::counter("agent.caps_hit_total", Unit:
 pub const RELOADS_TOTAL: Metric = Metric::counter("agent.reloads_total", Unit::Count);
 pub const RELOAD_FAILURES_TOTAL: Metric =
     Metric::counter("agent.reload_failures_total", Unit::Count);
+pub const TIER_SERIES: Metric = Metric::gauge("agent.tier_series", Unit::Count);
+pub const TIER_BYTES: Metric = Metric::gauge("agent.tier_bytes", Unit::Bytes);
+pub const BASELINE_SAVES_TOTAL: Metric = Metric::counter("agent.baseline_saves_total", Unit::Count);
 
 static ALL: &[Metric] = &[
     TICK_DURATION_SECONDS,
@@ -61,6 +64,9 @@ static ALL: &[Metric] = &[
     CAPS_HIT_TOTAL,
     RELOADS_TOTAL,
     RELOAD_FAILURES_TOTAL,
+    TIER_SERIES,
+    TIER_BYTES,
+    BASELINE_SAVES_TOTAL,
 ];
 
 pub fn catalog() -> &'static [Metric] {
@@ -103,6 +109,12 @@ pub(crate) struct GovernorVitals {
     pub(crate) transitions: u64,
 }
 
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct TierVitals {
+    pub(crate) series: usize,
+    pub(crate) bytes: usize,
+}
+
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Vitals {
     pub(crate) last_tick: Option<LastTick>,
@@ -118,6 +130,8 @@ pub(crate) struct Vitals {
     pub(crate) sources_paused: usize,
     pub(crate) reloads: u64,
     pub(crate) reload_failures: u64,
+    pub(crate) tiers: Option<TierVitals>,
+    pub(crate) baseline_saves: Option<u64>,
     pub(crate) labeled: Vec<Labeled>,
 }
 
@@ -139,6 +153,13 @@ impl Vitals {
         if let Some(last) = self.last_tick {
             samples.push(Sample::new(&TICK_DURATION_SECONDS, last.duration.as_secs_f64(), at));
             samples.push(Sample::new(&COLLECTOR_ERRORS, count_as_f64(last.collector_errors), at));
+        }
+        if let Some(tiers) = self.tiers {
+            samples.push(Sample::new(&TIER_SERIES, count_as_f64(tiers.series), at));
+            samples.push(Sample::new(&TIER_BYTES, count_as_f64(tiers.bytes), at));
+        }
+        if let Some(saves) = self.baseline_saves {
+            samples.push(Sample::new(&BASELINE_SAVES_TOTAL, lossy_f64(saves), at));
         }
         if let Some(governor) = self.governor {
             samples.push(Sample::new(&GOVERNOR_LEVEL, f64::from(governor.level), at));
@@ -163,7 +184,7 @@ mod tests {
     use super::{
         BUDGET_RATIO, CAPS_HIT_TOTAL, COMPONENT_CPU_PERCENT, GovernorVitals, Labeled, LastTick,
         MODEL_INFERENCES_TOTAL, MODEL_LATENCY_SECONDS, SINK_DROPPED_TOTAL, SINK_LATENCY_SECONDS,
-        SINK_QUEUE_DEPTH, STAGE_DURATION_SECONDS, Vitals, catalog,
+        SINK_QUEUE_DEPTH, STAGE_DURATION_SECONDS, TierVitals, Vitals, catalog,
     };
 
     fn names(vitals: &Vitals) -> BTreeSet<String> {
@@ -191,6 +212,8 @@ mod tests {
         Vitals {
             last_tick: Some(LastTick { duration: Duration::from_millis(250), collector_errors: 1 }),
             governor: Some(GovernorVitals { level: 1, transitions: 2 }),
+            tiers: Some(TierVitals { series: 3, bytes: 4_096 }),
+            baseline_saves: Some(2),
             labeled,
             ..Vitals::default()
         }
@@ -238,6 +261,8 @@ mod tests {
             sources_paused: 3,
             reloads: 4,
             reload_failures: 1,
+            tiers: Some(TierVitals { series: 6, bytes: 2_048 }),
+            baseline_saves: Some(8),
             labeled: Vec::new(),
         };
         let samples = vitals.samples(Timestamp::from_unix_millis(5_000));
@@ -259,6 +284,9 @@ mod tests {
         assert_eq!(value("agent.sources_paused"), Some(3.0));
         assert_eq!(value("agent.reloads_total"), Some(4.0));
         assert_eq!(value("agent.reload_failures_total"), Some(1.0));
+        assert_eq!(value("agent.tier_series"), Some(6.0));
+        assert_eq!(value("agent.tier_bytes"), Some(2_048.0));
+        assert_eq!(value("agent.baseline_saves_total"), Some(8.0));
         assert!(samples.iter().all(|sample| sample.at == Timestamp::from_unix_millis(5_000)));
     }
 

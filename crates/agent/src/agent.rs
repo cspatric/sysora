@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use sysora_cloud::{Environment, Sources};
 use sysora_collectors::{CapabilityChange, CollectorSet, Discontinuity};
-use sysora_event_engine::SeriesStore;
+use sysora_event_engine::{Quotas, SeriesStore, TierStore};
 use sysora_models::ModelEntry;
 use sysora_observers::{
     Finding, Incident, IncidentChange, IncidentEvent, IncidentTracker, Observer, ObserverStats,
@@ -17,10 +17,11 @@ use tracing::{debug, info, warn};
 
 use crate::announce::finding_of;
 use crate::caps::{self, Caps};
+use crate::history::{self, Baselines};
 use crate::meter::SelfMeter;
 use crate::metric::{
     BUDGET_RATIO, GovernorVitals, Labeled, LastTick, MODEL_INFERENCES_TOTAL, MODEL_LATENCY_SECONDS,
-    SINK_DROPPED_TOTAL, SINK_LATENCY_SECONDS, SINK_QUEUE_DEPTH, Vitals,
+    SINK_DROPPED_TOTAL, SINK_LATENCY_SECONDS, SINK_QUEUE_DEPTH, TierVitals, Vitals,
 };
 use crate::models::MODEL_PREFIX;
 use crate::planner::Planner;
@@ -41,7 +42,7 @@ mod reload;
 
 const AGENT_OWNER: &str = "agent";
 const OBSERVERS_OWNER: &str = "observers";
-const RECENT_CHANGES: usize = 16;
+pub(crate) const RECENT_CHANGES: usize = 16;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Exit {
@@ -109,6 +110,7 @@ impl AgentBuilder {
         if let Some(header) = &replay {
             config.agent.interval = header.interval();
             config.sinks.clear();
+            config.store.baselines.enabled = false;
             config.status.enabled = false;
             config.recorder.enabled = false;
             config.budget.governor = false;
@@ -149,7 +151,7 @@ impl AgentBuilder {
             })
             .transpose()?;
         let mut collectors = config.collectors.build();
-        let mut store = SeriesStore::new(config.store.limits());
+        let (mut store, tiers, baselines) = history_of(&config)?;
         let mut planner =
             Planner::new(collectors.sources(), &config.schedule, config.agent.interval);
         planner.apply(Level::Normal, &mut collectors, &mut store);
@@ -186,6 +188,8 @@ impl AgentBuilder {
             stopped_reason: None,
             reloader,
             reload: ReloadState::default(),
+            tiers,
+            baselines,
             retired: Retired::default(),
             model_entries: models.entries,
             configured_observers,
@@ -238,6 +242,8 @@ pub struct Agent {
     stopped_reason: Option<String>,
     reloader: Option<ReloadSource>,
     reload: ReloadState,
+    tiers: Option<TierStore>,
+    baselines: Baselines,
     retired: Retired,
     model_entries: Vec<ModelEntry>,
     configured_observers: usize,
@@ -377,6 +383,9 @@ impl Agent {
         }
         let discontinuities = interruptions.len();
         self.ingest(samples, owners);
+        if let Some(tiers) = &mut self.tiers {
+            history::record(tiers, samples);
+        }
         let mut store_lap = storing.lap();
         let evaluating = Stopwatch::start();
         let update = Update::new(at, samples, &self.store).max_age(interval + interval / 2);
@@ -446,6 +455,9 @@ impl Agent {
         self.caps.raise_to(caps::STORE_SERIES, totals.rejected_by_series_limit);
         self.caps.raise_to(caps::STORE_OWNER_QUOTA, totals.rejected_by_owner_quota);
         self.caps.raise_to(caps::SINK_QUEUE, self.publisher.dropped());
+        if let Some(tiers) = &self.tiers {
+            self.caps.raise_to(caps::TIER_SERIES, tiers.totals().rejected_series);
+        }
     }
 
     fn settle(&mut self, at: Timestamp, report: &mut TickReport) {
@@ -462,6 +474,9 @@ impl Agent {
             report.findings += emitted.findings;
             report.incident_events += emitted.incident_events;
             report.sink_errors += emitted.sink_errors;
+        }
+        if let Some(tiers) = &self.tiers {
+            self.baselines.save_if_due(tiers, at);
         }
         self.last_tick = Some(*report);
         let writing = Stopwatch::start();
@@ -492,6 +507,13 @@ impl Agent {
 
     fn apply_level(&mut self, level: Level) {
         let applied = self.planner.apply(level, &mut self.collectors, &mut self.store);
+        if let Some(tiers) = &mut self.tiers {
+            if level.keeps_tiers() {
+                tiers.resume();
+            } else {
+                tiers.suspend();
+            }
+        }
         let pause_models = !level.runs_models();
         if pause_models != self.models_paused {
             self.pipeline.set_paused(MODEL_PREFIX, pause_models);
@@ -538,6 +560,9 @@ impl Agent {
 
     pub fn stop(&mut self) {
         self.publisher.flush();
+        if let Some(tiers) = &self.tiers {
+            self.baselines.save(tiers, Timestamp::now());
+        }
         self.write_status(Timestamp::now(), false);
         info!(ticks = self.ticks, "the agent stopped");
     }
@@ -576,6 +601,11 @@ impl Agent {
             sources_paused: self.paused_sources(),
             reloads: self.reload.status.attempts,
             reload_failures: self.reload.status.failures,
+            tiers: self.tiers.as_ref().map(|tiers| TierVitals {
+                series: tiers.series_count(),
+                bytes: tiers.used_bytes(),
+            }),
+            baseline_saves: self.baselines.saves(),
             labeled,
         }
     }
@@ -700,6 +730,7 @@ impl Agent {
             caps: self.caps.reports(),
             stopped_reason: self.stopped_reason.clone(),
             reload: (self.reload.status.attempts > 0).then(|| self.reload.status.clone()),
+            history: self.tiers.as_ref().map(|tiers| self.baselines.report(tiers)),
         }
     }
 
@@ -710,7 +741,10 @@ impl Agent {
                 cpu: self.meter.measures_cpu(),
                 memory: self.meter.measures_memory(),
             },
-            shed: Shed { models: self.models_paused, tiers: false },
+            shed: Shed {
+                models: self.models_paused,
+                tiers: self.tiers.as_ref().is_some_and(TierStore::is_suspended),
+            },
             recent: self.changes.iter().cloned().collect(),
         }
     }
@@ -750,6 +784,22 @@ impl fmt::Debug for Agent {
     }
 }
 
+fn history_of(config: &Config) -> Result<(SeriesStore, Option<TierStore>, Baselines), AgentError> {
+    let mut store = SeriesStore::new(config.store.limits());
+    if config.store.owner_quota > 0 {
+        store.set_quotas(Quotas::per_owner(config.store.owner_quota));
+    }
+    let mut tiers = config
+        .store
+        .tiers
+        .enabled
+        .then(|| TierStore::new(config.store.tiers.tier_config()))
+        .transpose()
+        .map_err(|error| ConfigError::Invalid(crate::ConfigProblem::Tiers(error.to_string())))?;
+    let baselines = Baselines::start(&config.store.baselines, tiers.as_mut(), Timestamp::now());
+    Ok((store, tiers, baselines))
+}
+
 fn resource_of(environment: &Environment) -> Resource {
     let mut resource: Resource = environment
         .labels()
@@ -771,6 +821,12 @@ fn declare_caps(caps: &mut Caps, config: &Config) {
     let limit = |value: usize| u64::try_from(value).unwrap_or(u64::MAX);
     caps.declare(caps::STORE_SERIES, limit(config.store.max_series));
     caps.declare(caps::SINK_QUEUE, limit(config.flow.sink_queue_records));
+    if config.store.owner_quota > 0 {
+        caps.declare(caps::STORE_OWNER_QUOTA, limit(config.store.owner_quota));
+    }
+    if config.store.tiers.enabled {
+        caps.declare(caps::TIER_SERIES, limit(config.store.tiers.max_series));
+    }
     let collectors = &config.collectors;
     caps.declare(caps::FILESYSTEM_MOUNTS, limit(collectors.filesystem.max_mounts));
     caps.declare(caps::CGROUP_CGROUPS, limit(collectors.cgroup.max_cgroups));

@@ -9,7 +9,11 @@ use sysora_event_engine::StoreLimits;
 use sysora_host::HostPaths;
 use sysora_observers::ObserversConfig;
 
-use crate::{BudgetConfig, ConfigError, ConfigProblem, FlowConfig, ScheduleConfig};
+use crate::history::MINIMUM_SAVE_EVERY;
+use crate::{
+    BaselineSettings, BudgetConfig, ConfigError, ConfigProblem, FlowConfig, ScheduleConfig,
+    TierSettings,
+};
 
 const MINIMUM_INTERVAL: Duration = Duration::from_secs(1);
 const LOG_LEVELS: [&str; 5] = ["error", "warn", "info", "debug", "trace"];
@@ -34,6 +38,9 @@ pub struct StoreConfig {
     pub max_series: usize,
     #[serde(with = "sysora_telemetry::duration::text")]
     pub stale_after: Duration,
+    pub owner_quota: usize,
+    pub tiers: TierSettings,
+    pub baselines: BaselineSettings,
 }
 
 impl Default for StoreConfig {
@@ -43,6 +50,9 @@ impl Default for StoreConfig {
             capacity_per_series: defaults.capacity_per_series,
             max_series: defaults.max_series,
             stale_after: Duration::from_secs(600),
+            owner_quota: 0,
+            tiers: TierSettings::default(),
+            baselines: BaselineSettings::default(),
         }
     }
 }
@@ -211,6 +221,20 @@ impl Config {
         }
         if self.store.stale_after < self.agent.interval * 3 {
             return Err(ConfigProblem::StaleTooShort);
+        }
+        if self.store.tiers.enabled {
+            self.store.tiers.validate().map_err(|error| ConfigProblem::Tiers(error.to_string()))?;
+        }
+        if self.store.baselines.enabled {
+            if self.store.baselines.path.as_os_str().is_empty() {
+                return Err(ConfigProblem::EmptyBaselinePath);
+            }
+            if self.store.baselines.save_every < MINIMUM_SAVE_EVERY {
+                return Err(ConfigProblem::BaselineSaveTooOften);
+            }
+            if !self.store.tiers.enabled {
+                return Err(ConfigProblem::BaselinesNeedTiers);
+            }
         }
         for sink in &self.sinks {
             if let SinkConfig::File { path, max_bytes, .. } = sink {
