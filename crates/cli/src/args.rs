@@ -87,6 +87,8 @@ pub enum Command {
     Replay(TraceArgs),
     #[command(about = "Summarise a recorded trace")]
     Trace(TraceArgs),
+    #[command(about = "Mask secrets in text read from standard input")]
+    Redact(RedactArgs),
     #[command(about = "Print the completion script of a shell")]
     Completions(CompletionsArgs),
     #[command(about = "Print the version")]
@@ -229,6 +231,69 @@ pub struct TraceArgs {
 #[derive(Debug, Args)]
 pub struct FormatArgs {
     #[arg(long, value_enum, default_value_t = Format::Text, help = "Output format")]
+    pub format: Format,
+}
+
+#[derive(Clone, Debug, Args)]
+#[allow(clippy::struct_excessive_bools)]
+pub struct RedactArgs {
+    #[arg(long, help = "Also mask IPv4 and IPv6 addresses")]
+    pub ips: bool,
+    #[arg(long, help = "Also mask e-mail addresses")]
+    pub emails: bool,
+    #[arg(long, help = "Do not mask long random looking strings")]
+    pub no_entropy: bool,
+    #[arg(
+        long,
+        value_name = "BITS",
+        value_parser = clap::value_parser!(f64),
+        help = "Entropy in bits per character that a string must reach (2.0 to 6.0, default: the configuration)"
+    )]
+    pub entropy_threshold: Option<f64>,
+    #[arg(
+        long,
+        value_name = "CHARS",
+        help = "Shortest string the entropy rule looks at (16 to 256, default: the configuration)"
+    )]
+    pub entropy_min_length: Option<usize>,
+    #[arg(
+        long = "secret-key",
+        value_name = "NAME",
+        help = "Also treat the values of this field name as secret, repeatable"
+    )]
+    pub secret_keys: Vec<String>,
+    #[arg(long, help = "Print nothing but the report and exit 1 when something would be masked")]
+    pub check: bool,
+    #[arg(long, help = "Do not print the report")]
+    pub quiet: bool,
+    #[arg(long, help = "Print the most frequent line templates instead of the text")]
+    pub fingerprint: bool,
+    #[arg(
+        long,
+        default_value_t = 10,
+        value_parser = clap::value_parser!(u64).range(1..=1_000),
+        value_name = "COUNT",
+        requires = "fingerprint",
+        help = "Templates to list with --fingerprint"
+    )]
+    pub top: u64,
+    #[arg(
+        long,
+        value_parser = clap::value_parser!(u32).range(1..),
+        value_name = "LINES",
+        help = "Keep at most this many lines per window and drop the rest, counted"
+    )]
+    pub sample_budget: Option<u32>,
+    #[arg(
+        long,
+        value_parser = sysora_telemetry::duration::parse,
+        default_value = "10s",
+        value_name = "DURATION",
+        requires = "sample_budget",
+        help = "Length of the window of --sample-budget"
+    )]
+    pub sample_window: Duration,
+    #[arg(long, value_enum, default_value_t = Format::Text, help = "Format of the report, and of the templates with --fingerprint")]
     pub format: Format,
 }
 

@@ -45,6 +45,7 @@ sysora [--config <PATH>] <COMMAND>
 | [`models list`](#models-list-models-verify-and-models-install) | List the models of the installed pack. |
 | [`models verify`](#models-list-models-verify-and-models-install) | Verify the SHA-256 digest of every model file. |
 | [`models install`](#models-install) | Verify a pack and copy it to the model directory. |
+| [`redact`](#redact) | Mask secrets in text from standard input. |
 | [`replay`](#replay-and-trace) | Run the analysis again over a recorded trace. |
 | [`trace`](#replay-and-trace) | Summarise a recorded trace. |
 | [`completions`](#completions) | Print the completion script of a shell. |
@@ -897,6 +898,42 @@ error: the pack does not verify, so nothing was installed: nano-contract: the di
 - The agent reads the pack once, when it starts. Restart it to use the new pack, see [Installing a model pack](deployment.md#installing-a-model-pack).
 
 **What it does not do.** It does not show who made a pack. The digests are in the pack's own manifest, so a pack whose files and manifest were both changed still verifies. The check finds a damaged copy, and nothing is signed. It downloads nothing: a pack comes from a directory that you provide, and `models pull` does not exist. It does not restart the agent.
+
+## `redact`
+
+```console
+$ sysora redact [--ips] [--emails] [--no-entropy] [--entropy-threshold <BITS>] [--entropy-min-length <CHARS>]
+                [--secret-key <NAME>]... [--check] [--quiet] [--format text|json]
+                [--fingerprint [--top <COUNT>]] [--sample-budget <LINES> [--sample-window <DURATION>]]
+```
+
+Reads standard input line by line, masks the secrets the way the agent masks its records, and writes the result to standard output. The report goes to standard error, so a pipe carries only text: `journalctl -u app | sysora redact | less`. The engine, what it detects and how it was measured are in the [`sysora-redact` README](../crates/redact/README.md), and the settings it starts from are the `[privacy]` table of the [configuration](configuration.md#privacy).
+
+A line that has nothing to mask is written as it was read, with its line ending. A line of more than 1 MiB is cut there and ends with `[TRUNCATED:<n> bytes]`. Bytes that are not UTF-8 are replaced with U+FFFD. A private key block is masked across its lines, and a block that never ends stays masked for 16 KiB. The command holds one line in memory at a time, plus the template table of `--fingerprint`, which is limited to 1024 templates.
+
+```console
+$ printf 'start\nAuthorization: Bearer abcdEFGH12345678xyz\nend\n' | sysora redact
+start
+Authorization: [REDACTED:bearer]
+end
+sysora redact: 3 lines, 1 changed, masked bearer 1
+```
+
+| Option | Meaning |
+| --- | --- |
+| `--ips` | Also mask IPv4 and IPv6 addresses, except loopback and unspecified ones. |
+| `--emails` | Also mask e-mail addresses. |
+| `--no-entropy` | Do not mask long random looking strings. |
+| `--entropy-threshold <BITS>` | Entropy a string must reach, 2.0 to 6.0. |
+| `--entropy-min-length <CHARS>` | Shortest string the entropy rule looks at, 16 to 256. |
+| `--secret-key <NAME>` | Also treat the values of this field name as secret. Repeatable. |
+| `--check` | Write no text. Exit 1 when something would be masked, 0 when nothing would, so a script or a pre-commit hook can stop on it. |
+| `--quiet` | Do not print the report. |
+| `--fingerprint` | Print the most frequent line templates instead of the text: a count, a 16 digit hash and the template, where numbers, addresses, timestamps, UUIDs and hexadecimal runs are placeholders. `--top <COUNT>` sets how many, 10 by default. The hash is stable across runs and hosts, see [the crate README](../crates/redact/README.md#log-fingerprints). |
+| `--sample-budget <LINES>` | Keep at most this many lines per window and drop the rest. The drops are counted in the report. `--sample-window <DURATION>` sets the window, 10 seconds by default. Lines are redacted before they are sampled, so a dropped line cannot break the masking of a private key block. |
+| `--format text\|json` | The format of the report, and of the templates with `--fingerprint`. The JSON report is one object: `lines`, `lines_changed`, `lines_dropped`, `masked` by kind and `truncated_bytes`. |
+
+The report never holds the masked text. Settings that are out of range, such as an entropy threshold of 1.0, fail before any input is read and exit with 1. An option that needs another, such as `--top` without `--fingerprint`, is a usage error and exits with 2. Redaction lowers the chance that a secret leaves a host and does not prove that none does, see the known gaps in the crate README.
 
 ## `replay` and `trace`
 
