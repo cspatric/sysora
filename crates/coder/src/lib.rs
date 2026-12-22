@@ -6,6 +6,7 @@ mod candidates;
 mod compare;
 mod copy;
 mod error;
+mod eval;
 mod fingerprint;
 mod gitwrite;
 mod incident;
@@ -39,6 +40,11 @@ pub use candidates::{Extracted, PathMention, extract};
 pub use compare::{Change, Comparison, TestChange, compare};
 pub use copy::{CopyLimits, CopyReport, copy_tree, link_stays_inside};
 pub use error::CoderError;
+pub use eval::{
+    ARM_MODEL, ARM_NO_PATCH, ARM_REFERENCE, ARM_REVERT_LAST, ArmResult, ArmScore, Evaluation,
+    Graded, Grader, LocalizationResult, LocalizationScore, ModelFacts, ModelScore, Rate, Scorecard,
+    Solver, Stack, Standing, Task, TaskResult, evaluate, generate, run_model_arm, wilson,
+};
 pub use fingerprint::{TreeDigest, digest_tree};
 pub use gitwrite::{GitStore, Identity};
 pub use incident::{Incident, IncidentOrigin, MAX_INCIDENT_BYTES};
