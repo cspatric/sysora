@@ -1,6 +1,6 @@
 # 0014. Reasoning is separate from execution, with an independent policy engine
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-11
 - **Deciders:** Project owner
 
@@ -37,3 +37,7 @@ We will make authority a property of code that does not read model text.
 - **Negative:** capability is slower to add. Each action needs a catalog entry, a policy, a verification and a test. Operators who want a general-purpose shell agent will not get one.
 - **Risks:** a wrong policy is a vulnerability, so policies are simulated against recorded requests before they apply. Approval fatigue is real, so approval requests are specific, rare and rate limited, and the [threat model](../threat-model.md) lists it (T32).
 - **Follow-ups:** ADRs for the policy language, for the sandbox backends and their escape test suites, for the custody of the audit signing key, and for where the policy engine is enforced (Hub, host or both). Experiment E11 and the security tests of the [threat model](../threat-model.md#security-tests) gate every step above read only.
+
+## Implementation (2026-12-18)
+
+The separation is built: `sysora-tool` and `sysora-policy` decide without reading model text and do not depend on a provider crate, `sysora-harness` has its own `LanguageModel` trait, and `sysora-executor` has a closed dependency closure that a test checks. The follow-ups now have ADRs: [0035](0035-policy-language-tool-schemas-and-provenance.md) for the policy language, [0034](0034-session-store-and-audit-key-custody.md) for the audit key custody and [0036](0036-executor-catalog-and-authority.md) for the executor. Where the policy engine is enforced is still open for the Hub: the policy is enforced on the host. Not built from this ADR: the signature of the operator on an approval and a sandbox backend.

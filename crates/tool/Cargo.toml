@@ -1,0 +1,22 @@
+[package]
+name = "sysora-tool"
+description = "Typed tools for agents: schemas, risk classes, grants, argument provenance and a registry that refuses what does not match"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish.workspace = true
+readme = "README.md"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+sysora-audit.workspace = true
+sysora-telemetry.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

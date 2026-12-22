@@ -1,0 +1,27 @@
+[package]
+name = "sysora-harness"
+description = "A persistent, budgeted, policy-gated tool-calling loop for language models, with no provider dependency"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish.workspace = true
+readme = "README.md"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+sysora-audit.workspace = true
+sysora-policy.workspace = true
+sysora-telemetry.workspace = true
+sysora-tool.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

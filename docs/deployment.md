@@ -80,6 +80,18 @@ The unit does not use a systemd watchdog, so a hung agent is not restarted by sy
 
 `ExecStart` must name the native binary, not the npm launcher. The launcher is a Node process, and under `MemoryDenyWriteExecute=yes` Node stops at startup with a fatal V8 error (checked with Node 22.22.2 in a transient `systemd-run` unit that sets only that option). The release tarballs and the container image carry the binary without Node, and the platform package `@sysora/cli-linux-x64` or `@sysora/cli-linux-arm64` holds the same file.
 
+## Files for the harness commands
+
+A binary built with `--features harness` adds the [`audit`, `policy`, `action` and `session`](cli.md#audit-policy-action-and-session) commands. The release archives and packages do not have them, and the agent does not use them, so a normal deployment needs none of what follows. For a host that does, these are the permissions the code checks or assumes:
+
+| Path | Owner and mode | Why |
+| --- | --- | --- |
+| `/etc/sysora/policy.toml` | owned by root, not writable by a group or by others, in a directory root owns | The loader refuses a file or a directory above it that fails this, and refuses a symbolic link in the path. A Kubernetes ConfigMap mount is made of symbolic links, so it is refused. `--allow-user-owned` accepts the current user as the owner, which gives up the separation from the agent. |
+| `<state>/audit` | the user that runs the writer, created by `audit init` with mode 0750 | The chain refuses a directory that already exists and takes a lock, so a second writer is refused. The root key that `audit init` prints is not stored here and belongs somewhere the host cannot write. |
+| `<state>/sessions` and `<state>/executor` | the user that runs the commands | Session logs, the nonce ledger and the executor records. The executor needs its own chain, made with `audit init --dir <state>/executor/audit`. |
+
+None of this was tested as root or on a real cgroup file system.
+
 ## Without root access
 
 To try the agent on a host where you cannot, or do not want to, install a service, run it as an ordinary user from your home directory. Nothing outside that directory changes, and the agent opens no port.

@@ -1301,6 +1301,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "sysora-audit"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "hmac",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sysora-telemetry",
+ "tempfile",
+ "thiserror",
+ "zeroize",
+]
+
+[[package]]
 name = "sysora-cli"
 version = "0.1.0-alpha.3"
 dependencies = [
@@ -1312,17 +1327,22 @@ dependencies = [
  "serde_json",
  "signal-hook",
  "sysora-agent",
+ "sysora-audit",
  "sysora-cli",
  "sysora-cloud",
  "sysora-code",
  "sysora-collectors",
  "sysora-event-engine",
+ "sysora-evidence",
+ "sysora-executor",
+ "sysora-harness",
  "sysora-host",
  "sysora-hub",
  "sysora-intelligence",
  "sysora-mcp",
  "sysora-models",
  "sysora-observers",
+ "sysora-policy",
  "sysora-prompt",
  "sysora-protocol",
  "sysora-provider",
@@ -1332,6 +1352,7 @@ dependencies = [
  "sysora-schema",
  "sysora-secret",
  "sysora-telemetry",
+ "sysora-tool",
  "sysora-transport",
  "sysora-trust",
  "sysora-uplink",
@@ -1401,6 +1422,49 @@ dependencies = [
  "serde",
  "serde_json",
  "sysora-telemetry",
+ "thiserror",
+]
+
+[[package]]
+name = "sysora-evidence"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "serde_json",
+ "sysora-agent",
+ "sysora-cloud",
+ "sysora-models",
+ "sysora-observers",
+ "sysora-telemetry",
+ "sysora-tool",
+ "tempfile",
+]
+
+[[package]]
+name = "sysora-executor"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "rustix",
+ "serde",
+ "serde_json",
+ "sysora-audit",
+ "sysora-policy",
+ "sysora-telemetry",
+ "sysora-tool",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
+name = "sysora-harness"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sysora-audit",
+ "sysora-policy",
+ "sysora-telemetry",
+ "sysora-tool",
+ "tempfile",
  "thiserror",
 ]
 
@@ -1494,6 +1558,21 @@ dependencies = [
  "sysora-event-engine",
  "sysora-models",
  "sysora-telemetry",
+ "thiserror",
+ "toml",
+]
+
+[[package]]
+name = "sysora-policy"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "rustix",
+ "serde",
+ "serde_json",
+ "sysora-audit",
+ "sysora-telemetry",
+ "sysora-tool",
+ "tempfile",
  "thiserror",
  "toml",
 ]
@@ -1702,6 +1781,17 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "sysora-tool"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sysora-audit",
+ "sysora-telemetry",
+ "thiserror",
 ]
 
 [[package]]

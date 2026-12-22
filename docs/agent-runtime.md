@@ -1,6 +1,22 @@
 # Agent runtime and coding intelligence
 
-> Proposal. Nothing on this page is implemented, except the part of `sysora init` that [The command line](#the-command-line) describes. It extends the [autonomy architecture](autonomy.md) from the host to the part of Sysora that reasons with a language model, writes code and, when authorized, acts. It follows the principles of [ADR 0010](adr/0010-principles-for-autonomous-operation.md): a model holds no authority, untrusted content is data, tools are typed and bounded, and every action is authorized by code that does not read model text. The [threat model](threat-model.md) says what can go wrong, and [Modules](modules.md) says where each piece of code lives. Every capability here has a gate in the [roadmap](roadmap.md) and a test that decides whether it ships.
+> Proposal, with a built core. Built and tested: the part of `sysora init` that [The command line](#the-command-line) describes, and the crates `sysora-audit`, `sysora-tool`, `sysora-policy`, `sysora-evidence`, `sysora-harness` and `sysora-executor`, which [Implementation status](#implementation-status) lists. Everything else on this page is not implemented. It extends the [autonomy architecture](autonomy.md) from the host to the part of Sysora that reasons with a language model, writes code and, when authorized, acts. It follows the principles of [ADR 0010](adr/0010-principles-for-autonomous-operation.md): a model holds no authority, untrusted content is data, tools are typed and bounded, and every action is authorized by code that does not read model text. The [threat model](threat-model.md) says what can go wrong, and [Modules](modules.md) says where each piece of code lives. Every capability here has a gate in the [roadmap](roadmap.md) and a test that decides whether it ships.
+
+## Implementation status
+
+Built, with the decisions in [ADR 0034](adr/0034-session-store-and-audit-key-custody.md), [ADR 0035](adr/0035-policy-language-tool-schemas-and-provenance.md) and [ADR 0036](adr/0036-executor-catalog-and-authority.md):
+
+- **Audit** (`sysora-audit`): a segmented chain with a keyed tag per entry, verification, recovery after a torn write.
+- **Tools** (`sysora-tool`): typed tools with schemas, a risk class, grants with narrowing, argument provenance, approvals bound to the action hash and a registry that enforces all of it before a tool runs.
+- **Policy** (`sysora-policy`): the strict `policy.toml` of [ADR 0018](adr/0018-operator-authority-in-a-policy-file.md), a pure decision function, a reloading engine and a simulator.
+- **Evidence** (`sysora-evidence`): the read-only tools `status.read`, `incidents.list` and `evidence.series`.
+- **Harness** (`sysora-harness`): persistent sessions, the loop, budgets, cancellation, approvals that survive a restart, context compression with `recall`, a verifier pipeline and a corpus of prompt-injection cases. It has its own `LanguageModel` trait and no provider crate. The tests drive it with a scripted model that exists only in test code.
+- **Executor** (`sysora-executor`): four actions with a dry run, a verification and a rollback, behind an `Authority`.
+- **Command line**: behind the cargo feature `harness`, see [the command line reference](cli.md).
+
+Not built: a provider adapter, so no session talks to a real model in this build; streaming; sub-agents; sandboxed and external tools; MCP; the Coder; trajectories; a Hub authority; signing of approvals by an operator identity. A session that is resumed from the command line applies approvals and runs the approved call, and then reports that no provider is configured.
+
+The harness is synchronous and uses threads, not an asynchronous runtime. A model call and a tool call each run on a worker thread that the loop polls, so a model or tool that ignores its cancel token is abandoned and the loop returns at once. This differs from the "asynchronous Rust" below, which is kept as the design for a build that serves many sessions at once.
 
 ## Purpose and scope
 
@@ -379,7 +395,7 @@ The executor and the policy engine are described in [Security](security.md#execu
 
 - The Reasoner, the Coder or a rule produces a **typed action plan**. The plan is data, and its text is never executed.
 - The policy engine decides without reading model text. The executor checks the signature, the preconditions and the expiry again, performs the action through a primitive of its own with a dry run first, runs the verification probes and rolls back where it can.
-- The catalog of actions is closed and versioned. A new action is a code change with a test and a review. The first catalog is empty, so the system is read only until the first action is added on purpose.
+- The catalog of actions is closed and versioned. A new action is a code change with a test and a review. The first catalog has four actions ([ADR 0036](adr/0036-executor-catalog-and-authority.md)) and nothing is allowed until the operator's policy file names one, so the system is read only until then.
 - The executor runs as a dedicated user with the capabilities its actions need, offers no shell, and has no dependency on any model or provider crate.
 - Where the policy engine is enforced, on the Hub, on the host or on both, is an open question for the ADR on the security model. Enforcing on the host as well limits what a compromised Hub can do.
 
@@ -480,9 +496,12 @@ The harness and the Hub are new code on the side of the existing agent. The per-
 
 - **Sandbox backends.** Decided in [ADR 0047](adr/0047-tiered-sandbox-without-unsafe-code.md): an unprivileged namespace helper and a process tier are built with escape suites, a rootless container backend exists only as an argument builder, and the microVM is **not built**. The [survey](related-work.md#isolating-the-code-that-the-coder-runs) proposes three tiers and a start-up check of what the host offers.
 - **The policy language.** A small typed rule set or an existing language. Needs an ADR before the executor. The [survey](related-work.md#policy-engines-and-defenses-against-injection) leans toward typed rules first.
+
+- **Sandbox backends.** Rootless containers, an unprivileged namespace helper, or a microVM, chosen by risk, each with an escape test suite. Needs an ADR before the first sandboxed tool. The [survey](related-work.md#isolating-the-code-that-the-coder-runs) proposes three tiers and a start-up check of what the host offers.
+- **The policy language.** Decided in [ADR 0035](adr/0035-policy-language-tool-schemas-and-provenance.md): a small typed rule set. The next question is whether to add Cedar later. The [survey](related-work.md#policy-engines-and-defenses-against-injection) leans toward typed rules first.
 - **Provider adapters.** Thin adapters or a multi-provider crate. The [survey](related-work.md#provider-libraries-in-rust) leans toward thin adapters, with the AWS SDK for Bedrock behind a feature.
-- **The session store.** An embedded relational database or an embedded key-value store, weighed against dependency weight and tooling.
-- **Argument provenance.** How far to take the labeling of values that came from untrusted content ([SR-18](threat-model.md#security-requirements)), which is the strongest structural defense and the hardest to build.
+- **The session store.** Decided in [ADR 0034](adr/0034-session-store-and-audit-key-custody.md): an append-only log per session.
+- **Argument provenance.** Built as a heuristic in [ADR 0035](adr/0035-policy-language-tool-schemas-and-provenance.md): the harness marks an argument that repeats text from a free text field of a tool result. How far to take the labeling of values that came from untrusted content ([SR-18](threat-model.md#security-requirements)), which is the strongest structural defense and the hardest to build.
 - **Packaging.** One command line with features, or separate binaries for the host and the central side. The host binary must stay small either way.
 - **Semantic search.** Whether a small embedding model is worth its weight against keyword and symbol search, decided by the localization experiment.
 - **Where the Coder runs.** On the Hub, on a workstation or on a runner. It needs repository access and a sandbox, and nothing else.

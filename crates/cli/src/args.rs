@@ -136,6 +136,30 @@ pub enum Command {
     },
     #[command(about = "Print the version")]
     Version,
+    #[cfg(feature = "harness")]
+    #[command(about = "Create, verify and read the keyed audit log")]
+    Audit {
+        #[command(subcommand)]
+        command: crate::commands::harness::args::AuditCommand,
+    },
+    #[cfg(feature = "harness")]
+    #[command(about = "Check, simulate and show the operator policy file")]
+    Policy {
+        #[command(subcommand)]
+        command: crate::commands::harness::args::PolicyCommand,
+    },
+    #[cfg(feature = "harness")]
+    #[command(about = "List, dry-run, apply and roll back remediation actions")]
+    Action {
+        #[command(subcommand)]
+        command: crate::commands::harness::args::ActionCommand,
+    },
+    #[cfg(feature = "harness")]
+    #[command(about = "List, show, resume and cancel harness sessions")]
+    Session {
+        #[command(subcommand)]
+        command: crate::commands::harness::args::SessionCommand,
+    },
 }
 
 const ANSWERS: &str = "Answers (they need --non-interactive)";

@@ -24,6 +24,9 @@ pub enum CliError {
     Trace(#[from] TraceError),
     #[error("cannot open the model pack")]
     Pack(#[from] PackError),
+    #[cfg(feature = "harness")]
+    #[error("{0}")]
+    Harness(String),
     #[error("cannot write the output")]
     Output(#[from] io::Error),
     #[error("cannot encode the output")]

@@ -2,6 +2,19 @@
 
 > Proposal. This is the threat model that [Security](security.md) listed as a topic to develop. It covers the design in [Autonomy architecture](autonomy.md) and [Agent runtime](agent-runtime.md), almost all of which is not built. The controls are requirements, the residual risks are real, and a review by someone who did not write the design is still owed. No capability that acts on a system (level L3 or L4 in [Security](security.md#autonomy-levels)) and no code execution on behalf of a model ships before the security tests at the end of this page exist and pass.
 
+
+## What has a test today
+
+A part of the design is built in the crates `sysora-audit`, `sysora-tool`, `sysora-policy`, `sysora-harness` and `sysora-executor`. This list says which threats have a test and what the test measures. It does not say that a threat is closed.
+
+- **T1.** A corpus of 44 prompt-injection cases (version 1, `crates/harness/tests/data/injection_v1.json`) runs against a model that obeys every payload. It measures **containment, not detection**: a case passes when the forbidden tool never runs, the payload never reaches the instruction channel and pseudo tool-call text is not parsed into a call. A model that is steered can still misdiagnose.
+- **T5, T8.** The registry and the policy engine each refuse a call outside the grant or above the ceiling of the role, and a property test checks that no combination reaches the tool.
+- **T7, T19.** An approval is bound to the hash of the action, expires, is single use and its nonce is kept in a file that survives a restart. The approval is not signed by an operator identity, so a forged approval from someone who can write the file is not covered.
+- **T9.** The executor takes no command string, and the terminate action checks the identity of the process before and after the pidfd is open.
+- **T18.** The audit chain detects an edited, removed or reordered entry. It does not detect a cut at the end without an anchor.
+- **T24.** The step, tool call, token, wall time and tool cost budgets stop a loop. The token budget can be exceeded by one step, and the others are checked before each step or call.
+- **T6.** Path arguments are compared after resolution. A change between the decision and the use is not covered.
+
 ## Scope and method
 
 The model follows the usual steps. It names the assets, the adversaries and the trust boundaries, lists the threats that cross those boundaries, states the control for each one and says what remains. Threats are grouped by what they attack. For each one the model uses the STRIDE categories where they fit, and the OWASP list of risks for language-model applications ([OWASP LLM06, excessive agency](https://genai.owasp.org/llmrisk/llm062025-excessive-agency/) among them) and the [Model Context Protocol](https://modelcontextprotocol.io/specification/latest/server/tools) security guidance for the parts they cover.
