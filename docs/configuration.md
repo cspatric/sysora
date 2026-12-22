@@ -493,7 +493,7 @@ The collectors in this list run in addition to the ones in `enabled`. They are o
 | Name | Reads | Metrics |
 | --- | --- | --- |
 | `memory-depth` | `<proc>/meminfo`, `<proc>/vmstat` | `mem.committed_bytes`, `mem.commit_limit_bytes`, `mem.commit_ratio`, `mem.slab_*`, `mem.dirty_bytes`, `mem.writeback_bytes`, `mem.page_tables_bytes`, `mem.hardware_corrupted_bytes`, `vm.direct_reclaim_scan_pages_per_second`, `vm.kswapd_scan_pages_per_second`, `vm.reclaim_efficiency_percent`, `vm.workingset_refaults_per_second`, `vm.compaction_stalls_per_second` |
-| `cpu-cores` | `<proc>/stat` | `cpu.core_usage_percent`, `cpu.core_softirq_percent`, `cpu.core_steal_percent`, `cpu.busiest_core_percent` |
+| `cpu-cores` | `<proc>/stat` | `cpu.core_usage_percent`, `cpu.core_softirq_percent`, `cpu.core_steal_percent`, `cpu.core_iowait_percent`, `cpu.busiest_core_percent` |
 | `disk-depth` | `<proc>/diskstats`, `<sys>/block`, with the keys of [`collectors.disk`](#collectorsdisk) | `disk.discard_*`, `disk.flush_*` |
 | `raid` | `<proc>/mdstat` | `raid.*` |
 | `network-depth` | `<proc>/net/snmp`, `<proc>/net/netstat`, `<proc>/net/softnet_stat` | `net.udp_*`, `net.tcp_listen_*`, `net.tcp_timeouts_per_second`, `net.softnet_*` and more, see [`network-depth`](observability.md#network-depth) |
