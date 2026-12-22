@@ -30,6 +30,8 @@ tracing.workspace = true
 
 [dev-dependencies]
 sysora-agent.workspace = true
+sysora-cognition.workspace = true
+sysora-host.workspace = true
 sysora-observers.workspace = true
 sysora-transport = { workspace = true, features = ["testing"] }
 sysora-uplink.workspace = true

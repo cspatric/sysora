@@ -622,6 +622,48 @@ fn incident_view(payload: &[u8], at_ms: u64) -> Option<IncidentView> {
     })
 }
 
+fn scalar(value: Option<&Value>) -> Value {
+    match value {
+        Some(Value::String(text)) if text.chars().count() <= 64 => Value::String(text.clone()),
+        Some(item @ (Value::Bool(_) | Value::Number(_))) => item.clone(),
+        _ => Value::Null,
+    }
+}
+
+fn omitted(object: &serde_json::Map<String, Value>) -> Value {
+    let names: Vec<&str> = object
+        .get("omitted")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .filter(|name| name.len() <= 32)
+                .take(32)
+                .collect()
+        })
+        .unwrap_or_default();
+    json!(names)
+}
+
+pub(crate) fn status_summary(payload: &[u8]) -> Option<String> {
+    let value: Value = serde_json::from_slice(payload).ok()?;
+    let object = value.as_object()?;
+    let incidents = object.get("incidents").and_then(Value::as_array).map_or(0, Vec::len);
+    Some(
+        json!({
+            "version": scalar(object.get("version")),
+            "running": scalar(object.get("running")),
+            "ticks": scalar(object.get("ticks")),
+            "updated_at": scalar(object.get("updated_at")),
+            "level": scalar(object.get("governor").and_then(|governor| governor.get("level"))),
+            "open_incidents": incidents,
+            "omitted": omitted(object),
+        })
+        .to_string(),
+    )
+}
+
 fn convert(record: Record) -> Result<Incoming, ErrorCode> {
     let kind = record.kind;
     match kind {
@@ -643,6 +685,11 @@ fn convert(record: Record) -> Result<Incoming, ErrorCode> {
     } else {
         None
     };
+    let status_summary = if kind == RecordKind::Status {
+        status_summary(&record.payload).ok_or(ErrorCode::Malformed)?
+    } else {
+        String::new()
+    };
     Ok(Incoming {
         kind: kind.code(),
         boot_id: record.boot_id,
@@ -652,6 +699,7 @@ fn convert(record: Record) -> Result<Incoming, ErrorCode> {
         content_type: record.content_type,
         payload: record.payload,
         incident,
+        status_summary,
     })
 }
 
@@ -758,5 +806,69 @@ fn api_loop(inner: &Arc<Inner>, listener: &UnixListener) {
                 thread::sleep(ACCEPT_POLL);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::status_summary;
+
+    fn summary(value: &Value) -> Value {
+        serde_json::from_str(&status_summary(value.to_string().as_bytes()).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn the_summary_keeps_a_few_scalar_fields_of_the_status() {
+        let value = summary(&json!({
+            "version": "1.2.3",
+            "running": true,
+            "ticks": 4,
+            "updated_at": 123,
+            "governor": {"level": "conserve", "reason": "x"},
+            "incidents": [{}, {}],
+            "omitted": ["collectors"],
+            "collectors": [1, 2, 3],
+        }));
+        assert_eq!(
+            value,
+            json!({
+                "version": "1.2.3",
+                "running": true,
+                "ticks": 4,
+                "updated_at": 123,
+                "level": "conserve",
+                "open_incidents": 2,
+                "omitted": ["collectors"],
+            })
+        );
+    }
+
+    #[test]
+    fn missing_or_hostile_fields_become_null_and_never_grow_the_summary() {
+        let long = "x".repeat(200);
+        let value = summary(&json!({
+            "version": long,
+            "running": {"nested": true},
+            "ticks": [1],
+            "governor": "flat",
+            "incidents": "none",
+            "omitted": (0..100).map(|index| format!("field{index}")).chain([long.clone()]).collect::<Vec<_>>(),
+        }));
+        assert_eq!(value["version"], Value::Null);
+        assert_eq!(value["running"], Value::Null);
+        assert_eq!(value["ticks"], Value::Null);
+        assert_eq!(value["level"], Value::Null);
+        assert_eq!(value["open_incidents"], 0);
+        assert_eq!(value["omitted"].as_array().unwrap().len(), 32);
+    }
+
+    #[test]
+    fn anything_that_is_not_a_json_object_has_no_summary() {
+        for payload in [&b""[..], b"null", b"[]", b"12", b"\"text\"", b"{", b"\xff\xfe"] {
+            assert!(status_summary(payload).is_none(), "{payload:?}");
+        }
+        assert!(status_summary(b"{}").is_some());
     }
 }

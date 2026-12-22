@@ -1509,6 +1509,8 @@ dependencies = [
  "serde_json",
  "sha2",
  "sysora-agent",
+ "sysora-cognition",
+ "sysora-host",
  "sysora-observers",
  "sysora-protocol",
  "sysora-telemetry",

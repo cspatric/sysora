@@ -20,6 +20,28 @@ CREATE TABLE IF NOT EXISTS incidents(tenant TEXT NOT NULL, host_id TEXT NOT NULL
 CREATE TABLE IF NOT EXISTS case_files(tenant TEXT NOT NULL, host_id TEXT NOT NULL, id TEXT NOT NULL, at_ms INTEGER NOT NULL, received_ms INTEGER NOT NULL, content_type TEXT NOT NULL, body BLOB NOT NULL, PRIMARY KEY(tenant, host_id, id)) WITHOUT ROWID;
 ";
 
+const COLUMNS: &[(&str, &str, &str)] = &[
+    ("hosts", "status_boot", "TEXT NOT NULL DEFAULT ''"),
+    ("hosts", "status_seq", "INTEGER NOT NULL DEFAULT 0"),
+    ("hosts", "status_ms", "INTEGER NOT NULL DEFAULT 0"),
+    ("hosts", "status_summary", "TEXT NOT NULL DEFAULT ''"),
+    ("credentials", "role", "TEXT NOT NULL DEFAULT 'host'"),
+    ("tokens", "role", "TEXT NOT NULL DEFAULT 'host'"),
+];
+
+fn migrate(connection: &Connection) -> Result<(), rusqlite::Error> {
+    for (table, column, definition) in COLUMNS {
+        let present = connection
+            .prepare(&format!("SELECT 1 FROM pragma_table_info('{table}') WHERE name = ?1"))?
+            .exists([column])?;
+        if !present {
+            connection
+                .execute(&format!("ALTER TABLE {table} ADD COLUMN {column} {definition}"), [])?;
+        }
+    }
+    Ok(())
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct TenantId(String);
 
@@ -88,6 +110,7 @@ pub struct Incoming {
     pub content_type: String,
     pub payload: Vec<u8>,
     pub incident: Option<IncidentView>,
+    pub status_summary: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -98,6 +121,14 @@ pub struct IncidentView {
     pub opened_ms: u64,
     pub updated_ms: u64,
     pub resolved_ms: Option<u64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StatusView {
+    pub body: String,
+    pub boot_id: String,
+    pub seq: u64,
+    pub at_ms: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -145,6 +176,7 @@ impl Store {
 
     fn prepare(connection: Connection) -> Result<Self, HubError> {
         connection.execute_batch(SCHEMA)?;
+        migrate(&connection)?;
         Ok(Self { connection: Mutex::new(connection) })
     }
 
@@ -394,25 +426,43 @@ impl Store {
                     }
                 }
                 KIND_STATUS => {
-                    transaction.execute(
-                        "UPDATE hosts SET status = ?3 WHERE tenant = ?1 AND host_id = ?2",
+                    let changed = transaction.execute(
+                        "UPDATE hosts SET status = ?3, status_boot = ?4, status_seq = ?5, status_ms = ?6, status_summary = ?7 \
+                         WHERE tenant = ?1 AND host_id = ?2 AND (status_boot != ?4 OR status_seq < ?5)",
                         params![
                             tenant.as_str(),
                             host_id,
-                            String::from_utf8_lossy(&record.payload).into_owned()
+                            String::from_utf8_lossy(&record.payload).into_owned(),
+                            record.boot_id,
+                            signed(record.seq),
+                            signed(record.at_ms),
+                            record.status_summary
                         ],
                     )?;
-                    Verdict::Accepted
+                    if changed > 0 { Verdict::Accepted } else { Verdict::Duplicate }
                 }
                 KIND_CASE_FILE => {
-                    if used.saturating_add(size) > quota_bytes {
+                    let previous: Option<i64> = transaction
+                        .query_row(
+                            "SELECT LENGTH(body) FROM case_files WHERE tenant = ?1 AND host_id = ?2 AND id = ?3",
+                            params![tenant.as_str(), host_id, record.id],
+                            |row| row.get(0),
+                        )
+                        .optional()?;
+                    let previous = previous.map_or(0, unsigned);
+                    if used.saturating_sub(previous).saturating_add(size) > quota_bytes {
                         Verdict::Rejected(ErrorCode::QuotaExceeded)
                     } else {
-                        transaction.execute(
-                            "INSERT INTO case_files(tenant, host_id, id, at_ms, received_ms, content_type, body) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT(tenant, host_id, id) DO UPDATE SET at_ms = excluded.at_ms, received_ms = excluded.received_ms, content_type = excluded.content_type, body = excluded.body WHERE excluded.at_ms >= case_files.at_ms",
+                        let changed = transaction.execute(
+                            "INSERT INTO case_files(tenant, host_id, id, at_ms, received_ms, content_type, body) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT(tenant, host_id, id) DO UPDATE SET at_ms = excluded.at_ms, received_ms = excluded.received_ms, content_type = excluded.content_type, body = excluded.body WHERE excluded.at_ms > case_files.at_ms",
                             params![tenant.as_str(), host_id, record.id, signed(record.at_ms), signed(received_ms), record.content_type, record.payload],
                         )?;
-                        Verdict::Accepted
+                        if changed > 0 {
+                            used = used.saturating_sub(previous).saturating_add(size);
+                            Verdict::Accepted
+                        } else {
+                            Verdict::Duplicate
+                        }
                     }
                 }
                 _ => Verdict::Rejected(ErrorCode::Unsupported),
@@ -430,10 +480,11 @@ impl Store {
     pub fn hosts(&self, tenant: &TenantId, now_ms: u64) -> Result<Vec<Value>, HubError> {
         let connection = self.lock();
         let mut statement = connection.prepare(
-            "SELECT h.host_id, h.name, h.last_seen_ms, h.agent_version, h.boot_id, h.resource, h.spool, h.skew_ms, h.status, \
+            "SELECT h.host_id, h.name, h.last_seen_ms, h.agent_version, h.boot_id, h.resource, h.spool, h.skew_ms, h.status_summary, \
              (SELECT COUNT(*) FROM incidents i WHERE i.tenant = h.tenant AND i.host_id = h.host_id AND i.resolved_ms IS NULL), \
              (SELECT COUNT(*) FROM credentials c WHERE c.tenant = h.tenant AND c.host_id = h.host_id AND c.state = 'active'), \
-             (SELECT COUNT(*) FROM credentials c WHERE c.tenant = h.tenant AND c.host_id = h.host_id AND c.state = 'revoked') \
+             (SELECT COUNT(*) FROM credentials c WHERE c.tenant = h.tenant AND c.host_id = h.host_id AND c.state = 'revoked'), \
+             h.status_ms \
              FROM hosts h WHERE h.tenant = ?1 ORDER BY h.host_id",
         )?;
         let rows = statement.query_map([tenant.as_str()], |row| {
@@ -442,6 +493,8 @@ impl Store {
             let revoked: i64 = row.get(11)?;
             let resource: String = row.get(5)?;
             let spool: String = row.get(6)?;
+            let status_summary: String = row.get(8)?;
+            let status_ms: i64 = row.get(12)?;
             Ok(json!({
                 "host_id": row.get::<_, String>(0)?,
                 "name": row.get::<_, String>(1)?,
@@ -452,7 +505,8 @@ impl Store {
                 "resource": serde_json::from_str::<Value>(&resource).unwrap_or(Value::Null),
                 "spool": serde_json::from_str::<Value>(&spool).unwrap_or(Value::Null),
                 "clock_skew_ms": row.get::<_, i64>(7)?,
-                "status": row.get::<_, String>(8)?,
+                "status": serde_json::from_str::<Value>(&status_summary).unwrap_or(Value::Null),
+                "status_at_ms": if status_ms == 0 { Value::Null } else { json!(status_ms) },
                 "open_incidents": row.get::<_, i64>(9)?,
                 "credential": if revoked > 0 && active == 0 { "revoked" } else if active > 0 { "active" } else { "none" },
             }))
@@ -520,6 +574,36 @@ impl Store {
             .optional()?)
     }
 
+    pub fn host_status(
+        &self,
+        tenant: &TenantId,
+        host_id: &str,
+    ) -> Result<Option<StatusView>, HubError> {
+        let row: Option<(String, String, i64, i64)> = self
+            .lock()
+            .query_row(
+                "SELECT status, status_boot, status_seq, status_ms FROM hosts WHERE tenant = ?1 AND host_id = ?2 AND status_ms > 0",
+                params![tenant.as_str(), host_id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .optional()?;
+        Ok(row.map(|(body, boot_id, seq, at_ms)| StatusView {
+            body,
+            boot_id,
+            seq: unsigned(seq),
+            at_ms: unsigned(at_ms),
+        }))
+    }
+
+    pub fn case_file_bytes(&self, tenant: &TenantId) -> Result<u64, HubError> {
+        let bytes: i64 = self.lock().query_row(
+            "SELECT COALESCE(SUM(LENGTH(body)), 0) FROM case_files WHERE tenant = ?1",
+            [tenant.as_str()],
+            |row| row.get(0),
+        )?;
+        Ok(unsigned(bytes))
+    }
+
     pub fn record_count(&self, tenant: &TenantId) -> Result<u64, HubError> {
         let count: i64 = self.lock().query_row(
             "SELECT COUNT(*) FROM records WHERE tenant = ?1",
@@ -543,7 +627,7 @@ impl Store {
             .execute("DELETE FROM case_files WHERE received_ms < ?1", [signed(cutoff_ms)])?;
         transaction.execute("DELETE FROM tokens WHERE expires_ms < ?1", [signed(now_ms)])?;
         transaction.execute(
-            "UPDATE tenants SET bytes = COALESCE((SELECT SUM(LENGTH(payload)) FROM records WHERE records.tenant = tenants.id), 0)",
+            "UPDATE tenants SET bytes = COALESCE((SELECT SUM(LENGTH(payload)) FROM records WHERE records.tenant = tenants.id), 0) + COALESCE((SELECT SUM(LENGTH(body)) FROM case_files WHERE case_files.tenant = tenants.id), 0)",
             [],
         )?;
         transaction.commit()?;
@@ -579,4 +663,171 @@ fn upsert_incident(
         params![tenant.as_str(), host_id, view.id, record.boot_id, view.domain, view.severity, signed(view.opened_ms), signed(view.updated_ms), view.resolved_ms.map(signed), signed(received_ms), record.payload],
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use rusqlite::Connection;
+    use sysora_protocol::ErrorCode;
+
+    use super::{Incoming, KIND_CASE_FILE, KIND_STATUS, Store, TenantId, Verdict};
+
+    const LEGACY: &str = "
+CREATE TABLE tenants(id TEXT PRIMARY KEY, bytes INTEGER NOT NULL DEFAULT 0, created_ms INTEGER NOT NULL) WITHOUT ROWID;
+CREATE TABLE hosts(tenant TEXT NOT NULL, host_id TEXT NOT NULL, name TEXT NOT NULL, created_ms INTEGER NOT NULL, last_seen_ms INTEGER NOT NULL DEFAULT 0, agent_version TEXT NOT NULL DEFAULT '', boot_id TEXT NOT NULL DEFAULT '', resource TEXT NOT NULL DEFAULT '{}', spool TEXT NOT NULL DEFAULT '{}', skew_ms INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT '', PRIMARY KEY(tenant, host_id)) WITHOUT ROWID;
+CREATE TABLE credentials(fingerprint TEXT PRIMARY KEY, tenant TEXT NOT NULL, host_id TEXT NOT NULL, state TEXT NOT NULL, not_after_ms INTEGER NOT NULL, renew_after_ms INTEGER NOT NULL, valid_until_ms INTEGER NOT NULL, created_ms INTEGER NOT NULL) WITHOUT ROWID;
+CREATE TABLE tokens(secret_hash TEXT PRIMARY KEY, tenant TEXT NOT NULL, host_name TEXT NOT NULL, expires_ms INTEGER NOT NULL, used INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
+INSERT INTO tenants(id, bytes, created_ms) VALUES ('acme', 0, 1);
+INSERT INTO hosts(tenant, host_id, name, created_ms) VALUES ('acme', 'h1', 'node', 1);
+INSERT INTO credentials VALUES ('aa', 'acme', 'h1', 'active', 9000, 8000, 9000, 1);
+INSERT INTO tokens VALUES ('bb', 'acme', 'node', 9000, 0);
+";
+
+    fn tenant() -> TenantId {
+        TenantId::new("acme").unwrap()
+    }
+
+    fn store() -> Store {
+        let store = Store::in_memory().unwrap();
+        store.ensure_tenant(&tenant(), 1).unwrap();
+        store.add_host(&tenant(), "h1", "node", 1).unwrap();
+        store
+    }
+
+    fn status(boot: &str, seq: u64, at_ms: u64, body: &str) -> Incoming {
+        Incoming {
+            kind: KIND_STATUS,
+            boot_id: boot.to_owned(),
+            seq,
+            at_ms,
+            id: String::new(),
+            content_type: "application/json".to_owned(),
+            payload: body.as_bytes().to_vec(),
+            incident: None,
+            status_summary: format!("{{\"seq\":{seq}}}"),
+        }
+    }
+
+    fn case(id: &str, at_ms: u64, size: usize) -> Incoming {
+        Incoming {
+            kind: KIND_CASE_FILE,
+            boot_id: "boot".to_owned(),
+            seq: 1,
+            at_ms,
+            id: id.to_owned(),
+            content_type: "application/json".to_owned(),
+            payload: vec![b'x'; size],
+            incident: None,
+            status_summary: String::new(),
+        }
+    }
+
+    #[test]
+    fn a_legacy_database_gains_the_new_columns_once_and_keeps_its_rows() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("hub.db");
+        Connection::open(&path).unwrap().execute_batch(LEGACY).unwrap();
+        for _ in 0..2 {
+            let store = Store::open(&path).unwrap();
+            let hosts = store.hosts(&tenant(), 5).unwrap();
+            assert_eq!(hosts.len(), 1);
+            assert_eq!(hosts[0]["status"], serde_json::Value::Null);
+            assert!(store.host_status(&tenant(), "h1").unwrap().is_none());
+            let credential = store.credential("aa").unwrap().unwrap();
+            assert_eq!(credential.state, "active");
+            assert_eq!(credential.host_id, "h1");
+        }
+        let connection = Connection::open(&path).unwrap();
+        let role: String = connection
+            .query_row("SELECT role FROM credentials WHERE fingerprint = 'aa'", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(role, "host");
+        let role: String = connection
+            .query_row("SELECT role FROM tokens WHERE secret_hash = 'bb'", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(role, "host");
+    }
+
+    #[test]
+    fn only_a_newer_status_of_the_same_boot_or_any_status_of_a_new_boot_replaces_the_stored_one() {
+        let store = store();
+        let ingest =
+            |record: Incoming| store.ingest(&tenant(), "h1", 10, &[record], u64::MAX).unwrap()[0];
+        assert_eq!(ingest(status("a", 2, 20, "{\"n\":2}")), Verdict::Accepted);
+        assert_eq!(ingest(status("a", 2, 21, "{\"n\":9}")), Verdict::Duplicate);
+        assert_eq!(ingest(status("a", 1, 22, "{\"n\":1}")), Verdict::Duplicate);
+        let view = store.host_status(&tenant(), "h1").unwrap().unwrap();
+        assert_eq!((view.boot_id.as_str(), view.seq, view.at_ms), ("a", 2, 20));
+        assert_eq!(view.body, "{\"n\":2}");
+        assert_eq!(ingest(status("a", 3, 30, "{\"n\":3}")), Verdict::Accepted);
+        assert_eq!(ingest(status("b", 1, 40, "{\"n\":4}")), Verdict::Accepted);
+        let view = store.host_status(&tenant(), "h1").unwrap().unwrap();
+        assert_eq!((view.boot_id.as_str(), view.seq, view.body.as_str()), ("b", 1, "{\"n\":4}"));
+        let hosts = store.hosts(&tenant(), 50).unwrap();
+        assert_eq!(hosts[0]["status"]["seq"], 1);
+        assert_eq!(hosts[0]["status_at_ms"], 40);
+    }
+
+    #[test]
+    fn a_status_is_replaced_in_place_and_never_counts_against_the_tenant_quota() {
+        let store = store();
+        let big = "x".repeat(4096);
+        let verdicts = store
+            .ingest(&tenant(), "h1", 10, &[status("a", 1, 20, &format!("\"{big}\""))], 100)
+            .unwrap();
+        assert_eq!(verdicts, vec![Verdict::Accepted]);
+        assert_eq!(store.tenant_bytes(&tenant()).unwrap(), 0);
+        assert_eq!(store.record_count(&tenant()).unwrap(), 0);
+    }
+
+    #[test]
+    fn case_files_are_counted_and_replaced_only_by_a_newer_copy_of_the_same_case() {
+        let store = store();
+        let ingest = |record: Incoming, quota: u64| {
+            store.ingest(&tenant(), "h1", 10, &[record], quota).unwrap()[0]
+        };
+        assert_eq!(ingest(case("c1", 10, 100), 1000), Verdict::Accepted);
+        assert_eq!(store.tenant_bytes(&tenant()).unwrap(), 100);
+        assert_eq!(ingest(case("c1", 10, 100), 1000), Verdict::Duplicate);
+        assert_eq!(ingest(case("c1", 5, 10), 1000), Verdict::Duplicate);
+        assert_eq!(store.tenant_bytes(&tenant()).unwrap(), 100);
+        assert_eq!(ingest(case("c1", 20, 150), 1000), Verdict::Accepted);
+        assert_eq!(store.tenant_bytes(&tenant()).unwrap(), 150);
+        assert_eq!(ingest(case("c2", 20, 900), 1000), Verdict::Rejected(ErrorCode::QuotaExceeded));
+        assert_eq!(store.tenant_bytes(&tenant()).unwrap(), 150);
+        assert_eq!(ingest(case("c1", 30, 900), 1000), Verdict::Accepted);
+        assert_eq!(store.tenant_bytes(&tenant()).unwrap(), 900);
+        assert_eq!(store.case_file_bytes(&tenant()).unwrap(), 900);
+        let (content_type, body) = store.case_file(&tenant(), "h1", "c1").unwrap().unwrap();
+        assert_eq!((content_type.as_str(), body.len()), ("application/json", 900));
+        assert!(store.case_file(&tenant(), "h1", "missing").unwrap().is_none());
+    }
+
+    #[test]
+    fn the_sweep_recomputes_tenant_bytes_including_case_files() {
+        let store = store();
+        store.ingest(&tenant(), "h1", 10, &[case("c1", 10, 300)], 10_000).unwrap();
+        store.ingest(&tenant(), "h1", 10, &[case("c2", 11, 200)], 10_000).unwrap();
+        assert_eq!(store.sweep(0, 100).unwrap(), 0);
+        assert_eq!(store.tenant_bytes(&tenant()).unwrap(), 500);
+        store.sweep(11, 100).unwrap();
+        assert_eq!(store.case_file_bytes(&tenant()).unwrap(), 0);
+        assert_eq!(store.tenant_bytes(&tenant()).unwrap(), 0);
+    }
+
+    #[test]
+    fn other_tenants_never_see_a_status_or_a_case_of_another() {
+        let store = store();
+        store
+            .ingest(&tenant(), "h1", 10, &[status("a", 1, 20, "{}"), case("c1", 10, 5)], 1000)
+            .unwrap();
+        let other = TenantId::new("globex").unwrap();
+        store.ensure_tenant(&other, 1).unwrap();
+        store.add_host(&other, "h1", "node", 1).unwrap();
+        assert!(store.host_status(&other, "h1").unwrap().is_none());
+        assert!(store.case_file(&other, "h1", "c1").unwrap().is_none());
+        assert_eq!(store.case_file_bytes(&other).unwrap(), 0);
+    }
 }

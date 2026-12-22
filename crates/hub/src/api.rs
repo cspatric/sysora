@@ -63,6 +63,22 @@ fn route(inner: &Inner, request: &Request) -> Result<Value, HubError> {
             }
             Ok(json!({"tenant": tenant.as_str(), "hosts": hosts}))
         }
+        ("GET", "/v1/hosts/status") => {
+            let tenant = tenant(request)?;
+            let host = request
+                .param("host")
+                .ok_or_else(|| HubError::Request("the host parameter is required".to_owned()))?;
+            let view = inner.store.host_status(&tenant, host)?.ok_or(HubError::NotFound)?;
+            let status = serde_json::from_str::<Value>(&view.body).unwrap_or(Value::Null);
+            Ok(json!({
+                "tenant": tenant.as_str(),
+                "host_id": host,
+                "boot_id": view.boot_id,
+                "seq": view.seq,
+                "at_ms": view.at_ms,
+                "status": status,
+            }))
+        }
         ("GET", "/v1/incidents") => {
             let tenant = tenant(request)?;
             let open = matches!(request.param("open"), Some("true" | "1"));
