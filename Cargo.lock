@@ -1840,6 +1840,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "sysora-sdk"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "rustix",
+ "serde",
+ "serde_json",
+ "sysora-agent",
+ "sysora-cognition",
+ "sysora-host",
+ "sysora-hub",
+ "sysora-observers",
+ "sysora-protocol",
+ "sysora-telemetry",
+ "sysora-transport",
+ "sysora-uplink",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
 name = "sysora-secret"
 version = "0.1.0-alpha.3"
 dependencies = [
