@@ -1,6 +1,7 @@
 #![allow(dead_code, clippy::unwrap_used, clippy::panic)]
 
 use std::collections::BTreeMap;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread;
@@ -12,13 +13,16 @@ use sysora_agent::{
 };
 use sysora_cognition::{CASE_SCHEMA, CaseFile, Mechanism, TABLE_VERSION};
 use sysora_host::HostPaths;
-use sysora_hub::{Hub, HubSettings, TenantId, request_unix};
+use sysora_hub::{Hub, HubError, HubSettings, TenantId, request_remote, request_unix};
 use sysora_observers::{
     Domain, Finding, Incident, IncidentChange, IncidentEvent, Phase, Severity, Subject,
 };
 use sysora_protocol::Limits;
 use sysora_telemetry::Timestamp;
-use sysora_transport::{ClientSettings, EnrollmentToken, Fingerprint, enroll};
+use sysora_transport::{
+    ALPN_HTTP, ClientSettings, ClientStream, EnrollmentToken, Fingerprint, Identity,
+    TransportError, enroll, open_stream,
+};
 use sysora_uplink::{Clock, Parts, Strict, SystemClock, TlsDialer, UplinkSettings, start};
 use tempfile::TempDir;
 
@@ -100,6 +104,60 @@ impl Env {
         let path = self.dir.path().join(format!("{tenant}-{name}.pem"));
         identity.save(&path).unwrap();
         (path, identity.info().host_id.clone())
+    }
+
+    pub fn operator_address(&self) -> String {
+        self.hub.operator_address().unwrap().to_string()
+    }
+
+    pub fn operator_token(&self, tenant: &str, name: &str) -> String {
+        let (status, value) = self.api(
+            "POST",
+            "/v1/enroll",
+            Some(json!({"tenant": tenant, "name": name, "role": "operator"})),
+        );
+        assert_eq!(status, 200, "{value}");
+        assert_eq!(value["role"], "operator");
+        value["token"].as_str().unwrap().to_owned()
+    }
+
+    pub fn enroll_operator(&self, tenant: &str, name: &str) -> (PathBuf, String) {
+        let token = EnrollmentToken::parse(&self.operator_token(tenant, name)).unwrap();
+        let identity = enroll(
+            &self.client_settings(&self.hub.address().to_string()),
+            &token,
+            "0.1.0-test",
+            name,
+        )
+        .unwrap();
+        let path = self.dir.path().join(format!("operator-{tenant}-{name}.pem"));
+        identity.save(&path).unwrap();
+        (path, identity.info().host_id.clone())
+    }
+
+    pub fn operator_get(&self, identity: &Path, target: &str) -> Result<(u16, Value), HubError> {
+        let identity = Identity::load(identity).unwrap().unwrap();
+        request_remote(
+            &identity,
+            &self.operator_address(),
+            "localhost",
+            target,
+            Duration::from_secs(5),
+        )
+    }
+
+    pub fn operator_stream(
+        &self,
+        identity: Option<&Path>,
+        alpn: &[u8],
+    ) -> Result<ClientStream, TransportError> {
+        let identity = identity.map(|path| Identity::load(path).unwrap().unwrap());
+        open_stream(&self.client_settings(&self.operator_address()), identity.as_ref(), alpn)
+    }
+
+    pub fn exchange(&self, identity: &Path, request: &[u8]) -> String {
+        let mut stream = self.operator_stream(Some(identity), ALPN_HTTP).unwrap();
+        exchange(&mut stream, request)
     }
 
     pub fn hosts(&self, tenant: &str) -> Vec<Value> {
@@ -273,4 +331,19 @@ pub fn case(id: &str, belief: f64, padding: usize) -> CaseFile {
 
 pub fn due(parts: &mut Parts) -> bool {
     parts.outbound.status_due(Instant::now())
+}
+
+pub fn exchange(stream: &mut ClientStream, request: &[u8]) -> String {
+    let _ = stream.write_all(request).and_then(|()| stream.flush());
+    let mut response = Vec::new();
+    let _ = stream.read_to_end(&mut response);
+    String::from_utf8_lossy(&response).into_owned()
+}
+
+pub fn status_line(response: &str) -> &str {
+    response.lines().next().unwrap_or_default()
+}
+
+pub fn operator_env() -> Env {
+    Env::with(|settings| "127.0.0.1:0".clone_into(&mut settings.operator_listen))
 }

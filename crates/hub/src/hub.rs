@@ -17,9 +17,9 @@ use sysora_protocol::{
     VersionRange, Welcome, negotiate,
 };
 use sysora_transport::{
-    Accepted, Credential, CredentialDirectory, CredentialRefusal, Endpoint, EnrollmentToken,
-    Fingerprint, Link, Role, ServerLink, TransportError, enrollment_transcript, renewal_transcript,
-    verify_signature,
+    ALPN_HTTP, Accepted, Credential, CredentialDirectory, CredentialRefusal, Endpoint,
+    EnrollmentToken, Fingerprint, Link, Role, ServerLink, StreamEndpoint, TransportError,
+    enrollment_transcript, renewal_transcript, verify_signature,
 };
 use tracing::{debug, info, warn};
 
@@ -28,6 +28,7 @@ use crate::ca::Authority;
 use crate::config::{ApiListen, HubSettings};
 use crate::error::HubError;
 use crate::http;
+use crate::operator;
 use crate::store::{HostSeen, IncidentView, Incoming, Store, TenantId, Verdict};
 
 const ACCEPT_POLL: Duration = Duration::from_millis(50);
@@ -37,6 +38,7 @@ const SWEEP_EVERY: Duration = Duration::from_secs(600);
 const ENROLL_FAILURES: usize = 5;
 const ENROLL_WINDOW: Duration = Duration::from_secs(60);
 const MAX_TRACKED_ADDRESSES: usize = 4096;
+const MAX_OPERATORS_PER_TENANT: u64 = 64;
 
 pub(crate) fn now_ms() -> u64 {
     SystemTime::now()
@@ -70,7 +72,8 @@ impl CredentialDirectory for StoreDirectory {
         if now_ms() >= row.valid_until_ms {
             return Err(CredentialRefusal::Retired);
         }
-        Ok(Credential { tenant: row.tenant.to_string(), host_id: row.host_id, role: Role::Host })
+        let role = Role::from_name(&row.role).ok_or(CredentialRefusal::Unknown)?;
+        Ok(Credential { tenant: row.tenant.to_string(), host_id: row.host_id, role })
     }
 }
 
@@ -104,15 +107,20 @@ impl Inner {
         hosts
     }
 
+    pub(crate) fn stopping(&self) -> bool {
+        self.stop.load(Ordering::SeqCst)
+    }
+
     pub(crate) fn create_token(
         &self,
         tenant: &TenantId,
         name: &str,
+        role: Role,
     ) -> Result<(String, u64), HubError> {
         let token = EnrollmentToken::generate(self.authority.pin())?;
         let expires = now_ms().saturating_add(millis(self.settings.token_ttl));
         self.store.ensure_tenant(tenant, now_ms())?;
-        self.store.add_token(&token.secret_hash().to_hex(), tenant, name, expires)?;
+        self.store.add_token(&token.secret_hash().to_hex(), tenant, name, role.name(), expires)?;
         Ok((token.encode(), expires))
     }
 
@@ -170,6 +178,7 @@ pub struct Hub {
     inner: Arc<Inner>,
     threads: Vec<JoinHandle<()>>,
     address: SocketAddr,
+    operator_address: Option<SocketAddr>,
     api_socket: PathBuf,
 }
 
@@ -189,7 +198,7 @@ impl Hub {
         let endpoint = Arc::new(Endpoint::new(
             &authority.server_identity(),
             authority.ca_der(),
-            directory,
+            Arc::clone(&directory) as Arc<dyn CredentialDirectory>,
             Role::Host,
             settings.enrollment,
             Limits::default(),
@@ -197,6 +206,23 @@ impl Hub {
         let listener = TcpListener::bind(settings.listen_address()?)?;
         listener.set_nonblocking(true)?;
         let address = listener.local_addr()?;
+        let operator = match settings.operator_address()? {
+            Some(wanted) => {
+                let endpoint = StreamEndpoint::new(
+                    &authority.server_identity(),
+                    authority.ca_der(),
+                    directory,
+                    Role::Operator,
+                    ALPN_HTTP,
+                )?;
+                let listener = TcpListener::bind(wanted)?;
+                listener.set_nonblocking(true)?;
+                Some((listener, Arc::new(endpoint)))
+            }
+            None => None,
+        };
+        let operator_address =
+            operator.as_ref().map(|(listener, _)| listener.local_addr()).transpose()?;
         let api = bind_api(&socket)?;
         let inner = Arc::new(Inner {
             settings,
@@ -216,8 +242,22 @@ impl Hub {
         })?);
         let api_inner = Arc::clone(&inner);
         threads.push(spawn("sysora-hub-api", move || api_loop(&api_inner, &api))?);
+        if let Some((listener, endpoint)) = operator {
+            let operator_inner = Arc::clone(&inner);
+            threads.push(spawn("sysora-hub-operator", move || {
+                operator::serve(&operator_inner, &listener, &endpoint);
+            })?);
+        }
         info!(%address, "the Hub is listening");
-        Ok(Self { inner, threads, address, api_socket: socket })
+        if let Some(operator_address) = operator_address {
+            info!(address = %operator_address, "the operator API is listening");
+        }
+        Ok(Self { inner, threads, address, operator_address, api_socket: socket })
+    }
+
+    #[must_use]
+    pub fn operator_address(&self) -> Option<SocketAddr> {
+        self.operator_address
     }
 
     #[must_use]
@@ -241,7 +281,15 @@ impl Hub {
     }
 
     pub fn create_token(&self, tenant: &str, name: &str) -> Result<(String, u64), HubError> {
-        self.inner.create_token(&TenantId::new(tenant)?, name)
+        self.inner.create_token(&TenantId::new(tenant)?, name, Role::Host)
+    }
+
+    pub fn create_operator_token(
+        &self,
+        tenant: &str,
+        name: &str,
+    ) -> Result<(String, u64), HubError> {
+        self.inner.create_token(&TenantId::new(tenant)?, name, Role::Operator)
     }
 
     pub fn revoke(&self, tenant: &str, host_id: &str) -> Result<usize, HubError> {
@@ -398,11 +446,14 @@ fn try_enroll(
         .consume_token(&hash.to_hex(), now)
         .map_err(|_| ErrorCode::Internal)?
         .ok_or(ErrorCode::InvalidToken)?;
+    let base = if request.display_name.is_empty() { &row.host_name } else { &request.display_name };
+    if Role::from_name(&row.role) == Some(Role::Operator) {
+        return try_enroll_operator(inner, &row.tenant, base, &request.public_key, now);
+    }
     let count = inner.store.host_count(&row.tenant).map_err(|_| ErrorCode::Internal)?;
     if count >= u64::from(inner.settings.max_hosts_per_tenant) {
         return Err(ErrorCode::QuotaExceeded);
     }
-    let base = if request.display_name.is_empty() { &row.host_name } else { &request.display_name };
     let host_id = format!("{}-{:06x}", sanitize_name(base), random_u64() & 0xFF_FFFF);
     inner.store.add_host(&row.tenant, &host_id, base, now).map_err(|_| ErrorCode::Internal)?;
     let (certificate, not_after, renew_after) =
@@ -414,6 +465,45 @@ fn try_enroll(
         tenant: row.tenant.to_string(),
         not_after_ms: not_after,
         renew_after_ms: renew_after,
+    })
+}
+
+fn try_enroll_operator(
+    inner: &Inner,
+    tenant: &TenantId,
+    base: &str,
+    public_key: &[u8],
+    now: u64,
+) -> Result<sysora_protocol::EnrollResponse, ErrorCode> {
+    let count = inner.store.operator_count(tenant, now).map_err(|_| ErrorCode::Internal)?;
+    if count >= MAX_OPERATORS_PER_TENANT {
+        return Err(ErrorCode::QuotaExceeded);
+    }
+    let operator_id =
+        format!("op_{}_{:06x}", sanitize_name(base).replace('-', "_"), random_u64() & 0xFF_FFFF);
+    let lifetime = millis(inner.settings.operator_credential_lifetime);
+    let certificate = inner
+        .authority
+        .issue_operator(public_key, &operator_id, tenant.as_str(), now, lifetime)
+        .map_err(|_| ErrorCode::Internal)?;
+    let not_after = now.saturating_add(lifetime);
+    inner
+        .store
+        .add_operator_credential(
+            &Fingerprint::of(&certificate).to_hex(),
+            tenant,
+            &operator_id,
+            not_after,
+            now,
+        )
+        .map_err(|_| ErrorCode::Internal)?;
+    Ok(sysora_protocol::EnrollResponse {
+        certificate,
+        ca_certificate: inner.authority.ca_der().as_ref().to_vec(),
+        host_id: operator_id,
+        tenant: tenant.to_string(),
+        not_after_ms: not_after,
+        renew_after_ms: not_after,
     })
 }
 
@@ -459,6 +549,10 @@ fn session(inner: &Arc<Inner>, mut link: ServerLink) {
         link.close();
         return;
     };
+    if Role::from_name(&row.role) != Some(Role::Host) {
+        link.close();
+        return;
+    }
     let key = (row.tenant.to_string(), row.host_id.clone());
     lock(&inner.connected).insert(key.clone());
     run_session(inner, &mut link, &fingerprint, &row.tenant, &row.host_id, &hello);

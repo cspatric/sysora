@@ -5,6 +5,8 @@ use std::path::Path;
 use std::time::Duration;
 
 use serde_json::Value;
+use sysora_protocol::Limits;
+use sysora_transport::{ALPN_HTTP, ClientSettings, Fingerprint, Identity, open_stream};
 
 use crate::error::HubError;
 
@@ -143,23 +145,30 @@ pub(crate) fn read_request(stream: &mut impl Read) -> Result<Request, HubError> 
     Ok(request)
 }
 
+pub(crate) fn reason(status: u16) -> &'static str {
+    match status {
+        200 => "OK",
+        400 => "Bad Request",
+        403 => "Forbidden",
+        404 => "Not Found",
+        405 => "Method Not Allowed",
+        408 => "Request Timeout",
+        409 => "Conflict",
+        431 => "Request Header Fields Too Large",
+        _ => "Internal Server Error",
+    }
+}
+
 pub(crate) fn write_response(
     stream: &mut impl Write,
     status: u16,
     body: &Value,
 ) -> std::io::Result<()> {
-    let reason = match status {
-        200 => "OK",
-        400 => "Bad Request",
-        403 => "Forbidden",
-        404 => "Not Found",
-        409 => "Conflict",
-        _ => "Internal Server Error",
-    };
     let text = body.to_string();
     write!(
         stream,
-        "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}",
+        "HTTP/1.1 {status} {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}",
+        reason(status),
         text.len()
     )?;
     stream.flush()
@@ -184,6 +193,45 @@ pub fn request_unix(
     let mut response = Vec::new();
     let mut limited = stream.take(MAX_RESPONSE_BYTES as u64);
     limited.read_to_end(&mut response)?;
+    parse_response(&response)
+}
+
+pub fn request_remote(
+    identity: &Identity,
+    address: &str,
+    server_name: &str,
+    target: &str,
+    timeout: Duration,
+) -> Result<(u16, Value), HubError> {
+    let pin = Fingerprint::from_hex(&identity.info().hub_pin)
+        .map_err(|error| HubError::Config(format!("the Hub pin in the identity: {error}")))?;
+    let settings = ClientSettings {
+        address: address.to_owned(),
+        server_name: server_name.to_owned(),
+        pin,
+        connect_timeout: timeout,
+        io_timeout: timeout,
+        limits: Limits::default(),
+    };
+    let mut stream = open_stream(&settings, Some(identity), ALPN_HTTP)?;
+    write!(
+        stream,
+        "GET {target} HTTP/1.1\r\nHost: {server_name}\r\nAccept: application/json\r\nConnection: close\r\n\r\n"
+    )?;
+    stream.flush()?;
+    let mut response = Vec::new();
+    let mut limited = (&mut stream).take(MAX_RESPONSE_BYTES as u64);
+    let outcome = limited.read_to_end(&mut response);
+    match outcome {
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof && !response.is_empty() => {
+        }
+        Err(error) => return Err(error.into()),
+    }
+    parse_response(&response)
+}
+
+fn parse_response(response: &[u8]) -> Result<(u16, Value), HubError> {
     let split = response
         .windows(4)
         .position(|window| window == b"\r\n\r\n")

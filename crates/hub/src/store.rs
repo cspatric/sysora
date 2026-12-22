@@ -78,6 +78,7 @@ impl fmt::Display for TenantId {
 pub struct CredentialRow {
     pub tenant: TenantId,
     pub host_id: String,
+    pub role: String,
     pub state: String,
     pub not_after_ms: u64,
     pub renew_after_ms: u64,
@@ -88,6 +89,7 @@ pub struct CredentialRow {
 pub struct TokenRow {
     pub tenant: TenantId,
     pub host_name: String,
+    pub role: String,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -260,28 +262,45 @@ impl Store {
         Ok(())
     }
 
+    pub fn add_operator_credential(
+        &self,
+        fingerprint: &str,
+        tenant: &TenantId,
+        operator_id: &str,
+        not_after_ms: u64,
+        now_ms: u64,
+    ) -> Result<(), HubError> {
+        self.lock().execute(
+            "INSERT INTO credentials(fingerprint, tenant, host_id, role, state, not_after_ms, renew_after_ms, valid_until_ms, created_ms) VALUES (?1, ?2, ?3, 'operator', 'active', ?4, ?4, ?4, ?5)",
+            params![fingerprint, tenant.as_str(), operator_id, signed(not_after_ms), signed(now_ms)],
+        )?;
+        Ok(())
+    }
+
     pub fn credential(&self, fingerprint: &str) -> Result<Option<CredentialRow>, HubError> {
         let row = self
             .lock()
             .query_row(
-                "SELECT tenant, host_id, state, not_after_ms, renew_after_ms, valid_until_ms FROM credentials WHERE fingerprint = ?1",
+                "SELECT tenant, host_id, role, state, not_after_ms, renew_after_ms, valid_until_ms FROM credentials WHERE fingerprint = ?1",
                 [fingerprint],
                 |row| {
                     Ok((
                         row.get::<_, String>(0)?,
                         row.get::<_, String>(1)?,
                         row.get::<_, String>(2)?,
-                        row.get::<_, i64>(3)?,
+                        row.get::<_, String>(3)?,
                         row.get::<_, i64>(4)?,
                         row.get::<_, i64>(5)?,
+                        row.get::<_, i64>(6)?,
                     ))
                 },
             )
             .optional()?;
-        row.map(|(tenant, host_id, state, not_after, renew_after, valid_until)| {
+        row.map(|(tenant, host_id, role, state, not_after, renew_after, valid_until)| {
             Ok(CredentialRow {
                 tenant: TenantId::new(&tenant)?,
                 host_id,
+                role,
                 state,
                 not_after_ms: unsigned(not_after),
                 renew_after_ms: unsigned(renew_after),
@@ -289,6 +308,61 @@ impl Store {
             })
         })
         .transpose()
+    }
+
+    pub fn operators(&self, tenant: &TenantId, now_ms: u64) -> Result<Vec<Value>, HubError> {
+        let connection = self.lock();
+        let mut statement = connection.prepare(
+            "SELECT host_id, state, not_after_ms, valid_until_ms, created_ms FROM credentials WHERE tenant = ?1 AND role = 'operator' ORDER BY created_ms, host_id",
+        )?;
+        let rows = statement.query_map([tenant.as_str()], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, i64>(2)?,
+                row.get::<_, i64>(3)?,
+                row.get::<_, i64>(4)?,
+            ))
+        })?;
+        let mut operators = Vec::new();
+        for row in rows {
+            let (operator_id, state, not_after, valid_until, created) = row?;
+            let credential = if state == "revoked" {
+                "revoked"
+            } else if now_ms >= unsigned(valid_until) {
+                "expired"
+            } else {
+                "active"
+            };
+            operators.push(json!({
+                "operator_id": operator_id,
+                "credential": credential,
+                "not_after_ms": unsigned(not_after),
+                "created_ms": unsigned(created),
+            }));
+        }
+        Ok(operators)
+    }
+
+    pub fn operator_count(&self, tenant: &TenantId, now_ms: u64) -> Result<u64, HubError> {
+        let count: i64 = self.lock().query_row(
+            "SELECT COUNT(DISTINCT host_id) FROM credentials WHERE tenant = ?1 AND role = 'operator' AND state != 'revoked' AND valid_until_ms > ?2",
+            params![tenant.as_str(), signed(now_ms)],
+            |row| row.get(0),
+        )?;
+        Ok(unsigned(count))
+    }
+
+    pub fn operator_exists(&self, tenant: &TenantId, operator_id: &str) -> Result<bool, HubError> {
+        let found: Option<i64> = self
+            .lock()
+            .query_row(
+                "SELECT 1 FROM credentials WHERE tenant = ?1 AND host_id = ?2 AND role = 'operator'",
+                params![tenant.as_str(), operator_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(found.is_some())
     }
 
     pub fn revoke_host(&self, tenant: &TenantId, host_id: &str) -> Result<usize, HubError> {
@@ -317,11 +391,12 @@ impl Store {
         secret_hash: &str,
         tenant: &TenantId,
         host_name: &str,
+        role: &str,
         expires_ms: u64,
     ) -> Result<(), HubError> {
         self.lock().execute(
-            "INSERT INTO tokens(secret_hash, tenant, host_name, expires_ms) VALUES (?1, ?2, ?3, ?4)",
-            params![secret_hash, tenant.as_str(), host_name, signed(expires_ms)],
+            "INSERT INTO tokens(secret_hash, tenant, host_name, role, expires_ms) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![secret_hash, tenant.as_str(), host_name, role, signed(expires_ms)],
         )?;
         Ok(())
     }
@@ -333,14 +408,14 @@ impl Store {
     ) -> Result<Option<TokenRow>, HubError> {
         let mut connection = self.lock();
         let transaction = connection.transaction()?;
-        let row: Option<(String, String)> = transaction
+        let row: Option<(String, String, String)> = transaction
             .query_row(
-                "SELECT tenant, host_name FROM tokens WHERE secret_hash = ?1 AND used = 0 AND expires_ms > ?2",
+                "SELECT tenant, host_name, role FROM tokens WHERE secret_hash = ?1 AND used = 0 AND expires_ms > ?2",
                 params![secret_hash, signed(now_ms)],
-                |row| Ok((row.get(0)?, row.get(1)?)),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
             .optional()?;
-        let Some((tenant, host_name)) = row else {
+        let Some((tenant, host_name, role)) = row else {
             return Ok(None);
         };
         let changed = transaction.execute(
@@ -351,7 +426,7 @@ impl Store {
         if changed == 0 {
             return Ok(None);
         }
-        Ok(Some(TokenRow { tenant: TenantId::new(&tenant)?, host_name }))
+        Ok(Some(TokenRow { tenant: TenantId::new(&tenant)?, host_name, role }))
     }
 
     pub fn touch_host(

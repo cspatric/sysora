@@ -6,11 +6,12 @@ mod config;
 mod error;
 mod http;
 mod hub;
+mod operator;
 mod store;
 
 pub use ca::Authority;
 pub use config::{ApiListen, HubSettings};
 pub use error::HubError;
-pub use http::{encode_component, request_unix};
+pub use http::{encode_component, request_remote, request_unix};
 pub use hub::Hub;
 pub use store::{Store, TenantId};
