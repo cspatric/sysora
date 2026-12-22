@@ -1,0 +1,16 @@
+schema = 1
+id = "disk-fill-linear"
+description = "A bounded tmpfs in a private mount namespace fills at a steady rate"
+mechanism = "disk_fill"
+domains = ["storage"]
+workloads = ["disk"]
+minimum_fault_seconds = 25
+
+[tolerance]
+before_seconds = 15
+after_seconds = 120
+
+[inject]
+kind = "disk-fill"
+pattern = "linear"
+size_mib = 256

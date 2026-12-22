@@ -36,7 +36,7 @@ end = 1797256500000
 before_seconds = 0
 ```
 
-A host can have a real problem that nobody injected, such as a filesystem that is nearly full. A detector that reports it is right, and counting it as a false alarm would punish it for that. A `[[condition]]` names such an alert by domain, by metric, or by both, and optionally by a time range, and the alert is then ignored: it is not counted as relevant, spurious or unattributed, and the report counts it apart. A condition that names neither a domain nor a metric is refused, because it would hide every alert. An alert that matches a condition is ignored even inside a fault window, so a known condition never counts as detecting an injected fault.
+A host can have a real problem that nobody injected, such as a filesystem that is nearly full. A detector that reports it is right, and counting it as a false alarm would punish it for that. A `[[condition]]` names such an alert by domain, by metric, or by both, and optionally by a time range, and the alert is then ignored: it is not counted as relevant, spurious or unattributed, and the report counts it apart. A condition can also name labels of the alert, in a `[condition.labels]` table, so that one nearly full filesystem does not hide the alerts of another one. A condition that names neither a domain nor a metric is refused, because it would hide every alert. An alert that matches a condition is ignored even inside a fault window, so a known condition never counts as detecting an injected fault.
 
 ```toml
 [[condition]]
@@ -48,6 +48,8 @@ metrics = ["fs.used_percent"]
 Times are unix milliseconds or dates with a zone. A date without a zone is refused, because it can be read two ways. The tolerance is the window before the onset and after the end in which an alert still counts, because an effect can precede or lag its cause. The windows are part of the benchmark and are committed with it. `domains` limits which alerts count as relevant, and an empty list admits any domain.
 
 ## Making a run
+
+`sysora-lab` is the runner for the fault catalog of [the Bench](bench.md), with 22 faults, a guard and a clean-up, and it writes the same files plus `run.toml`, which holds the agent, its configuration digest, the host, its load and the cost. This section describes the first scripts, which remain. The first short campaign of the Lab, 19 runs on one laptop, is in [Laptop campaign, round 1](bench.md#laptop-campaign-round-1); it is not a held-out result, and its numbers were measured once and are not reproduced in this tree.
 
 `scripts/lab-run.sh` makes one run with a known cause on the machine it runs on. It starts the agent with the recorder on, at a one second interval unless `SYSORA_LAB_INTERVAL` names another number of seconds from 1 to 60, waits for a quiet lead period, injects one fault, waits again, and then writes the timeline and the replay alerts next to the trace:
 
@@ -250,10 +252,11 @@ Not done yet: repeat the campaign on a host with no other work, and count incide
 ## What is not built
 
 - Scoring by incident, so that one disturbance counts once.
-- The fault injection orchestrator and its catalog. The scripts inject four faults, and the timeline of any other fault is written by hand.
-- B2, the seasonal baseline, and B3 to B7.
-- The metrics of diagnosis, calibration, cost and stability.
-- A report generator that joins runs, detectors and tables. `evaluate` prints one detector at a time.
+- The metrics of diagnosis, culprit and mechanism. B6 has an interface and an evaluation hook, and no reasoner is bundled.
+- B4, the foundation model, beyond its interface and hook, and B5, which is not built. No number exists for either.
+- The environments that are virtual machines, the validation and sealed workloads, and any result on them. See [the Bench](bench.md).
+
+Built since the first two campaigns, and described in [the Bench](bench.md): the runner and the catalog, B2, B3 and the oracle B7, calibration, flapping and the false alarms at a fixed recall, and the report, `sysora-ml report`.
 
 ## Keeping the two languages honest
 

@@ -1,0 +1,16 @@
+schema = 1
+id = "memory-pressure"
+description = "A working set above the high limit of its cgroup scope, so the kernel throttles and reclaims"
+mechanism = "memory_pressure"
+domains = ["memory", "container"]
+workloads = ["memory"]
+minimum_fault_seconds = 20
+
+[tolerance]
+before_seconds = 15
+after_seconds = 90
+
+[inject]
+kind = "memory-pressure"
+limit_mib = 256
+working_set_mib = 320

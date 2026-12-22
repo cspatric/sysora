@@ -5,6 +5,7 @@ from pathlib import Path
 
 from . import fixture
 from .architectures import command as architectures
+from .bench import command as bench
 from .cards import command as cards
 from .evaluation import (
     AlertError,
@@ -20,7 +21,7 @@ from .evaluation import (
     render_text,
     to_json,
 )
-from .evaluation.report import BASELINES
+from .evaluation.detectors import BASELINES
 from .features import command as features
 from .lm import command as lm
 from .pack import verify
@@ -91,6 +92,11 @@ def _parser() -> argparse.ArgumentParser:
     )
     compare.add_argument("--format", choices=("text", "json"), default="text")
     compare.add_argument("--seed", type=int, default=0)
+    commands.add_parser(
+        "report",
+        parents=[bench.arguments()],
+        help="report a directory of Lab runs: baselines, comparisons, cost and robustness",
+    )
     commands.add_parser(
         "teach",
         parents=[teacher.arguments()],
@@ -205,6 +211,8 @@ def main(arguments: Sequence[str] | None = None) -> int:
         return _evaluate(options)
     if options.command == "compare":
         return _compare(options)
+    if options.command == "report":
+        return bench.run(options)
     if options.command == "train":
         return training.run(options)
     if options.command == "teach":

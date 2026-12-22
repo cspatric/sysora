@@ -1,0 +1,99 @@
+name: bench
+
+on:
+  schedule:
+    - cron: "41 5 * * 1"
+  workflow_dispatch:
+    inputs:
+      base_ref:
+        description: Git ref of the agent that the cost is compared with. Leave empty for the previous release tag.
+        required: false
+        type: string
+      pairs:
+        description: Number of pairs of runs for each scenario. Leave empty for 10.
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bench-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  definition:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo run --release --locked -p sysora-lab -- validate --bench bench
+      - run: cargo test --release --locked -p sysora-lab --test chaos --test snapshots
+
+  cost:
+    needs: definition
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Choose the base and the number of pairs
+        shell: bash
+        env:
+          REQUESTED_BASE: ${{ inputs.base_ref }}
+          REQUESTED_PAIRS: ${{ inputs.pairs }}
+        run: |
+          base="${REQUESTED_BASE:-$(git describe --tags --abbrev=0 --match 'v*' HEAD)}"
+          pairs="${REQUESTED_PAIRS:-10}"
+          if ! [[ "$pairs" =~ ^([1-9]|[1-9][0-9])$ ]]; then
+            echo "the number of pairs must be an integer from 1 to 99, got: $pairs" >&2
+            exit 1
+          fi
+          git rev-parse --verify --quiet "$base^{commit}" > /dev/null || { echo "unknown ref: $base" >&2; exit 1; }
+          echo "BENCH_BASE=$base" >> "$GITHUB_ENV"
+          echo "BENCH_PAIRS=$pairs" >> "$GITHUB_ENV"
+          echo "base: $base, pairs: $pairs"
+      - name: Build the agent of the head and the runner
+        run: cargo build --release --locked -p sysora-cli -p sysora-lab
+      - name: Build the agent of the base
+        run: |
+          git worktree add "$RUNNER_TEMP/base" "$BENCH_BASE"
+          cd "$RUNNER_TEMP/base"
+          cargo build --release --locked -p sysora-cli --target-dir "$RUNNER_TEMP/base-target"
+      - name: Measure the base agent
+        run: |
+          target/release/sysora-lab mark --marker "$RUNNER_TEMP/disposable.toml" --note "ephemeral hosted runner"
+          target/release/sysora-lab overhead --disposable --marker "$RUNNER_TEMP/disposable.toml" \
+            --accept "service-count=ephemeral hosted runner" --accept "public-listeners=ephemeral hosted runner" \
+            --accept "container-runtime=ephemeral hosted runner" \
+            --agent "$RUNNER_TEMP/base-target/release/sysora" --work "$RUNNER_TEMP/work-base" \
+            --out "$RUNNER_TEMP/base.json" --pairs "$BENCH_PAIRS" --seconds 20 --interval 1 --seed 1
+      - name: Measure the head agent
+        run: |
+          target/release/sysora-lab overhead --disposable --marker "$RUNNER_TEMP/disposable.toml" \
+            --accept "service-count=ephemeral hosted runner" --accept "public-listeners=ephemeral hosted runner" \
+            --accept "container-runtime=ephemeral hosted runner" \
+            --agent target/release/sysora --work "$RUNNER_TEMP/work-head" \
+            --out "$RUNNER_TEMP/head.json" --pairs "$BENCH_PAIRS" --seconds 20 --interval 1 --seed 1
+      - name: Fail when the cost rose beyond the threshold
+        run: target/release/sysora-lab compare-cost --base "$RUNNER_TEMP/base.json" --head "$RUNNER_TEMP/head.json" --threshold 10
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: bench-cost
+          path: |
+            ${{ runner.temp }}/base.json
+            ${{ runner.temp }}/head.json
+          if-no-files-found: ignore

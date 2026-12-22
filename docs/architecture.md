@@ -49,8 +49,9 @@ The v0.1 release line builds the per-host part of the first diagram, up to the s
 | Hub-side investigation orchestrator, Reasoner, Verifier | Conceptual | |
 | Policy engine, restricted executor, remediation | Conceptual | |
 | Console, SDK, notifications | Conceptual. Notifications and the OpenTelemetry sink were planned for M10 and are not built | |
-| Lab | Two scripts inject four faults on the machine they run on, record the run and write its fault timeline. The isolated environment and the rest of the fault catalog are Conceptual | `scripts` |
-| Bench, trained models beyond the first pack | Conceptual | |
+| Lab | `sysora-lab` injects 20 faults of a catalog with unprivileged mechanisms, on a host that is marked disposable, records each run and writes its fault timeline. Two older scripts remain. Two faults of the catalog cannot run on the development laptop, and the virtual machine environments are Conceptual | `crates/lab`, `bench`, `scripts` |
+| Bench | The benchmark definition, the baselines B0 to B3 and B7, the metrics, the report generator and the overhead check are built, and a short campaign on one laptop was run. No result exists for the held-out splits or for another host | `bench`, `crates/lab`, `ml/` |
+| Trained models beyond the first pack | The reference architectures, the versioned feature specification, the pack schema 2 and shadow mode are built, see [models](models.md). The SFT, QLoRA and DPO entry points exist and were tested only on tiny synthetic data, and the torch training never ran. No model beyond the first pack is trained | `ml/`, `crates/models` |
 
 The [roadmap](roadmap.md) tracks each item against a milestone.
 
@@ -180,8 +181,8 @@ Where the policy engine is enforced (Hub only, host only, or both) is an **open 
 | **Sysora Reasoner / Cortex** | Specialized LLM (1.5B–4B) for diagnosis and tool calling. Has no authority of its own. | Conceptual. |
 | **Sysora Verifier** | Classifier estimating the success chance or risk of a proposed action. Does not replace deterministic policy, tests or approval. | Conceptual. |
 | **Sysora Hub** | Gateway, cross-host correlation, investigation orchestration. | Conceptual. |
-| **Sysora Lab** | Isolated, reproducible fault-injection environment that produces labeled data. | Partly built: two scripts inject four faults and record labeled runs on the machine they run on. The isolated environment is Conceptual. |
-| **Sysora Bench** | Benchmark suite and methodology. | Conceptual. |
+| **Sysora Lab** | Isolated, reproducible fault-injection environment that produces labeled data. | Partly built: `sysora-lab` injects 20 faults with unprivileged mechanisms on a host that is marked disposable, and records labeled runs. Two scripts remain. The virtual machine environments are Conceptual. |
+| **Sysora Bench** | Benchmark suite and methodology. | Partly built: the definition, five baselines, the metrics and the report exist and one laptop campaign was run, see [bench.md](bench.md). The held-out splits and other hosts are Conceptual. |
 | **Sysora SDK / Console** | Subscribe to predictions and incidents; inspect evidence, risk, action and before/after history. | Conceptual. |
 
 Models, and which of them run on hosts versus centrally, are described in [models.md](models.md). How a model runs as an observer is in [observers.md](observers.md) and in [ADR 0007](adr/0007-models-and-detectors-as-observers.md).
@@ -425,7 +426,9 @@ sysora/
 | `models/` | The model pack `sysora-trained`, its card and its `NOTICE`. |
 | `deploy/` | The systemd unit, the example configurations and the Kubernetes manifests. |
 | `packages/npm` | The npm launcher, the scripts that stage and publish the npm packages, and their tests. |
-| `scripts/` | The Lab scripts, which inject faults and record runs, and the scripts that measure the footprint and cross-check the agent. |
+| `crates/lab` | The Lab and Bench runner, `sysora-lab`. |
+| `bench/` | The benchmark definition: environments, workloads, faults, campaigns and baselines. |
+| `scripts/` | The first Lab scripts, which inject four faults and record runs, and the scripts that measure the footprint and cross-check the agent. |
 
 Still proposed, and not created:
 
@@ -445,4 +448,4 @@ sysora/
   tests/
 ```
 
-Models and inference are in `crates/models` and `crates/observers` today, so whether `nano/` and `inference/` become separate crates is open. The Lab scripts are in `scripts/` until `lab/` exists. The rest of this list is a proposal.
+Models and inference are in `crates/models` and `crates/observers` today, so whether `nano/` and `inference/` become separate crates is open. The Lab runner is `crates/lab`, and the first Lab scripts remain in `scripts/`. The rest of this list is a proposal.

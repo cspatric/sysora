@@ -122,6 +122,7 @@ Each block gives the question, the setup, the metric, the acceptance criterion, 
 - **Also reported, not judged.** node_exporter and Telegraf at matched coverage on the same host, for CPU and resident memory.
 - **On failure.** The milestone's last component is reduced, made opt-in, or rejected.
 - **Needs.** Every milestone. The first run is on v0.1.
+- **Status.** `sysora-lab overhead` implements the paired runs, the three loads and the intervals, and one run on a laptop is in [the Bench](bench.md#overhead-e1). The overhead script of the first plan is not in the history of the repository. The reference hosts, the halved budgets and the governor check are not run.
 
 ### E2. Marginal value of each signal group
 
@@ -214,6 +215,7 @@ Each block gives the question, the setup, the metric, the acceptance criterion, 
 - **Acceptance.** Zero panics and hangs in at least an hour of fuzzing per parser in the nightly build. Rounds continue through every chaos case. No budget is exceeded by more than 20%. Shutdown completes within 5 s. The trace shows no process execution and no stray writes.
 - **On failure.** The failing case becomes a regression test and blocks the release.
 - **Needs.** Continuous, from M0.
+- **Status.** Four chaos cases run on fake hosts, the system call audit runs, and a first audit was clean ([the Bench](bench.md#robustness-and-system-calls-e11)). The hung mount, the blocked output, the churn rate and the hour of fuzzing are not covered here.
 
 ### E12. Portability
 
@@ -223,6 +225,7 @@ Each block gives the question, the setup, the metric, the acceptance criterion, 
 - **Acceptance.** Each snapshot yields the documented output, or a documented Unsupported state with its reason. No panics. A change in output needs a reviewed update of the golden file.
 - **On failure.** The collector is fixed or marked unsupported for that layout.
 - **Needs.** Continuous.
+- **Status.** The snapshot format, the capture tool with its leak check and the test exist, and one snapshot is committed ([the Bench](bench.md#portability-e12)). Five of the six combinations do not exist.
 
 ### E13. Code localization from runtime evidence
 
