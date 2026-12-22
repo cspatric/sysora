@@ -350,7 +350,15 @@ fn write_agent(out: &mut dyn Write, report: &Report) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{points, span, value};
+    use super::{per_hour, points, span, value};
+
+    #[test]
+    fn a_rate_per_second_is_shown_per_hour() {
+        assert_eq!(per_hour(Some("percent"), 0.01), "36.0% per hour");
+        assert_eq!(per_hour(Some("percent"), -0.01), "-36.0% per hour");
+        assert_eq!(per_hour(Some("bytes"), 1_048_576.0 / 3_600.0), "1.0 MiB per hour");
+        assert_eq!(per_hour(Some("count"), 2.0 / 3_600.0), "2 per hour");
+    }
 
     #[test]
     fn durations_that_cannot_be_shown_are_a_dash() {
