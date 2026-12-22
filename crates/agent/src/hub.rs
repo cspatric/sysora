@@ -6,6 +6,8 @@ use serde::{Deserialize, Serialize};
 const MIN_TIMEOUT: Duration = Duration::from_secs(1);
 const MAX_TIMEOUT: Duration = Duration::from_secs(600);
 const MAX_BACKOFF: Duration = Duration::from_secs(3600);
+pub const MIN_STATUS_PERIOD: Duration = Duration::from_secs(10);
+pub const MAX_STATUS_PERIOD: Duration = Duration::from_secs(24 * 3600);
 
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -42,6 +44,11 @@ pub struct HubConfig {
     #[cfg_attr(feature = "schema", schemars(with = "String"))]
     pub backoff_max: Duration,
     pub redaction: Redaction,
+    pub send_status: bool,
+    #[serde(with = "sysora_telemetry::duration::text")]
+    #[cfg_attr(feature = "schema", schemars(with = "String"))]
+    pub status_period: Duration,
+    pub send_cases: bool,
 }
 
 impl Default for HubConfig {
@@ -61,6 +68,9 @@ impl Default for HubConfig {
             backoff_min: Duration::from_secs(1),
             backoff_max: Duration::from_secs(300),
             redaction: Redaction::Strict,
+            send_status: false,
+            status_period: Duration::from_secs(60),
+            send_cases: false,
         }
     }
 }
@@ -123,7 +133,14 @@ impl HubConfig {
         if self.backoff_max > MAX_BACKOFF {
             return Err("hub.backoff_max must not exceed 1h".to_owned());
         }
+        if !(MIN_STATUS_PERIOD..=MAX_STATUS_PERIOD).contains(&self.status_period) {
+            return Err("hub.status_period must be between 10s and 24h".to_owned());
+        }
         Ok(())
+    }
+
+    pub fn sends_detail(&self) -> bool {
+        self.enabled && (self.send_status || self.send_cases)
     }
 }
 
@@ -206,10 +223,48 @@ mod tests {
                 ..enabled()
             },
             HubConfig { backoff_max: Duration::from_secs(7200), ..enabled() },
+            HubConfig { status_period: Duration::from_secs(9), ..enabled() },
+            HubConfig { status_period: Duration::from_secs(25 * 3600), ..enabled() },
         ];
         for case in cases {
             assert!(case.validate().is_err(), "{case:?}");
         }
+    }
+
+    #[test]
+    fn the_status_and_case_producers_are_off_by_default_and_only_count_when_the_hub_is_on() {
+        let config = HubConfig::default();
+        assert!(!config.send_status && !config.send_cases);
+        assert_eq!(config.status_period, Duration::from_secs(60));
+        assert!(!config.sends_detail());
+        assert!(!HubConfig { send_status: true, ..HubConfig::default() }.sends_detail());
+        assert!(HubConfig { send_status: true, ..enabled() }.sends_detail());
+        assert!(HubConfig { send_cases: true, ..enabled() }.sends_detail());
+    }
+
+    #[test]
+    fn the_status_period_floor_and_ceiling_are_inclusive() {
+        for period in [Duration::from_secs(10), Duration::from_secs(24 * 3600)] {
+            assert!(HubConfig { status_period: period, ..enabled() }.validate().is_ok());
+        }
+    }
+
+    #[test]
+    fn a_producer_section_round_trips_and_is_written_back() {
+        let hub = HubConfig {
+            send_status: true,
+            send_cases: true,
+            status_period: Duration::from_secs(120),
+            ..enabled()
+        };
+        let privacy = sysora_redact::PrivacySettings {
+            allowed_destinations: vec!["hub.example.com:7443".to_owned()],
+            ..sysora_redact::PrivacySettings::default()
+        };
+        let config = Config { hub, privacy, ..Config::default() };
+        let text = config.to_toml().unwrap();
+        assert!(text.contains("send_status = true"));
+        assert_eq!(Config::from_toml(&text).unwrap(), config);
     }
 
     #[test]

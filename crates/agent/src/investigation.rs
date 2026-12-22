@@ -4,8 +4,8 @@ use std::io::Read;
 use std::time::Instant;
 
 use sysora_cognition::{
-    Cartographer, InformationGainPerCost, Investigation, Scope, Sentinel, Severity as Urgency,
-    Step, ThreadCpu,
+    Cartographer, CaseFile, InformationGainPerCost, Investigation, Scope, Sentinel,
+    Severity as Urgency, Step, ThreadCpu,
 };
 use sysora_graph::{Graph, ProcessKey, Scan};
 use sysora_observers::{Incident, Severity};
@@ -110,9 +110,9 @@ impl Investigations {
         at: Timestamp,
         incidents: impl Iterator<Item = &'a Incident>,
         samples: &[Sample],
-    ) {
+    ) -> Vec<CaseFile> {
         if !self.config.investigation.enabled {
-            return;
+            return Vec::new();
         }
         for incident in incidents {
             if self.handled.contains(&incident.id)
@@ -143,6 +143,7 @@ impl Investigations {
                 finished.push(index);
             }
         }
+        let mut completed = Vec::with_capacity(finished.len());
         for index in finished.into_iter().rev() {
             let done = self.active.remove(index);
             let case = done.investigation.case_file(sysora_cognition_policy(), wall);
@@ -158,7 +159,9 @@ impl Investigations {
                     warn!(incident = %done.incident, %error, "a case file could not be written");
                 }
             }
+            completed.push(case);
         }
+        completed
     }
 }
 
