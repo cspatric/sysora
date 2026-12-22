@@ -63,12 +63,10 @@ sysora [--config <PATH>] <COMMAND>
 | [`trace`](#replay-and-trace) | Summarise a recorded trace. |
 | [`predict`](#predict) | Forecast when a series reaches its limit, from a recorded trace. |
 | [`hub`](#hub) | Run the Hub, operate it, or enroll this host with one. |
-
 | [`code`](#code) | Read a repository: search, symbols, outline, blame, log, discovery. Needs the `code` feature. |
 | [`sandbox`](#sandbox) | Check the isolation backends, or run a command in one. Needs the `sandbox` feature. |
 | [`mcp`](#mcp) | Use MCP servers with pinned descriptions, or serve a read-only MCP server. Needs the `mcp` feature. |
 | [`fix`](#fix) | Propose a patch for a defect in a repository and verify it with the tests of the repository, in a private copy. Needs the `coder` feature. |
-
 | [`audit`](#audit-policy-action-and-session) | Create, verify and read the keyed audit chain. Built only with the `harness` feature. |
 | [`policy`](#audit-policy-action-and-session) | Check, simulate and show the operator policy file. Built only with the `harness` feature. |
 | [`action`](#audit-policy-action-and-session) | List, dry-run, apply and roll back remediation actions. Built only with the `harness` feature. |
