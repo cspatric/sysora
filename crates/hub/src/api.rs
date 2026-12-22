@@ -9,7 +9,7 @@ use crate::store::TenantId;
 fn failure(error: &HubError) -> (u16, Value) {
     let status = match error {
         HubError::Request(_) => 400,
-        HubError::NotFound => 404,
+        HubError::NotFound | HubError::Missing(_) => 404,
         _ => 500,
     };
     (status, json!({"error": error.to_string()}))
@@ -62,6 +62,8 @@ fn route(inner: &Inner, request: &Request) -> Result<Value, HubError> {
             let operators = inner.store.operators(&tenant, now_ms())?;
             Ok(json!({"tenant": tenant.as_str(), "operators": operators}))
         }
+        ("GET", "/v1/notify") => inner.alerts.status(),
+        ("POST", "/v1/notify/test") => notify_test(inner, request),
         ("POST", "/v1/enroll") => enroll(inner, request),
         ("POST", "/v1/revoke") => revoke(inner, request),
         _ => Err(HubError::NotFound),
@@ -124,6 +126,13 @@ fn case_file(inner: &Inner, request: &Request) -> Result<Value, HubError> {
         "content_type": content_type,
         "content": content,
     }))
+}
+
+fn notify_test(inner: &Inner, request: &Request) -> Result<Value, HubError> {
+    let value = body(request)?;
+    let channel = text(&value, "channel")?;
+    let dry_run = value.get("dry_run").and_then(Value::as_bool).unwrap_or(false);
+    inner.alerts.test(channel, dry_run)
 }
 
 fn enroll(inner: &Inner, request: &Request) -> Result<Value, HubError> {

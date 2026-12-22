@@ -23,6 +23,7 @@ use sysora_transport::{
 };
 use tracing::{debug, info, warn};
 
+use crate::alerts::Alerts;
 use crate::api;
 use crate::ca::Authority;
 use crate::config::{ApiListen, HubSettings};
@@ -84,6 +85,7 @@ struct Bucket {
 
 pub(crate) struct Inner {
     pub(crate) settings: HubSettings,
+    pub(crate) alerts: Alerts,
     pub(crate) store: Arc<Store>,
     pub(crate) authority: Authority,
     pub(crate) started: Instant,
@@ -191,6 +193,7 @@ impl fmt::Debug for Hub {
 impl Hub {
     pub fn start(settings: HubSettings) -> Result<Self, HubError> {
         settings.validate()?;
+        let alerts = Alerts::start(&settings)?;
         let ApiListen::Unix(socket) = settings.api()?;
         let authority = Authority::open(&settings.data_dir, &settings.server_names, now_ms())?;
         let store = Arc::new(Store::open(&settings.data_dir.join("hub.db"))?);
@@ -226,6 +229,7 @@ impl Hub {
         let api = bind_api(&socket)?;
         let inner = Arc::new(Inner {
             settings,
+            alerts,
             store,
             authority,
             started: Instant::now(),
@@ -843,6 +847,7 @@ fn handle_batch(
             return link.send(&Message::Ack(ack)).is_ok();
         }
     };
+    inner.alerts.observe(&inner.store, tenant, host_id, &valid, &verdicts);
     let (mut accepted, mut duplicates) = (0_u32, 0_u32);
     for (verdict, index) in verdicts.into_iter().zip(positions) {
         match verdict {

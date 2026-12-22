@@ -34,6 +34,8 @@ pub struct HubSettings {
     pub records_per_minute: u32,
     pub max_hosts_per_tenant: u32,
     pub max_tenant_mb: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notify: Option<toml::Table>,
 }
 
 impl Default for HubSettings {
@@ -58,6 +60,7 @@ impl Default for HubSettings {
             records_per_minute: 6000,
             max_hosts_per_tenant: 1000,
             max_tenant_mb: 1024,
+            notify: None,
         }
     }
 }
@@ -119,6 +122,7 @@ impl HubSettings {
         self.listen_address()?;
         self.api()?;
         self.validate_operator()?;
+        crate::alerts::check(self.notify.as_ref())?;
         if self.data_dir.as_os_str().is_empty() {
             return Err(HubError::Config("data_dir is empty".to_owned()));
         }
@@ -263,6 +267,30 @@ mod tests {
             "io_timeout = \"0s\"",
         ] {
             assert!(HubSettings::from_toml(text).is_err(), "{text}");
+        }
+    }
+
+    #[cfg(not(feature = "notify"))]
+    #[test]
+    fn a_notify_table_is_refused_by_a_hub_built_without_notifications() {
+        let error = HubSettings::from_toml("[notify]\nqueue = 10\n").unwrap_err().to_string();
+        assert!(error.contains("built without notifications"), "{error}");
+    }
+
+    #[cfg(feature = "notify")]
+    #[test]
+    fn a_notify_table_is_validated_and_survives_a_round_trip() {
+        let text = "[notify]\nqueue = 10\n\n[[notify.channels]]\nname = \"ops\"\nkind = \"webhook\"\nurl = \"https://hooks.example.com/x\"\nallow = [\"hooks.example.com\"]\n";
+        let settings = HubSettings::from_toml(text).unwrap();
+        assert!(settings.notify.is_some());
+        let again = HubSettings::from_toml(&toml::to_string_pretty(&settings).unwrap()).unwrap();
+        assert_eq!(again, settings);
+        for broken in [
+            "[notify]\nsurprise = 1\n",
+            "[notify]\nqueue = 0\n",
+            "[[notify.channels]]\nname = \"ops\"\nkind = \"webhook\"\nurl = \"https://hooks.example.com/x\"\nallow = [\"other.example.com\"]\n",
+        ] {
+            assert!(HubSettings::from_toml(broken).is_err(), "{broken}");
         }
     }
 }

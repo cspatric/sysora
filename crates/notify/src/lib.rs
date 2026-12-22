@@ -21,3 +21,4 @@ pub use sender::MAX_REPLY_BYTES;
 pub use settings::{
     ChannelKind, ChannelSettings, MAX_CHANNELS, MAX_QUEUE, MAX_RATE, MAX_RETRIES, NotifySettings,
 };
+pub use sysora_secret::Resolver;

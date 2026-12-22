@@ -11,6 +11,9 @@ categories.workspace = true
 publish.workspace = true
 readme = "README.md"
 
+[features]
+notify = ["dep:sysora-notify"]
+
 [dependencies]
 pem.workspace = true
 rcgen.workspace = true
@@ -20,6 +23,7 @@ rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+sysora-notify = { workspace = true, optional = true }
 sysora-protocol.workspace = true
 sysora-telemetry.workspace = true
 sysora-transport.workspace = true

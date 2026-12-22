@@ -246,6 +246,17 @@ impl Store {
         Ok(found.is_some())
     }
 
+    pub fn host_name(&self, tenant: &TenantId, host_id: &str) -> Result<Option<String>, HubError> {
+        Ok(self
+            .lock()
+            .query_row(
+                "SELECT name FROM hosts WHERE tenant = ?1 AND host_id = ?2",
+                params![tenant.as_str(), host_id],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
     pub fn add_credential(
         &self,
         fingerprint: &str,
