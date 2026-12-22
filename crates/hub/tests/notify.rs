@@ -156,6 +156,10 @@ fn the_test_endpoint_sends_through_the_configured_channel_and_reports() {
     assert!(unknown["error"].as_str().unwrap().contains("nope"));
     let (code, _) = env.api("POST", "/v1/notify/test", Some(json!({})));
     assert_eq!(code, 400);
+    let (code, vague) =
+        env.api("POST", "/v1/notify/test", Some(json!({"channel": "hook", "dry_run": "yes"})));
+    assert_eq!(code, 400, "{vague}");
+    assert_eq!(hook.count(), 1);
 }
 
 #[test]

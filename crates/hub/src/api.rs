@@ -64,6 +64,8 @@ fn route(inner: &Inner, request: &Request) -> Result<Value, HubError> {
         }
         ("GET", "/v1/notify") => inner.alerts.status(),
         ("POST", "/v1/notify/test") => notify_test(inner, request),
+        ("GET", "/v1/otel") => inner.export.status(),
+        ("POST", "/v1/otel/test") => otel_test(inner, request),
         ("POST", "/v1/enroll") => enroll(inner, request),
         ("POST", "/v1/revoke") => revoke(inner, request),
         _ => Err(HubError::NotFound),
@@ -131,8 +133,20 @@ fn case_file(inner: &Inner, request: &Request) -> Result<Value, HubError> {
 fn notify_test(inner: &Inner, request: &Request) -> Result<Value, HubError> {
     let value = body(request)?;
     let channel = text(&value, "channel")?;
-    let dry_run = value.get("dry_run").and_then(Value::as_bool).unwrap_or(false);
-    inner.alerts.test(channel, dry_run)
+    inner.alerts.test(channel, dry_run(&value)?)
+}
+
+fn dry_run(value: &Value) -> Result<bool, HubError> {
+    match value.get("dry_run") {
+        None => Ok(false),
+        Some(Value::Bool(flag)) => Ok(*flag),
+        Some(_) => Err(HubError::Request("`dry_run` must be true or false".to_owned())),
+    }
+}
+
+fn otel_test(inner: &Inner, request: &Request) -> Result<Value, HubError> {
+    let value = if request.body.is_empty() { json!({}) } else { body(request)? };
+    inner.export.test(dry_run(&value)?)
 }
 
 fn enroll(inner: &Inner, request: &Request) -> Result<Value, HubError> {

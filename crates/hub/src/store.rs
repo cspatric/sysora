@@ -158,10 +158,10 @@ fn unsigned(value: i64) -> u64 {
     u64::try_from(value).unwrap_or(0)
 }
 
-const KIND_FINDING: u32 = 1;
-const KIND_INCIDENT: u32 = 2;
-const KIND_STATUS: u32 = 3;
-const KIND_CASE_FILE: u32 = 4;
+pub(crate) const KIND_FINDING: u32 = 1;
+pub(crate) const KIND_INCIDENT: u32 = 2;
+pub(crate) const KIND_STATUS: u32 = 3;
+pub(crate) const KIND_CASE_FILE: u32 = 4;
 
 impl Store {
     pub fn open(path: &Path) -> Result<Self, HubError> {

@@ -28,6 +28,7 @@ use crate::api;
 use crate::ca::Authority;
 use crate::config::{ApiListen, HubSettings};
 use crate::error::HubError;
+use crate::export::Export;
 use crate::http;
 use crate::operator;
 use crate::store::{HostSeen, IncidentView, Incoming, Store, TenantId, Verdict};
@@ -86,6 +87,7 @@ struct Bucket {
 pub(crate) struct Inner {
     pub(crate) settings: HubSettings,
     pub(crate) alerts: Alerts,
+    pub(crate) export: Export,
     pub(crate) store: Arc<Store>,
     pub(crate) authority: Authority,
     pub(crate) started: Instant,
@@ -194,6 +196,7 @@ impl Hub {
     pub fn start(settings: HubSettings) -> Result<Self, HubError> {
         settings.validate()?;
         let alerts = Alerts::start(&settings)?;
+        let export = Export::start(&settings)?;
         let ApiListen::Unix(socket) = settings.api()?;
         let authority = Authority::open(&settings.data_dir, &settings.server_names, now_ms())?;
         let store = Arc::new(Store::open(&settings.data_dir.join("hub.db"))?);
@@ -230,6 +233,7 @@ impl Hub {
         let inner = Arc::new(Inner {
             settings,
             alerts,
+            export,
             store,
             authority,
             started: Instant::now(),
@@ -848,6 +852,7 @@ fn handle_batch(
         }
     };
     inner.alerts.observe(&inner.store, tenant, host_id, &valid, &verdicts);
+    inner.export.observe(&inner.store, tenant, host_id, &valid, &verdicts);
     let (mut accepted, mut duplicates) = (0_u32, 0_u32);
     for (verdict, index) in verdicts.into_iter().zip(positions) {
         match verdict {

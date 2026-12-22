@@ -36,6 +36,8 @@ pub struct HubSettings {
     pub max_tenant_mb: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notify: Option<toml::Table>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub otel: Option<toml::Table>,
 }
 
 impl Default for HubSettings {
@@ -61,6 +63,7 @@ impl Default for HubSettings {
             max_hosts_per_tenant: 1000,
             max_tenant_mb: 1024,
             notify: None,
+            otel: None,
         }
     }
 }
@@ -123,6 +126,7 @@ impl HubSettings {
         self.api()?;
         self.validate_operator()?;
         crate::alerts::check(self.notify.as_ref())?;
+        crate::export::check(self.otel.as_ref())?;
         if self.data_dir.as_os_str().is_empty() {
             return Err(HubError::Config("data_dir is empty".to_owned()));
         }
@@ -289,6 +293,32 @@ mod tests {
             "[notify]\nsurprise = 1\n",
             "[notify]\nqueue = 0\n",
             "[[notify.channels]]\nname = \"ops\"\nkind = \"webhook\"\nurl = \"https://hooks.example.com/x\"\nallow = [\"other.example.com\"]\n",
+        ] {
+            assert!(HubSettings::from_toml(broken).is_err(), "{broken}");
+        }
+    }
+
+    #[cfg(not(feature = "otel"))]
+    #[test]
+    fn an_otel_table_is_refused_by_a_hub_built_without_opentelemetry() {
+        let error = HubSettings::from_toml("[otel]\nendpoint = \"http://127.0.0.1:4318\"\n")
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("built without OpenTelemetry"), "{error}");
+    }
+
+    #[cfg(feature = "otel")]
+    #[test]
+    fn an_otel_table_is_validated_and_survives_a_round_trip() {
+        let text = "[otel]\nendpoint = \"https://collector.example.com:4318\"\nallow = [\"collector.example.com\"]\nsignals = [\"incidents\"]\n";
+        let settings = HubSettings::from_toml(text).unwrap();
+        assert!(settings.otel.is_some());
+        let again = HubSettings::from_toml(&toml::to_string_pretty(&settings).unwrap()).unwrap();
+        assert_eq!(again, settings);
+        for broken in [
+            "[otel]\nendpoint = \"https://collector.example.com\"\n",
+            "[otel]\nendpoint = \"https://collector.example.com\"\nallow = [\"other.example.com\"]\n",
+            "[otel]\nsurprise = 1\n",
         ] {
             assert!(HubSettings::from_toml(broken).is_err(), "{broken}");
         }

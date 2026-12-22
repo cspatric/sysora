@@ -5,6 +5,9 @@ mod api;
 mod ca;
 mod config;
 mod error;
+mod export;
+#[cfg(any(feature = "notify", feature = "otel"))]
+mod facts;
 mod http;
 mod hub;
 mod operator;

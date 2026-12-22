@@ -7,9 +7,8 @@ mod imp {
 
     use crate::config::HubSettings;
     use crate::error::HubError;
+    use crate::facts::{incident_facts, worst};
     use crate::store::{IncidentView, Incoming, Store, TenantId, Verdict};
-
-    const SUMMARY_MEMBERS: usize = 3;
 
     pub(crate) struct Alerts {
         notifier: Option<Notifier>,
@@ -26,30 +25,6 @@ mod imp {
         }
     }
 
-    fn level(incident: &Value, name: &str) -> Option<Level> {
-        incident.get(name).and_then(Value::as_str).and_then(Level::parse)
-    }
-
-    fn summary(incident: &Value, domain: &str) -> String {
-        let members =
-            incident.get("members").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
-        let texts = |active_only: bool| -> Vec<&str> {
-            members
-                .iter()
-                .filter(|member| {
-                    !active_only || member.get("cleared_at").is_none_or(Value::is_null)
-                })
-                .filter_map(|member| member.get("summary").and_then(Value::as_str))
-                .take(SUMMARY_MEMBERS)
-                .collect()
-        };
-        let mut chosen = texts(true);
-        if chosen.is_empty() {
-            chosen = texts(false);
-        }
-        if chosen.is_empty() { format!("{domain} incident") } else { chosen.join("; ") }
-    }
-
     pub(super) fn event_of(
         tenant: &str,
         host_id: &str,
@@ -57,14 +32,8 @@ mod imp {
         view: &IncidentView,
         payload: &[u8],
     ) -> Event {
-        let parsed: Value = serde_json::from_slice(payload).unwrap_or(Value::Null);
-        let incident = parsed.get("incident").unwrap_or(&Value::Null);
-        let severity = [level(incident, "severity"), level(incident, "peak_severity")]
-            .into_iter()
-            .flatten()
-            .max()
-            .or_else(|| Level::parse(&view.severity))
-            .unwrap_or(Level::Info);
+        let facts = incident_facts(payload, &view.domain, &view.severity);
+        let severity = Level::parse(worst(facts.severity, facts.peak)).unwrap_or(Level::Info);
         Event {
             tenant: tenant.to_owned(),
             host_id: host_id.to_owned(),
@@ -76,7 +45,7 @@ mod imp {
             opened_ms: view.opened_ms,
             updated_ms: view.updated_ms,
             resolved_ms: view.resolved_ms,
-            summary: summary(incident, &view.domain),
+            summary: facts.summary,
         }
     }
 

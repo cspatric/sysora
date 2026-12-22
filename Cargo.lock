@@ -1513,6 +1513,7 @@ dependencies = [
  "sysora-host",
  "sysora-notify",
  "sysora-observers",
+ "sysora-otel",
  "sysora-protocol",
  "sysora-telemetry",
  "sysora-transport",
