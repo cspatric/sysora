@@ -1749,6 +1749,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "sysora-reasoner"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sysora-audit",
+ "sysora-cognition",
+ "sysora-graph",
+ "sysora-harness",
+ "sysora-host",
+ "sysora-policy",
+ "sysora-probes",
+ "sysora-provider",
+ "sysora-redact",
+ "sysora-telemetry",
+ "sysora-tool",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
 name = "sysora-redact"
 version = "0.1.0-alpha.3"
 dependencies = [
