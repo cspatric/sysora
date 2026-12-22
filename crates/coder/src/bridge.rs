@@ -44,8 +44,8 @@ impl Discovery {
         self.targets.iter().filter_map(|target| target.context_window).min()
     }
 
-    pub fn without_tool_calling(&self) -> Option<&TargetFacts> {
-        self.targets.iter().find(|target| target.tool_calling == Some(false))
+    pub fn without_confirmed_tool_calling(&self) -> Option<&TargetFacts> {
+        self.targets.iter().find(|target| target.tool_calling != Some(true))
     }
 }
 

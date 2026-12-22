@@ -77,9 +77,14 @@ impl ModelHandle {
         cancel: &Cancel,
     ) -> Result<Self, CoderError> {
         let discovery = discover(gateway, &role.name, cancel)?;
-        if let Some(target) = discovery.without_tool_calling() {
+        if let Some(target) = discovery.without_confirmed_tool_calling() {
+            let state = if target.tool_calling == Some(false) {
+                "does not support tool calling"
+            } else {
+                "is not known to support tool calling, declare tool_calling = true in the capabilities of the provider if the model does"
+            };
             return Err(CoderError::Session(format!(
-                "the model {} of the provider {} does not support tool calling, which the Coder needs; a prompt-only mode is not built",
+                "the model {} of the provider {} {state}, which the Coder needs; a prompt-only mode is not built",
                 clip(&target.model, 80),
                 clip(&target.provider, 80)
             )));
