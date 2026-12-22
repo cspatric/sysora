@@ -132,7 +132,7 @@ pub(crate) fn fold(files: &[PathBuf], steps_of: Option<&str>) -> Result<Folded, 
             Ok(Record::Incident { event, .. }) => {
                 folded.apply(event.change, event.incident, steps_of);
             }
-            Ok(Record::Finding { .. }) => {}
+            Ok(Record::Finding { .. } | Record::Shadow { .. }) => {}
             Err(_) => folded.skipped += 1,
         },
     })?;

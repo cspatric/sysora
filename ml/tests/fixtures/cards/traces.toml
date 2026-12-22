@@ -1,0 +1,52 @@
+schema = 1
+kind = "traces"
+name = "example-lab-traces"
+version = "0.1.0"
+created = 2026-12-18
+description = "A synthetic example of the card of a recorded Lab dataset. It describes no real host."
+license = "CC-BY-4.0"
+source = "lab"
+privacy = "Host names and boot identifiers are replaced by labels before the traces leave the Lab. The scan of this card found no e-mail address, home path or public address."
+known_gaps = [
+  "Two host classes only, both virtual machines.",
+  "One fault at a time, so overlapping incidents are absent.",
+]
+runs = ["memory-leak-1", "memory-leak-2", "cpu-burn-1", "cpu-burn-2", "none-1", "none-2"]
+run_count = 6
+fault_free_runs = ["none-1", "none-2"]
+
+[recording]
+tool = "sysora"
+tool_version = "0.1.0"
+interval_ms = 10000
+from = 2026-12-01
+to = 2026-12-03
+
+[[host_class]]
+name = "vm-small"
+count = 2
+description = "Virtual machines that share one physical host."
+cpu_cores = 2
+memory_mib = 4096
+os = "Linux"
+kernel = "6.8"
+
+[[fault]]
+mechanism = "memory_leak"
+domain = "memory"
+runs = ["memory-leak-1", "memory-leak-2"]
+description = "A service that fills tmpfs in equal steps."
+
+[[fault]]
+mechanism = "cpu_burn"
+domain = "cpu"
+runs = ["cpu-burn-1", "cpu-burn-2"]
+
+[splits]
+rule = "By run name, so that every fault is in the training split and in the test split."
+
+[splits.train]
+runs = ["memory-leak-1", "cpu-burn-1", "none-1"]
+
+[splits.test]
+runs = ["memory-leak-2", "cpu-burn-2", "none-2"]

@@ -1,0 +1,208 @@
+schema = 2
+name = "contract-v2"
+version = "0.2.0"
+card = "MODEL_CARD.md"
+
+[[model]]
+id = "gru-shadow"
+tier = "predictor"
+domain = "memory"
+file = "gru-shadow.safetensors"
+sha256 = "4f19c69db1fe6b39fe285cc8d58f9b45e5ccf3c8bbe19623de989e501d8af7a3"
+architecture = "gru"
+precision = "f32"
+activations = ["sigmoid"]
+license = "Apache-2.0"
+mode = "shadow"
+version = "2"
+card = "MODEL_CARD.md"
+
+[model.input]
+spec = "sysora.features"
+spec_version = 1
+interval_ms = 1000
+
+[[model.input.features]]
+kind = "window"
+series = "mem.used_percent"
+window = 8
+mean = 50.0
+std = 20.0
+
+[[model.input.features]]
+kind = "window"
+series = "cpu.busy_percent"
+window = 8
+mean = 30.0
+std = 15.0
+
+[[model.input.features]]
+kind = "window"
+series = "pressure.some_avg10"
+labels = { resource = "memory" }
+window = 8
+mean = 1.0
+std = 2.0
+
+[[model.outputs]]
+name = "pressure"
+thresholds = { warning = 0.4, critical = 0.6 }
+calibration = { kind = "identity" }
+
+[[model.outputs]]
+name = "saturation"
+thresholds = { warning = 0.7, critical = 0.9 }
+calibration = { kind = "logistic", center = 0.4, scale = 0.1 }
+
+[[model.outputs]]
+name = "stall"
+calibration = { kind = "percentile", points = [0.2, 0.3, 0.4, 0.5, 0.6] }
+
+[[model]]
+id = "tcn-active"
+tier = "predictor"
+domain = "memory"
+file = "tcn-active.safetensors"
+sha256 = "4f9650b6adca4486d867ea6ba173198daa165e7ec8743551b00f7cd746e2f414"
+architecture = "tcn"
+precision = "f32"
+activations = ["sigmoid"]
+license = "Apache-2.0"
+mode = "active"
+version = "1"
+card = "MODEL_CARD.md"
+
+[model.input]
+spec = "sysora.features"
+spec_version = 1
+interval_ms = 1000
+
+[[model.input.features]]
+kind = "window"
+series = "mem.used_percent"
+window = 8
+mean = 50.0
+std = 20.0
+
+[[model.input.features]]
+kind = "window"
+series = "cpu.busy_percent"
+window = 8
+mean = 30.0
+std = 15.0
+
+[[model.input.features]]
+kind = "window"
+series = "pressure.some_avg10"
+labels = { resource = "memory" }
+window = 8
+mean = 1.0
+std = 2.0
+
+[[model.outputs]]
+name = "load"
+thresholds = { warning = 0.5, critical = 0.8 }
+calibration = { kind = "identity" }
+
+[[model.outputs]]
+name = "burst"
+calibration = { kind = "logistic", center = 0.5, scale = 0.2 }
+
+[[model]]
+id = "ae-active"
+tier = "predictor"
+domain = "memory"
+file = "ae-active.safetensors"
+sha256 = "dd6cc9ab5b0ff3a075c091db5b1fccca0b1cbab8934d9267dcc2626576137119"
+architecture = "autoencoder"
+precision = "f32"
+activations = ["relu", "identity"]
+license = "Apache-2.0"
+mode = "active"
+version = "1"
+card = "MODEL_CARD.md"
+
+[model.input]
+spec = "sysora.features"
+spec_version = 1
+interval_ms = 1000
+
+[[model.input.features]]
+kind = "window"
+series = "mem.used_percent"
+window = 8
+mean = 50.0
+std = 20.0
+
+[[model.input.features]]
+kind = "window"
+series = "cpu.busy_percent"
+window = 8
+mean = 30.0
+std = 15.0
+
+[[model.input.features]]
+kind = "window"
+series = "pressure.some_avg10"
+labels = { resource = "memory" }
+window = 8
+mean = 1.0
+std = 2.0
+
+[[model.outputs]]
+name = "reconstruction"
+thresholds = { warning = 0.8, critical = 0.95 }
+calibration = { kind = "percentile", points = [0.0, 0.5, 1.0, 2.0, 4.0] }
+
+[[model]]
+id = "gru-half"
+tier = "predictor"
+domain = "memory"
+file = "gru-half.safetensors"
+sha256 = "0e364dce6d074bb0f994a5a787e7dbadb56d7f711ffda852d9a2ed4529d9a2ac"
+architecture = "gru"
+precision = "f16"
+activations = ["sigmoid"]
+license = "Apache-2.0"
+mode = "active"
+version = "1"
+card = "MODEL_CARD.md"
+
+[model.input]
+spec = "sysora.features"
+spec_version = 1
+interval_ms = 1000
+
+[[model.input.features]]
+kind = "window"
+series = "mem.used_percent"
+window = 8
+mean = 50.0
+std = 20.0
+
+[[model.input.features]]
+kind = "window"
+series = "cpu.busy_percent"
+window = 8
+mean = 30.0
+std = 15.0
+
+[[model.input.features]]
+kind = "window"
+series = "pressure.some_avg10"
+labels = { resource = "memory" }
+window = 8
+mean = 1.0
+std = 2.0
+
+[[model.outputs]]
+name = "a"
+calibration = { kind = "identity" }
+
+[[model.outputs]]
+name = "b"
+calibration = { kind = "identity" }
+
+[[model.outputs]]
+name = "c"
+calibration = { kind = "identity" }

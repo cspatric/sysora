@@ -98,3 +98,47 @@ std = 10.0
     )
     .unwrap();
 }
+
+pub fn write_v2_pack(dir: &Path, mode: &str) {
+    let bytes = weights();
+    let digest = sha256_hex(&bytes);
+    fs::write(dir.join("nano-memory.safetensors"), bytes).unwrap();
+    fs::write(
+        dir.join("manifest.toml"),
+        format!(
+            r#"schema = 2
+name = "test-pack-v2"
+version = "0.0.1"
+
+[[model]]
+id = "nano-memory"
+tier = "nano"
+domain = "memory"
+file = "nano-memory.safetensors"
+sha256 = "{digest}"
+architecture = "mlp"
+activations = ["sigmoid"]
+license = "Apache-2.0"
+mode = "{mode}"
+version = "3"
+
+[model.input]
+spec = "sysora.features"
+spec_version = 1
+
+[[model.input.features]]
+kind = "window"
+series = "mem.used_percent"
+window = 2
+mean = 50.0
+std = 10.0
+
+[[model.outputs]]
+name = "score"
+thresholds = {{ warning = 0.7, critical = 0.9 }}
+calibration = {{ kind = "identity" }}
+"#
+        ),
+    )
+    .unwrap();
+}

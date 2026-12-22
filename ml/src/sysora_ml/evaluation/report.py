@@ -32,6 +32,7 @@ class RunFiles:
     trace: Path
     timeline: Path
     alerts: Path | None = None
+    include_shadow: bool = False
 
 
 @dataclass(frozen=True)
@@ -52,7 +53,7 @@ def evaluate_run(files: RunFiles, baseline: str | None) -> tuple[RunScore, bool]
     if baseline is None:
         if files.alerts is None:
             raise EvaluationError(f"{files.trace} has no alerts and no baseline was chosen")
-        alerts = read_alerts(files.alerts)
+        alerts = read_alerts(files.alerts, include_shadow=files.include_shadow)
     elif baseline in BASELINES:
         if files.alerts is not None:
             raise EvaluationError("a baseline makes its own alerts, so give no alert file")

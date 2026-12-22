@@ -16,7 +16,7 @@ fn read_only_findings(records: &[Record]) -> Vec<&Finding> {
         .iter()
         .filter_map(|record| match record {
             Record::Finding { finding, .. } if finding.rule == "storage.read_only" => Some(finding),
-            Record::Finding { .. } | Record::Incident { .. } => None,
+            Record::Finding { .. } | Record::Incident { .. } | Record::Shadow { .. } => None,
         })
         .collect()
 }

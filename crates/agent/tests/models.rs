@@ -5,10 +5,10 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Duration;
 
-use support::pack::{write_paced_pack, write_pack};
+use support::pack::{write_paced_pack, write_pack, write_v2_pack};
 use support::{FakeHost, at};
 use sysora_agent::{Agent, Config, MemorySink, ModelsConfig, ModelsStatus, Record, TraceHeader};
-use sysora_models::{RejectedModel, Rejection};
+use sysora_models::{Mode, RejectedModel, Rejection};
 use sysora_observers::{Finding, Phase, Severity};
 use sysora_telemetry::{Labels, SeriesKey, Timestamp};
 
@@ -179,4 +179,74 @@ fn a_missing_pack_leaves_the_agent_on_the_statistical_observers() {
     let mut agent = Agent::new(config_with(&host, &missing)).unwrap();
     assert!(matches!(agent.models(), ModelsStatus::Missing { .. }));
     assert!(agent.tick(at(0)).samples > 0);
+}
+
+fn shadow_records(records: &[Record]) -> Vec<&Finding> {
+    records
+        .iter()
+        .filter_map(|record| match record {
+            Record::Shadow { finding, .. } => Some(finding),
+            _ => None,
+        })
+        .collect()
+}
+
+macro_rules! run_v2 {
+    ($mode:expr) => {{
+        let host = FakeHost::new();
+        host.set_memory_used(95);
+        let pack = tempfile::tempdir().unwrap();
+        write_v2_pack(pack.path(), $mode);
+        let sink = MemorySink::new();
+        let mut agent =
+            Agent::builder(config_with(&host, pack.path())).sink(sink.clone()).build().unwrap();
+        for round in 0..6 {
+            agent.tick(at(round));
+        }
+        (sink.records(), agent)
+    }};
+}
+
+#[test]
+fn a_schema_two_model_in_active_mode_alerts_like_a_schema_one_model() {
+    let (records, agent) = run_v2!("active");
+    let findings = model_findings(&records);
+    assert_eq!(findings.len(), 1, "{findings:?}");
+    assert_eq!(findings[0].severity, Severity::Critical);
+    assert_eq!(shadow_records(&records), Vec::<&Finding>::new());
+    match agent.models() {
+        ModelsStatus::Loaded(summary) => {
+            assert_eq!(summary.loaded[0].version.as_deref(), Some("3"));
+            assert_eq!(summary.loaded[0].mode, Mode::Active);
+        }
+        other => panic!("unexpected status {other:?}"),
+    }
+}
+
+#[test]
+fn a_shadow_model_is_scored_and_recorded_but_cannot_alert() {
+    let (records, agent) = run_v2!("shadow");
+    assert_eq!(model_findings(&records), Vec::<&Finding>::new());
+    let shadows = shadow_records(&records);
+    assert_eq!(shadows.len(), 1, "{shadows:?}");
+    assert_eq!(shadows[0].rule, "nano-memory");
+    assert_eq!(shadows[0].severity, Severity::Critical);
+    let incident_findings =
+        records.iter().filter(|record| matches!(record, Record::Incident { .. }));
+    for record in incident_findings {
+        if let Record::Incident { event, .. } = record {
+            assert!(
+                event.incident.members.iter().all(|member| member.rule != "nano-memory"),
+                "a shadow finding reached an incident"
+            );
+        }
+    }
+    let labels =
+        Labels::from_pairs([("model", "nano-memory"), ("output", "score"), ("mode", "shadow")]);
+    let score = agent.store().latest_value(&SeriesKey::new("model.score", labels));
+    assert!(score.is_some_and(|score| score > 0.95), "{score:?}");
+    match agent.models() {
+        ModelsStatus::Loaded(summary) => assert_eq!(summary.loaded[0].mode, Mode::Shadow),
+        other => panic!("unexpected status {other:?}"),
+    }
 }

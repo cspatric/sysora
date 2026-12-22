@@ -43,7 +43,7 @@ Weight size is parameters × bytes per parameter (4 for FP32, 1 for INT8). Runti
 | Tier | In v0.1 |
 |---|---|
 | 0 | Implemented as code in the agent: threshold, forecast, anomaly and shift detectors, all [observers](observers.md). The forecast detector extrapolates a least-squares trend, the anomaly detector uses the median and the MAD, and the shift detector is a CUSUM. EWMA is not implemented. |
-| 1 and 2 | The runtime is implemented. A pack of multilayer perceptrons that each return one score is verified, loaded within the budget and run as observers. The loader accepts only the `mlp` architecture, so GRU, TCN and autoencoder models are Conceptual. Three trained Nano models ship in [`sysora-trained`](../models/sysora-trained/README.md), with Lab evidence only, and no Predictor exists. An install from npm, a release tarball or the container image carries the pack from `0.1.0-alpha.3`, and a build from source has tier 0 only until a pack is installed. |
+| 1 and 2 | The runtime is implemented. A pack of multilayer perceptrons that each return one score is verified, loaded within the budget and run as observers. The loader runs `mlp`, `gru`, `tcn` and `autoencoder` networks from schema 2 packs ([ADR 0038](adr/0038-inference-runtime-and-compact-architectures.md)), and a model can run in shadow mode, scored and recorded but unable to alert ([ADR 0037](adr/0037-feature-spec-pack-v2-and-shadow-mode.md)). The three shipped Nano models are perceptrons, and no GRU, TCN or autoencoder has been trained: the architectures are tested against numpy references on synthetic weights only. Three trained Nano models ship in [`sysora-trained`](../models/sysora-trained/README.md), with Lab evidence only, and no Predictor exists. An install from npm, a release tarball or the container image carries the pack from `0.1.0-alpha.3`, and a build from source has tier 0 only until a pack is installed. |
 | 3 | Conceptual. Embed and Verifier run on the Hub, which does not exist. |
 | 4 | Conceptual. |
 
@@ -165,7 +165,7 @@ These are not final architectures.
 
 - Export to **ONNX**; compare FP32 and INT8; verify parity with PyTorch.
 - Choose among Candle, tract and ONNX Runtime based on compatibility, footprint and benchmarks.
-- Decided for v0.1 packs: a dense network is exported as `safetensors` with `f32` tensors in the `torch.nn.Linear` layout, and the agent runs it with its own forward pass in Rust (`DenseNetwork`). This covers multilayer perceptrons only. ONNX, INT8 and other runtimes are Conceptual and need an ADR, decided by measurement.
+- Decided for v0.1 packs: a dense network is exported as `safetensors` with `f32` tensors in the `torch.nn.Linear` layout, and the agent runs it with its own forward pass in Rust (`DenseNetwork`). [ADR 0038](adr/0038-inference-runtime-and-compact-architectures.md) measured tract, Candle and ONNX Runtime against that forward pass on three small models and kept it, now with a GRU, a causal TCN and an autoencoder. `f16` weights are read and converted when loaded; ONNX files and INT8 are not built, and the ADR says why.
 - Adapt the local baseline with **robust statistics**. Do not indiscriminately train weights in production, and avoid learning failures as normal behavior.
 
 ## Model family
@@ -183,7 +183,7 @@ Techniques to explore **only when there is a measurable hypothesis**: continued 
 
 ## Training the Reasoner
 
-Conceptual. No code trains a language model and no dataset exists in the repository. `ml/` holds the Python tooling that builds and verifies model packs, defines the contract with the Rust loader and trains the small perceptrons of the observers ([ml/README.md](../ml/README.md), [training a model](training.md)). The Lab scripts inject a few faults on one host. Training the Reasoner builds on this in later milestones.
+Partly built, and no language model has been trained. The data and training pipelines exist and are tested on tiny synthetic data ([lm-training.md](lm-training.md), [datasets.md](datasets.md), [ADR 0039](adr/0039-dataset-cards-trajectories-and-training-pipelines.md)): trajectory files, redaction, gates, a split without leaks, entry points for SFT, QLoRA, distillation and preference optimization, evaluation by execution and a GGUF export plan. The torch code has never run, nothing ran on a GPU, and no trajectory dataset exists in the repository. The general model is the owner's own work. `ml/` holds the Python tooling that builds and verifies model packs, defines the contract with the Rust loader and trains the small perceptrons of the observers ([ml/README.md](../ml/README.md), [training a model](training.md)). The Lab scripts inject a few faults on one host. Training the Reasoner builds on this in later milestones.
 
 ### Base model candidates (license reviewed, see [third-party-models.md](third-party-models.md))
 

@@ -10,7 +10,7 @@ use sysora_event_engine::{Quotas, SeriesStore, TierStore};
 use sysora_models::ModelEntry;
 use sysora_observers::{
     Finding, Incident, IncidentChange, IncidentEvent, IncidentTracker, Observer, ObserverStats,
-    Pipeline, Update,
+    Pipeline, SHADOW_OBSERVER, Update,
 };
 use sysora_telemetry::{CapabilityState, Sample, Timestamp, count_as_f64, lossy_f64};
 use tracing::{debug, info, warn};
@@ -395,14 +395,16 @@ impl Agent {
         for fault in &output.faults {
             warn!(observer = %fault.observer, message = %fault.message, "an observer failed");
         }
-        let events = self.incidents.record(at, &output.findings);
+        let (shadows, live): (Vec<Finding>, Vec<Finding>) =
+            output.findings.into_iter().partition(|finding| finding.observer == SHADOW_OBSERVER);
+        let events = self.incidents.record(at, &live);
         events.iter().for_each(log_incident);
         let observer_faults = output.faults.len();
-        let findings = output.findings.len();
+        let findings = live.len();
         let incident_events = events.len();
         self.profile.record(Stage::Evaluate, evaluating.lap(), interval);
         let delivering = Stopwatch::start();
-        let records = self.records(output.findings, events);
+        let records = self.records(live, shadows, events);
         self.publisher.publish(&records);
         let workers = self.publisher.take_worker_cpu();
         self.profile.record_with(Stage::Deliver, delivering.lap(), workers, interval);
@@ -501,7 +503,7 @@ impl Agent {
         events.iter().for_each(log_incident);
         let emitted =
             Emitted { findings: findings.len(), incident_events: events.len(), sink_errors: 0 };
-        let records = self.records(findings, events);
+        let records = self.records(findings, Vec::new(), events);
         self.publisher.publish(&records);
         Emitted { sink_errors: self.take_sink_errors(), ..emitted }
     }
@@ -687,8 +689,17 @@ impl Agent {
         Header::new(self.boot_id.clone(), self.sequence)
     }
 
-    fn records(&mut self, findings: Vec<Finding>, events: Vec<IncidentEvent>) -> Vec<Record> {
-        let mut records = Vec::with_capacity(findings.len() + events.len());
+    fn records(
+        &mut self,
+        findings: Vec<Finding>,
+        shadows: Vec<Finding>,
+        events: Vec<IncidentEvent>,
+    ) -> Vec<Record> {
+        let mut records = Vec::with_capacity(findings.len() + shadows.len() + events.len());
+        for finding in shadows {
+            let header = self.header();
+            records.push(Record::Shadow { header, resource: self.resource.clone(), finding });
+        }
         for finding in findings {
             let header = self.header();
             records.push(Record::Finding { header, resource: self.resource.clone(), finding });
