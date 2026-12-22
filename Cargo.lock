@@ -1380,6 +1380,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "sysora-coder"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "flate2",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sysora-audit",
+ "sysora-code",
+ "sysora-cognition",
+ "sysora-harness",
+ "sysora-policy",
+ "sysora-provider",
+ "sysora-provider-http",
+ "sysora-redact",
+ "sysora-sandbox",
+ "sysora-secret",
+ "sysora-telemetry",
+ "sysora-tool",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
 name = "sysora-cognition"
 version = "0.1.0-alpha.3"
 dependencies = [
