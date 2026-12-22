@@ -74,6 +74,8 @@ jobs:
           cp "target/${TARGET}/release/sysora" LICENSE README.md deploy/systemd/sysora.service deploy/config/sysora.toml "dist/${name}/"
           cp models/sysora-trained/manifest.toml models/sysora-trained/manifest.toml.sig models/sysora-trained/NOTICE models/sysora-trained/*.safetensors "dist/${name}/share/sysora/models/"
           chmod 0644 "dist/${name}/share/sysora/models/"*
+          printf '[models]\ndir = "%s"\n\n[trust]\nrequire_signed_models = true\n' "$PWD/dist/${name}/share/sysora/models" > "$RUNNER_TEMP/packaged.toml"
+          "target/${TARGET}/release/sysora" models verify --config "$RUNNER_TEMP/packaged.toml"
           tar --owner=0 --group=0 --numeric-owner -C dist -czf "dist/${name}.tar.gz" "${name}"
           rm -r "dist/${name}"
           (cd dist && sha256sum "${name}.tar.gz" > "${name}.tar.gz.sha256")
