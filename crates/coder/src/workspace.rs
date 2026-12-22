@@ -8,6 +8,7 @@ use crate::error::CoderError;
 use crate::fingerprint::{TreeDigest, digest_tree};
 use crate::source::Source;
 
+const BASE: &str = "base";
 const TREE: &str = "tree";
 const RUNS: &str = "runs";
 
@@ -15,10 +16,11 @@ const RUNS: &str = "runs";
 pub struct Workspace {
     directory: Option<tempfile::TempDir>,
     path: PathBuf,
+    base: WorkspaceRoot,
     tree: WorkspaceRoot,
     counter: AtomicU32,
     limits: CopyLimits,
-    base: TreeDigest,
+    base_digest: TreeDigest,
     copied: CopyReport,
 }
 
@@ -88,16 +90,19 @@ impl Workspace {
         let path = directory.path().to_path_buf();
         std::fs::create_dir(path.join(RUNS))
             .map_err(|error| CoderError::io("the runs directory cannot be created", &error))?;
+        let base = WorkspaceRoot::create(&path.join(BASE))?;
+        let copied = source.materialize(&base, limits)?;
+        let base_digest = digest_tree(&base, &|_| false, limits)?;
         let tree = WorkspaceRoot::create(&path.join(TREE))?;
-        let copied = source.materialize(&tree, limits)?;
-        let base = digest_tree(&tree, &|_| false, limits)?;
+        copy_tree(&base, &tree, &|_| false, limits)?;
         Ok(Self {
             directory: Some(directory),
             path,
+            base,
             tree,
             counter: AtomicU32::new(0),
             limits: limits.clone(),
-            base,
+            base_digest,
             copied,
         })
     }
@@ -110,6 +115,10 @@ impl Workspace {
         &self.tree
     }
 
+    pub fn base_root(&self) -> &WorkspaceRoot {
+        &self.base
+    }
+
     pub fn tree_path(&self) -> PathBuf {
         self.path.join(TREE)
     }
@@ -119,7 +128,11 @@ impl Workspace {
     }
 
     pub fn base_digest(&self) -> &TreeDigest {
-        &self.base
+        &self.base_digest
+    }
+
+    pub fn base_is_untouched(&self) -> Result<bool, CoderError> {
+        Ok(digest_tree(&self.base, &|_| false, &self.limits)? == self.base_digest)
     }
 
     pub fn copy_report(&self) -> &CopyReport {
@@ -146,16 +159,15 @@ impl Workspace {
 
     pub fn fresh_copy_of_edits(&self) -> Result<RunTree, CoderError> {
         let (root, path) = self.next_run()?;
-        let mut run = RunTree { root, path, removed: false };
+        let run = RunTree { root, path, removed: false };
         copy_tree(&self.tree, run.root(), &|_| false, &self.limits)?;
-        run.removed = false;
         Ok(run)
     }
 
-    pub fn fresh_copy_of_base(&self, source: &Source) -> Result<RunTree, CoderError> {
+    pub fn fresh_copy_of_base(&self) -> Result<RunTree, CoderError> {
         let (root, path) = self.next_run()?;
         let run = RunTree { root, path, removed: false };
-        source.materialize(run.root(), &self.limits)?;
+        copy_tree(&self.base, run.root(), &|_| false, &self.limits)?;
         Ok(run)
     }
 }
@@ -192,6 +204,7 @@ mod tests {
             .unwrap();
         assert_eq!(std::fs::read(original.path().join("src/lib.txt")).unwrap(), b"one\n");
         assert_ne!(workspace.current_digest().unwrap(), *workspace.base_digest());
+        assert!(workspace.base_is_untouched().unwrap());
         assert!(workspace.path().starts_with(parent.path()));
     }
 
@@ -218,7 +231,7 @@ mod tests {
             .write_file(&rel("src/lib.txt"), b"edited\n", false, WriteMode::Replace)
             .unwrap();
         let edited = workspace.fresh_copy_of_edits().unwrap();
-        let base = workspace.fresh_copy_of_base(&source).unwrap();
+        let base = workspace.fresh_copy_of_base().unwrap();
         assert_eq!(edited.root().read_file(&rel("src/lib.txt"), 100).unwrap(), b"edited\n");
         assert_eq!(base.root().read_file(&rel("src/lib.txt"), 100).unwrap(), b"one\n");
         edited.root().write_file(&rel("junk"), b"x", false, WriteMode::CreateNew).unwrap();
@@ -239,5 +252,6 @@ mod tests {
         let path = workspace.keep();
         drop(workspace);
         assert!(path.join("tree/README").exists());
+        assert!(path.join("base/README").exists());
     }
 }
