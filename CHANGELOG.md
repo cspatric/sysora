@@ -31,6 +31,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `sysora fix eval`, which generates six small repositories with hidden tests, scores two baselines that need no model and the reference solution, and runs the model arm when a provider is named.
 - A mutation check script with 37 checks for the Coder, and ADRs 0059 to 0062.
 - `is_test_path` and `is_ci_path` in `sysora-code`.
+- `sysora service install`, `uninstall` and `status` run the agent as a systemd service of the current user, with no root access. The unit restarts the agent after a failure and limits it to 256M of memory and 64 tasks. The command refuses to run as root, with the built-in defaults, over a unit that it did not write unless `--force` is given, and next to a running agent, and it has `--dry-run`, `--no-start` and `--enable-linger`.
+- `sysora agent start` rotates the log of its agent while the agent runs: a thread checks it once a minute, and a log over 16 MiB is copied to `agent.log.1` and truncated, with three copies kept. A start also shifts the numbered copies instead of replacing `agent.log.1`.
+- `sysora doctor` adds a `container names` line when `[collectors.cgroup.names]` is on, and warns when the Docker socket belongs to root.
+- The documentation says that a SHA-256 file does not show who published a release, and that the releases up to `v0.1.0-alpha.3` and the npm packages published so far are not signed.
 
 ### Changed
 
@@ -50,6 +54,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The fixture weights that the Rust and Python tests read are now tracked by Git. A supervised `llama-server` start that races the writer of its binary is retried, and the stderr of a child that exits early is read before the failure is reported.
 - The lag-one autocorrelation of the robust estimator was computed on sorted residuals, which gave about 0.95 whatever the data and made the slope range about six times too wide.
 - The command line no longer holds the stdout and stderr locks for the whole run. Any thread other than the main one that wrote to either stream at an enabled log level blocked for good, and the uplink thread of an agent with the default log level never got past `connected to the Hub`. The records that the main thread writes to the `stdout` sink were not affected.
+- The Reasoner in tool-calling mode and the Coder sent tool names with a dot to the provider, which the hosted providers do not accept. Both now share one encoding, `wire_tool_name` in `sysora-harness`, which writes two underscores for the dot on the wire and restores the dot in the calls that come back.
+- The table of commands in `docs/cli.md` was cut into three by blank lines, so the rows after each cut did not render as a table.
+
 
 ## [0.1.0-alpha.3] - 2026-12-16
 
