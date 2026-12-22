@@ -36,6 +36,9 @@ fn from_hub(args: &ReasonArgs, case: &str, tenant: &str, host: &str) -> Result<C
         hub_config: args.hub_config.clone(),
         socket: args.hub_socket.clone(),
         format: crate::args::Format::Json,
+        remote: None,
+        identity: None,
+        server_name: None,
     };
     let content = super::super::hub::case_content(&client, tenant, host, case)?;
     parse(&content.to_string(), "the Hub case file")
