@@ -1,6 +1,49 @@
 use std::path::PathBuf;
 
-use clap::{Args, ValueHint};
+use clap::{Args, Subcommand, ValueHint};
+
+#[derive(Debug, Args)]
+#[command(args_conflicts_with_subcommands = true, subcommand_negates_reqs = true)]
+pub struct FixCommand {
+    #[command(subcommand)]
+    pub subcommand: Option<FixSubcommand>,
+    #[command(flatten)]
+    pub run: FixArgs,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum FixSubcommand {
+    #[command(
+        about = "Generate small repositories with a known defect, score the baselines and, with a provider, the model"
+    )]
+    Eval(EvalArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct EvalArgs {
+    #[arg(
+        long,
+        value_name = "DIR",
+        required = true,
+        value_hint = ValueHint::DirPath,
+        help = "Where the repositories and the results are written, a directory that does not exist yet or is empty"
+    )]
+    pub output: PathBuf,
+    #[arg(
+        long,
+        value_name = "NAME",
+        help = "Also run the model arm through this provider: the generated incidents and the code of the generated repositories are sent to it"
+    )]
+    pub provider: Option<String>,
+    #[arg(long, help = "Print the result as JSON")]
+    pub json: bool,
+    #[command(flatten)]
+    pub tests: TestArgs,
+    #[command(flatten)]
+    pub limits: LimitArgs,
+    #[command(flatten)]
+    pub infra: InfraArgs,
+}
 
 #[derive(Debug, Args)]
 pub struct TargetArgs {

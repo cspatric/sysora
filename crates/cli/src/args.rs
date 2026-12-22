@@ -130,7 +130,7 @@ pub enum Command {
     #[command(
         about = "Find a fix for a diagnosed defect in a private copy of a repository, verify it with tests and write a patch"
     )]
-    Fix(Box<crate::commands::fix::FixArgs>),
+    Fix(Box<crate::commands::fix::FixCommand>),
     #[command(about = "Print the completion script of a shell")]
     Completions(CompletionsArgs),
     #[cfg(feature = "intelligence")]

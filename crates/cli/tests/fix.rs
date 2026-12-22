@@ -464,3 +464,140 @@ fn tests_that_cannot_run_end_the_job_without_a_model_call_and_without_a_verified
     assert_eq!(mock.posts.load(Ordering::SeqCst), 0);
     Ok(())
 }
+
+fn word_after<'a>(text: &'a str, marker: &str) -> Option<&'a str> {
+    let start = text.find(marker)? + marker.len();
+    text[start..].split(|character: char| !character.is_ascii_alphanumeric()).next()
+}
+
+fn eval_script(output: PathBuf) -> impl Fn(usize, &str) -> Vec<(String, Value)> {
+    move |_, request| {
+        let finished = request.matches("\"role\":\"tool\"").count();
+        let task = [
+            ("stats/window.py", "python-window"),
+            ("stats/limits.py", "python-limits"),
+            ("src/window.js", "javascript-window"),
+            ("src/limits.js", "javascript-limits"),
+            ("src/window.rs", "rust-window"),
+            ("src/limits.rs", "rust-limits"),
+        ]
+        .iter()
+        .find(|(needle, _)| request.contains(needle))
+        .map_or("python-window", |(_, task)| task);
+        match finished {
+            0 => {
+                let patch =
+                    fs::read_to_string(output.join("tasks").join(task).join("solution.patch"))
+                        .unwrap_or_default();
+                vec![("patch__apply".to_owned(), json!({"patch": patch}))]
+            }
+            1 => {
+                let id = word_after(request, "test command ").unwrap_or_default();
+                vec![("tests__run".to_owned(), json!({"test_id": id}))]
+            }
+            2 => vec![("diff__show".to_owned(), json!({}))],
+            _ => {
+                let reference = last_diff_reference(request).unwrap_or_default();
+                vec![(
+                    "finish".to_owned(),
+                    json!({"answer": "the boundary was off by one", "citations": [reference]}),
+                )]
+            }
+        }
+    }
+}
+
+#[test]
+fn the_evaluation_runs_the_baselines_for_real_and_the_model_arm_through_a_scripted_provider()
+-> Check {
+    let world = World::new()?;
+    if !sandbox_ready(world.home.path(), &world.providers)? {
+        println!("skipped: this host has no namespace sandbox or no python3");
+        return Ok(());
+    }
+    let output = world.home.path().join("evaluation");
+    let mock = serve(eval_script(output.clone()))?;
+    configure(world.home.path(), &world.providers, &mock.endpoint)?;
+    let sessions = world.home.path().join("sessions");
+    let result = sysora(
+        world.home.path(),
+        &world.providers,
+        &[
+            "fix",
+            "eval",
+            "--output",
+            path_text(&output)?,
+            "--program-alias",
+            "python=python3",
+            "--audit-dir",
+            path_text(&world.audit)?,
+            "--sessions-dir",
+            path_text(&sessions)?,
+            "--provider",
+            "local-openai",
+            "--json",
+        ],
+    )?;
+    assert_eq!(code(&result)?, 0, "{}", text(&result));
+    let value: Value = serde_json::from_slice(&result.stdout)?;
+    let tasks = value["tasks"].as_array().ok_or("no tasks")?;
+    assert_eq!(tasks.len(), 6);
+    let valid = u32::try_from(tasks.iter().filter(|task| task["valid"] == json!(true)).count())?;
+    let valid_last = u32::try_from(
+        tasks
+            .iter()
+            .filter(|task| {
+                task["valid"] == json!(true) && task["defect_in_last_commit"] == json!(true)
+            })
+            .count(),
+    )?;
+    assert!(valid >= 2, "{value}");
+    let arms = value["scorecard"]["arms"].as_array().ok_or("no arms")?;
+    let hits = |name: &str| {
+        arms.iter().find(|arm| arm["arm"] == json!(name)).map(|arm| arm["resolved"]["hits"].clone())
+    };
+    assert_eq!(hits("no_patch"), Some(json!(0.0)));
+    assert_eq!(hits("reference_solution"), Some(json!(f64::from(valid))));
+    assert_eq!(hits("revert_last_commit"), Some(json!(f64::from(valid_last))));
+    let model = &value["scorecard"]["model"];
+    assert_eq!(model["sessions"], json!(valid), "{value}");
+    assert_eq!(model["resolved_but_not_verified"], json!(valid), "{value}");
+    assert_eq!(model["verified_and_resolved"], json!(0), "{value}");
+    assert_eq!(model["verified_but_not_resolved"], json!(0));
+    assert_eq!(model["reported_verified"], json!(0));
+    assert_eq!(model["sources_changed"], json!(0));
+    assert_eq!(
+        Some(u64::try_from(mock.posts.load(Ordering::SeqCst))?),
+        model["tool_calls"].as_u64()
+    );
+    assert!(output.join("result.json").is_file());
+    let again = sysora(
+        world.home.path(),
+        &world.providers,
+        &["fix", "eval", "--output", path_text(&output)?, "--program-alias", "python=python3"],
+    )?;
+    assert_eq!(code(&again)?, 1, "{}", text(&again));
+    assert!(text(&again).contains("is not empty"), "{}", text(&again));
+    Ok(())
+}
+
+#[test]
+fn the_evaluation_without_a_provider_never_calls_a_model() -> Check {
+    let world = World::new()?;
+    if !sandbox_ready(world.home.path(), &world.providers)? {
+        println!("skipped: this host has no namespace sandbox or no python3");
+        return Ok(());
+    }
+    let output = world.home.path().join("evaluation");
+    let result = sysora(
+        world.home.path(),
+        &world.providers,
+        &["fix", "eval", "--output", path_text(&output)?, "--program-alias", "python=python3"],
+    )?;
+    assert_eq!(code(&result)?, 0, "{}", text(&result));
+    let shown = text(&result);
+    assert!(shown.contains("model: not run"), "{shown}");
+    assert!(shown.contains("revert_last_commit"), "{shown}");
+    assert!(!world.providers.exists());
+    Ok(())
+}
