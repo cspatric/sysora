@@ -1078,7 +1078,7 @@ The default rule `storage.read_only` is an onset rule, because the root of a con
 
 ### Forecast rules
 
-A forecast rule fits a straight line through the newest `window` points and estimates when the series reaches `limit`. It raises a finding when that time is within the horizon. The line is fitted by least squares unless the rule asks for the `robust` estimator, see [Exhaustion forecasts](observers.md#exhaustion-forecasts).
+A forecast rule fits a trend through the points of a series and estimates when the series reaches `limit`. It raises a finding when that time is within the horizon. The trend is a line fitted by least squares unless the rule asks for the `robust` or the `damped` estimator, see [Exhaustion forecasts](observers.md#exhaustion-forecasts). The points are the newest `window` raw points of the store unless the rule asks for `history = "tiered"`, which reads the last `lookback` from the [retention tiers](#storetiers).
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
@@ -1087,7 +1087,9 @@ A forecast rule fits a straight line through the newest `window` points and esti
 | `min_points` | integer, at least 3 | `30` | Fewer points than this and the rule stays quiet. |
 | `min_r_squared` | number, 0 to 1 | `0.8` | How well the line must fit. A noisy series with a weak trend stays quiet. Used by `least_squares` only. |
 | `min_span` | duration | `"0s"` | Time from the oldest to the newest point of the window that the rule needs before it forecasts. A shorter history counts as insufficient, like too few points. `"0s"` asks for nothing beyond `min_points`. |
-| `estimator` | string | `"least_squares"` | `"least_squares"` is the line of every earlier release. `"robust"` fits the median of the slopes between all pairs of points, ignores bursts, and adds a range of earliest and latest time that is labeled uncalibrated. |
+| `estimator` | string | `"least_squares"` | `"least_squares"` is the line of every earlier release. `"robust"` fits the median of the slopes between all pairs of points, ignores bursts, and adds a range of earliest and latest time that is labeled uncalibrated. `"damped"` fits a trend that slows down, with the same range, and stays quiet when the series levels off short of the limit. |
+| `history` | string | `"raw"` | `"raw"` reads the newest `window` raw points. `"tiered"` reads the last `lookback` from the finest retention tier that covers it, and the raw points when the raw ring has not dropped a point yet, when the tiers are suspended or when the metric has no tier. `window` has no effect when `history` is `"tiered"`. |
+| `lookback` | duration | `"6h"` | How much history a `"tiered"` rule reads. Above 0 and at most `"30d"`. A finding that was judged on a tier has `resolution_seconds` in its evidence. |
 | `warning_within` | duration | `"24h"` | Warning when the limit is expected within this time. |
 | `critical_within` | duration, above 0 | `"1h"` | Critical when the limit is expected within this time. Not above `warning_within`. |
 
@@ -1125,6 +1127,27 @@ critical_within = "2h"
 ```
 
 The robust estimator needs a slope that its 80% range keeps away from zero, so `min_r_squared` has no effect on it. A raised finding has `earliest_seconds` and `latest_seconds` in its evidence, and its summary ends with `(range 1h 20m to 2h 5m, uncalibrated)`. No probability is shown.
+
+A tiered rule is the way to forecast over more than the store holds in raw points. The tiers keep the metrics of `store.tiers.metrics`, one minute means for 24 hours and ten minute means for 7 days, so a rule on another metric reads its raw points whatever it asks for.
+
+```toml
+[[observers.forecast.rules]]
+id = "custom.data_volume_tiered_forecast"
+description = "The data volume is filling up"
+metric = "fs.avail_bytes"
+labels = { mount = "/var/lib/data" }
+domain = "storage"
+limit = 0.0
+estimator = "robust"
+history = "tiered"
+lookback = "12h"
+min_points = 60
+min_span = "2h"
+warning_within = "24h"
+critical_within = "4h"
+```
+
+The default forecast rules do not use it. Whether they should is decided on a recording that holds a real exhaustion, and the 27 hour recording of a real server held none, see [the forecast backtest](evaluation.md#forecast-backtest).
 
 ### Anomaly rules
 
