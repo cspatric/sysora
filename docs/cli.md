@@ -1109,21 +1109,29 @@ Both exit 1 with `error: <message>`. The message names the file only when it can
 
 ## `hub`
 
-Needs a build with the `uplink` feature for `join` and with the `hub` feature for the rest, which is what `Dockerfile.hub` builds. In a default build every `hub` command exits 1 and names the missing feature. The model is in [the Hub](hub.md).
+Needs a build with the `uplink` feature for `join` and with the `hub` feature for the rest, which is what `Dockerfile.hub` builds. In a default build every `hub` command exits 1 and names the missing feature. The `notify` and `otel` features of the CLI turn on the matching Hub features, see [the Hub](hub.md#notifications). The model is in [the Hub](hub.md).
 
 | Command | What it does |
 | --- | --- |
 | `hub start [--hub-config PATH]` | Run the Hub until SIGINT or SIGTERM. It prints the listen address, the API socket and the CA pin. |
 | `hub status` | Version, uptime, connected hosts, tenants and the CA pin of a running Hub. |
 | `hub tenants` | The tenants the Hub holds. |
-| `hub enroll --tenant T [--name N]` | Print a one-time enrollment token. |
-| `hub revoke --tenant T --host H` | Revoke every credential of a host. |
-| `hub hosts --tenant T` | The hosts of a tenant: last seen, connection, credential, open incidents. |
+| `hub enroll --tenant T [--name N] [--role host\|operator]` | Print a one-time enrollment token for a host, or for an operator who will read the tenant. |
+| `hub revoke --tenant T --host H` | Revoke every credential of a host or of an operator. |
+| `hub operators --tenant T` | The operator credentials of a tenant: id, state, creation and expiry. Local socket only. |
+| `hub hosts --tenant T` | The hosts of a tenant: last seen, connection, credential, open incidents, governor level and when the last status arrived. |
 | `hub incidents --tenant T [--open] [--host H] [--limit N]` | The incidents of a tenant, newest first. |
 | `hub case ID --tenant T --host H` | Print a case file. |
-| `hub join --token TOKEN [--address HOST:PORT] [--server-name NAME] [--name N]` | Enroll this host and write the identity to `[hub] identity`. |
+| `hub agent-status --tenant T --host H` | Print the last `sysora status` report the host sent, or the whole document with `--format json`. 404 when the host never sent one. |
+| `hub notify status` | The counters and the last error of every notification channel. Local socket only. |
+| `hub notify test CHANNEL [--dry-run]` | Send a test notification through one channel, or only render it. Exits 1 when it was not delivered. Local socket only. |
+| `hub otel status` | The counters and the last error of the OpenTelemetry export. Local socket only. |
+| `hub otel test [--dry-run]` | Send one test log record to the collector, or only render the request. Exits 1 when it was not delivered. Local socket only. |
+| `hub join --token TOKEN [--address HOST:PORT] [--server-name NAME] [--name N] [--role host\|operator] [--identity PATH]` | Enroll this host and write the identity to `[hub] identity`, or with `--role operator` enroll an operator and write the identity to `--identity`, which needs no agent configuration. |
 
-`--hub-config` (default `/etc/sysora/hub.toml`) names the Hub configuration the client commands read to find the API socket. `--socket PATH` overrides it. `--format text|json` is available on every command that prints data. `join` reads the agent configuration, the global `--config`, for `[hub] address`, `server_name` and `identity`, and creates the directory of the identity with mode `0700`. An answer other than 200 from the Hub exits 1 and prints its status and message, for example 404 for a host that does not exist in the tenant. The API is local to the Hub host, see [the read API](hub.md#the-read-api).
+`--hub-config` (default `/etc/sysora/hub.toml`) names the Hub configuration the client commands read to find the API socket. `--socket PATH` overrides it. `--format text|json` is available on every command that prints data. `join` reads the agent configuration, the global `--config`, for `[hub] address`, `server_name` and `identity`, and creates the directory of the identity with mode `0700`; the identity file is written with mode `0600`. An answer other than 200 from the Hub exits 1 and prints its status and message, for example 404 for a host that does not exist in the tenant or for a Hub without a `[notify]` table. The API is local to the Hub host, see [the local API](hub.md#the-local-api).
+
+The commands that only read take `--remote HOST:PORT` with `--identity PATH` (and `--server-name NAME` when the certificate name differs from the host in the address) to query the [operator listener](hub.md#operators-over-the-network) instead of the local socket, with the identity that `join --role operator` wrote. The commands that change or administer the Hub (`enroll`, `revoke`, `operators`, `notify` and `otel`) refuse `--remote` on the client, before any connection.
 
 `run` starts the uplink when `[hub] enabled` is true: it adds the Hub sink and the `agent.hub.*` series to the agent and stops the uplink after the agent, which waits at most three seconds for the queue to reach the spool.
 
