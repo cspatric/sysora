@@ -620,6 +620,12 @@ pub enum ModelsCommand {
     Install(InstallArgs),
     #[command(about = "Fetch a pack from a pinned source, verify it and install it")]
     Pull(PullArgs),
+    #[cfg(feature = "sign")]
+    #[command(about = "Create an Ed25519 signing key for model packs")]
+    Keygen(KeygenArgs),
+    #[cfg(feature = "sign")]
+    #[command(about = "Sign the manifest of a model pack with a signing key")]
+    Sign(SignArgs),
 }
 
 fn parse_digest(text: &str) -> Result<String, String> {
@@ -680,6 +686,36 @@ pub struct PullArgs {
     pub offline: bool,
     #[arg(long, help = "Replace a model directory that already holds files, keeping a backup")]
     pub force: bool,
+}
+
+#[cfg(feature = "sign")]
+#[derive(Debug, Args)]
+pub struct KeygenArgs {
+    #[arg(
+        long,
+        value_name = "FILE",
+        value_hint = ValueHint::FilePath,
+        help = "Where to write the new signing key, which must not exist yet"
+    )]
+    pub out: PathBuf,
+}
+
+#[cfg(feature = "sign")]
+#[derive(Debug, Args)]
+pub struct SignArgs {
+    #[arg(
+        value_name = "DIR",
+        value_hint = ValueHint::DirPath,
+        help = "Directory of the model pack, with manifest.toml"
+    )]
+    pub pack: PathBuf,
+    #[arg(
+        long,
+        value_name = "FILE",
+        value_hint = ValueHint::FilePath,
+        help = "Signing key written by models keygen, readable by its owner only"
+    )]
+    pub key: PathBuf,
 }
 
 #[derive(Debug, Args)]
@@ -841,6 +877,26 @@ mod tests {
         };
         assert_eq!(args.format, Format::Text);
         assert!(Cli::try_parse_from(["sysora", "replay"]).is_err());
+    }
+
+    #[cfg(feature = "sign")]
+    #[test]
+    fn models_keygen_and_sign_take_their_paths() {
+        let Command::Models { command: ModelsCommand::Keygen(args) } =
+            parse(&["models", "keygen", "--out", "/tmp/pack.key"]).command
+        else {
+            panic!("expected models keygen");
+        };
+        assert_eq!(args.out, PathBuf::from("/tmp/pack.key"));
+        let Command::Models { command: ModelsCommand::Sign(args) } =
+            parse(&["models", "sign", "pack", "--key", "/tmp/pack.key"]).command
+        else {
+            panic!("expected models sign");
+        };
+        assert_eq!(args.pack, PathBuf::from("pack"));
+        assert_eq!(args.key, PathBuf::from("/tmp/pack.key"));
+        assert!(Cli::try_parse_from(["sysora", "models", "keygen"]).is_err());
+        assert!(Cli::try_parse_from(["sysora", "models", "sign", "pack"]).is_err());
     }
 
     #[test]

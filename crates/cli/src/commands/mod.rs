@@ -25,6 +25,8 @@ mod trace;
 mod version;
 
 pub use models::InstallError;
+#[cfg(feature = "sign")]
+pub use models::SignError;
 
 pub fn execute(cli: Cli, out: &mut dyn Write, err: &mut dyn Write) -> Result<Outcome, CliError> {
     let Cli {
@@ -96,6 +98,10 @@ pub fn execute(cli: Cli, out: &mut dyn Write, err: &mut dyn Write) -> Result<Out
         Command::Models { command: ModelsCommand::Pull(args) } => {
             models::pull(&load()?.config, &args, Timestamp::now(), out)
         }
+        #[cfg(feature = "sign")]
+        Command::Models { command: ModelsCommand::Keygen(args) } => models::keygen(&args, out),
+        #[cfg(feature = "sign")]
+        Command::Models { command: ModelsCommand::Sign(args) } => models::sign(&args, out),
         Command::Redact(args) => {
             redact::execute(&load()?.config, &args, &mut io::stdin().lock(), out, err)
         }

@@ -27,6 +27,8 @@ pub use args::{
     HubRevokeArgs, HubStartArgs, HubTenantArgs, IncidentsArgs, InitArgs, InstallArgs,
     ModelsCommand, RedactArgs, ReloadArgs, SinkChoice, SnapshotArgs, StopArgs,
 };
+#[cfg(feature = "sign")]
+pub use commands::SignError;
 pub use commands::{InstallError, execute};
 pub use context::{ConfigSource, Context, DEFAULT_CONFIG_PATH};
 pub use control::ControlError;

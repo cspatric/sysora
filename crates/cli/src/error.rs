@@ -41,6 +41,9 @@ pub enum CliError {
     Control(#[from] ControlError),
     #[error(transparent)]
     Install(#[from] InstallError),
+    #[cfg(feature = "sign")]
+    #[error(transparent)]
+    Sign(#[from] crate::commands::SignError),
     #[error(transparent)]
     Records(#[from] RecordsError),
     #[error(transparent)]

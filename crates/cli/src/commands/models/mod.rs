@@ -10,10 +10,16 @@ use crate::{CliError, Outcome};
 
 mod install;
 mod pull;
+#[cfg(feature = "sign")]
+mod signing;
 
 pub use install::InstallError;
 pub(crate) use install::install;
 pub(crate) use pull::pull;
+#[cfg(feature = "sign")]
+pub use signing::SignError;
+#[cfg(feature = "sign")]
+pub(crate) use signing::{keygen, sign};
 
 fn open(config: &Config, out: &mut dyn Write) -> Result<Option<ModelPack>, CliError> {
     match ModelPack::open(&config.models.dir) {

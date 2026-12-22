@@ -66,11 +66,12 @@ intelligence = ["dep:sysora-intelligence", "dep:sysora-provider", "dep:sysora-se
 uplink = ["dep:sysora-uplink", "dep:sysora-transport", "dep:sysora-protocol"]
 hub = ["uplink", "dep:sysora-hub"]
 registry-http = ["sysora-registry/http"]
+sign = ["sysora-trust/sign"]
 
 [dev-dependencies]
 sysora-registry = { workspace = true, features = ["http"] }
 sysora-trust = { workspace = true, features = ["sign"] }
-sysora-cli = { path = ".", features = ["code", "sandbox", "mcp", "hub", "harness"] }
+sysora-cli = { path = ".", features = ["code", "sandbox", "mcp", "hub", "harness", "sign"] }
 rustix = { workspace = true, features = ["event", "pty", "termios"] }
 safetensors.workspace = true
 tempfile.workspace = true
