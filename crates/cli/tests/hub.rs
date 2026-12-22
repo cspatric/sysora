@@ -55,6 +55,7 @@ fn the_hub_help_lists_every_subcommand() {
 #[cfg(feature = "hub")]
 mod end_to_end {
     use std::fs;
+    use std::io::Read;
     use std::net::TcpListener;
     use std::process::{Child, Command, Stdio};
     use std::time::Duration;
@@ -187,6 +188,9 @@ raise_after = 1
             root.join("spool").display(),
             root.join("cases").display()
         ));
+        let informative =
+            fs::read_to_string(&running).unwrap().replace("level = \"warn\"", "level = \"info\"");
+        fs::write(&running, informative).unwrap();
         let mut agent_process = spawn_run(&running);
         let hub_json = |arguments: &[&str]| {
             let mut full = vec!["hub"];
@@ -216,7 +220,10 @@ raise_after = 1
             wait_until(Duration::from_secs(30), || hub_json(&case_arguments).status.success());
         terminate(&agent_process);
         let stopped = wait_for_exit(&mut agent_process, Duration::from_secs(20));
-        assert!(stopped.is_some_and(|status| status.success()));
+        let mut log = String::new();
+        agent_process.stderr.take().unwrap().read_to_string(&mut log).unwrap();
+        assert!(stopped.is_some_and(|status| status.success()), "{log}");
+        assert!(log.contains("connected to the Hub"), "{log}");
         assert!(delivered, "the running agent delivered no incident to the Hub");
         assert!(reported, "the running agent delivered no status to the Hub");
         assert!(case_arrived, "the running agent delivered no case file to the Hub");
