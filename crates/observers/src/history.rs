@@ -55,13 +55,12 @@ pub fn select(
     reading: HistoryMode,
 ) -> Option<History> {
     let series = store.get(key)?;
-    if reading == HistoryMode::Tiered {
-        let raw_retention = raw_retention(store, series);
-        if lookback > raw_retention
-            && let Some(history) = tiered(store, key, series, now, lookback)
-        {
-            return Some(history);
-        }
+    if reading == HistoryMode::Tiered
+        && series.dropped() > 0
+        && lookback > raw_retention(store, series)
+        && let Some(history) = tiered(store, key, series, now, lookback)
+    {
+        return Some(history);
     }
     Some(raw(series, now, lookback))
 }
@@ -240,6 +239,36 @@ mod tests {
     }
 
     #[test]
+    fn a_raw_ring_that_never_wrapped_holds_the_whole_history_even_for_a_longer_lookback() {
+        let mut store = store(1_000, true);
+        feed(&mut store, 0, 6_000, 10);
+        assert_eq!(store.get(&key()).unwrap().dropped(), 0);
+        let history =
+            select(&store, &key(), at(5_990), Duration::from_secs(90_000), HistoryMode::Tiered)
+                .unwrap();
+        assert_eq!(history.source, Source::Raw);
+        assert_eq!(history.points.len(), 600);
+        assert_eq!(history.resolution_seconds, 0);
+    }
+
+    #[test]
+    fn the_first_point_the_raw_ring_drops_moves_a_long_lookback_to_a_tier() {
+        let mut store = store(600, true);
+        feed(&mut store, 0, 6_000, 10);
+        assert_eq!(store.get(&key()).unwrap().dropped(), 0);
+        let whole =
+            select(&store, &key(), at(5_990), Duration::from_secs(9_000), HistoryMode::Tiered)
+                .unwrap();
+        assert_eq!(whole.source, Source::Raw);
+        feed(&mut store, 6_000, 6_010, 10);
+        assert_eq!(store.get(&key()).unwrap().dropped(), 1);
+        let after =
+            select(&store, &key(), at(6_000), Duration::from_secs(9_000), HistoryMode::Tiered)
+                .unwrap();
+        assert_eq!(after.source, Source::Tier);
+    }
+
+    #[test]
     fn a_lookback_longer_than_the_raw_ring_reads_the_finest_tier_that_covers_it() {
         let mut store = store(60, true);
         feed(&mut store, 0, 7_200, 10);
@@ -258,7 +287,7 @@ mod tests {
 
     #[test]
     fn a_tier_point_is_the_mean_of_its_bucket_at_the_middle_of_the_bucket() {
-        let mut store = store(60, true);
+        let mut store = store(10, true);
         feed(&mut store, 0, 600, 10);
         let history =
             select(&store, &key(), at(599), Duration::from_secs(3_600), HistoryMode::Tiered)
@@ -270,7 +299,7 @@ mod tests {
 
     #[test]
     fn the_bucket_in_progress_is_used_only_once_a_third_of_it_has_elapsed() {
-        let mut store = store(60, true);
+        let mut store = store(10, true);
         feed(&mut store, 0, 125, 5);
         let now = at(124);
         let history =
