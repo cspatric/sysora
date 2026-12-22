@@ -10,7 +10,7 @@ use crate::{
     FilesystemCollector, FilesystemSettings, GitChangesCollector, GitSettings, HardwareCollector,
     HttpChecksCollector, HttpChecksSettings, KernelLogCollector, KernelLogSettings,
     LimitsCollector, LoadCollector, MemoryCollector, MemoryDepthCollector, NetworkCollector,
-    NetworkDepthCollector, NetworkSettings, PressureCollector, ProcessCollector, RaidCollector,
+    NetworkDepthCollector, NetworkSettings, PressureCollector, ProcessCollector, ProcessSettings, RaidCollector,
     SocketsCollector, TcpCollector, UnitsCollector, UnitsSettings, UptimeCollector,
     VmstatCollector,
 };
@@ -149,6 +149,7 @@ pub struct CollectorsSettings {
     pub units: UnitsSettings,
     pub http_checks: HttpChecksSettings,
     pub git: GitSettings,
+    pub process: ProcessSettings,
 }
 
 impl Default for CollectorsSettings {
@@ -165,6 +166,7 @@ impl Default for CollectorsSettings {
             units: UnitsSettings::default(),
             http_checks: HttpChecksSettings::default(),
             git: GitSettings::default(),
+            process: ProcessSettings::default(),
         }
     }
 }
@@ -225,7 +227,7 @@ impl CollectorsSettings {
             CollectorKind::Tcp => Box::new(TcpCollector::new()),
             CollectorKind::Limits => Box::new(LimitsCollector::new()),
             CollectorKind::Cgroup => Box::new(CgroupCollector::new(self.cgroup.clone())),
-            CollectorKind::Process => Box::new(ProcessCollector::new()),
+            CollectorKind::Process => Box::new(ProcessCollector::configured(self.process.clone())),
         }
     }
 }
@@ -352,6 +354,17 @@ mod tests {
         assert_eq!(settings.filesystem.mounts_file, "self/mounts");
         let names: Vec<&str> = settings.build().status().iter().map(|status| status.name).collect();
         assert_eq!(names, ["memory", "cpu", "cgroup"]);
+    }
+
+    #[test]
+    fn the_process_scan_is_configured_in_its_own_table_and_validated_by_the_caller() {
+        assert!(!CollectorsSettings::default().process.scan);
+        let settings: CollectorsSettings =
+            toml::from_str("[process]\nscan = true\ntop_k = 5\nmax_reads = 100").unwrap();
+        assert!(settings.process.scan);
+        assert_eq!(settings.process.top_k, 5);
+        assert_eq!(settings.process.validate(), Ok(()));
+        assert!(toml::from_str::<CollectorsSettings>("[process]\nscna = true").is_err());
     }
 
     #[test]

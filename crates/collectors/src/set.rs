@@ -5,6 +5,7 @@ use std::panic::{self, AssertUnwindSafe};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
+use sysora_graph::Scan;
 use sysora_host::HostPaths;
 use sysora_telemetry::{
     Capabilities, CapabilityState, Change, GapReason, Reason, ReasonCode, Sample, SeriesKey,
@@ -98,6 +99,7 @@ pub struct CollectionReport {
     pub capped: Vec<CappedSource>,
     pub round: u64,
     pub duration: Duration,
+    pub scans: Vec<Scan>,
 }
 
 struct Round<'a> {
@@ -218,6 +220,7 @@ impl Entry {
                 self.reconcile(context.notes().take(), round);
                 round.report.samples.extend(samples);
                 round.report.events.extend(events);
+                round.report.scans.extend(context.take_scans());
                 (count, false)
             }
             Ok(Err(error)) => {

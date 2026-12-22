@@ -185,6 +185,7 @@ Each block gives the question, the setup, the metric, the acceptance criterion, 
 - **Acceptance.** Observed edges: recall at least 95% and precision at least 99%, in no more than 0.1% of one core and within the graph budget. Inferred edges ship only if their precision at 5 beats the correlation baseline by at least 0.15, with an interval that excludes zero, on topologies not used for tuning.
 - **On failure.** Only observed edges ship. Inferred edges are dropped.
 - **Needs.** M6 and E0.
+- **Status.** Observed edges ran on generated fixtures only, not on Lab topologies: recall 1.00 and precision 1.00, see [ADR 0028](adr/0028-entity-graph-and-attribution.md). The inference of edges and its comparison with the correlation baseline were not built, so inferred edges stay off.
 
 ### E9. Active perception and investigation
 
@@ -194,6 +195,7 @@ Each block gives the question, the setup, the metric, the acceptance criterion, 
 - **Acceptance.** At least 90% of the accuracy of B5 with at most 40% of its CPU time and at most half its tool calls. Better than the fixed order and the random policy, with intervals that exclude zero. No tool call outside its budget or its risk class.
 - **On failure.** If the outcome tables cannot be made accurate without per-application knowledge, the agent layer is off by default and the evaluators and the Reasoner carry on as in v0.1. The failure analysis is published.
 - **Needs.** M9, E2 and E8.
+- **Status.** Ran on 144 generated hosts, with a fixed order, random order and run everything as baselines, and not with cheapest first or a language model. The criterion is not met: accuracy 98.4% of run everything, but 72% of its calls and about 3.1 times its CPU time, and no gain over the fixed or random order. See [investigation](investigation.md#what-was-measured) and [ADR 0030](adr/0030-investigation-by-information-gain-over-generic-mechanisms.md).
 
 ### E10. Escalation and the Reasoner
 

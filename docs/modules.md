@@ -76,12 +76,12 @@ Crates marked **new** are proposals. "Needs" names the milestone of the [roadmap
 |---|---|---|
 | `sysora-collectors`, `sysora-cloud` (grow) | More sources, event sources, read deadlines, the capability registry | M0 to M5 |
 | `sysora-event-engine` (grows) | Multi-resolution tiers, quotas per owner, window results that carry their state | M0, M1 |
-| `sysora-entities` **new** | The entity table, identity and the temporal graph | M2, M6 |
+| `sysora-graph` | The entity table, identity and the bounded temporal graph, with observed and inferred edges apart. Built under this name instead of `sysora-entities`, see [ADR 0028](adr/0028-entity-graph-and-attribution.md) | M2, M6 |
 | `sysora-features` **new** | The feature extraction specification and its Rust implementation, tested against vectors produced by Python | M7 |
 | `sysora-models` (grows) | More architectures, and the inference runtime chosen by an ADR | M7 |
 | `sysora-observers` (grows) | The same contract. Evaluators handle every data state | M0 |
-| `sysora-probes` **new** | The typed read-only tools of the host, with their cost model and budgets | M9 |
-| `sysora-cognition` **new** | The blackboard, the policy trait, the host agents and the case file builder | M9 |
+| `sysora-probes` | The typed read-only probes of the host, with their cost and risk classes and budgets. See [ADR 0029](adr/0029-typed-read-only-probes-on-a-recording-filesystem-handle.md) | M9 |
+| `sysora-cognition` | The blackboard, the hypotheses, the policy trait and the case file. The host agents are minimal, see [investigation](investigation.md) | M9 |
 | `sysora-agent` (grows) | The governor, independent schedules, bounded queues, the sinks | M1 |
 | `sysora-cli` | The `sysora` binary. `init` exists for the settings of today. With the `intelligence` feature it has the provider and agent configuration commands, and `init` offers to add a provider. See [packaging](#packaging) | I0 |
 

@@ -9,6 +9,7 @@ use sysora_telemetry::{
 use crate::buffer::SampleBuffer;
 use crate::metric::{AGENT_CPU_PERCENT, AGENT_MEMORY_RSS_BYTES, AGENT_OPEN_FILES, AGENT_THREADS};
 use crate::parse::{colon_pairs, parse_number, read_noted, read_text};
+use crate::scan::{ProcessSettings, Scanner};
 use crate::{CollectContext, CollectError, Collector, RateTracker};
 
 pub(crate) fn resident_bytes(path: &Path, text: &str) -> Result<u64, CollectError> {
@@ -39,14 +40,30 @@ fn thread_count(text: &str) -> Option<u64> {
     colon_pairs(text).find(|(key, _)| *key == "Threads").and_then(|(_, value)| value.parse().ok())
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Default)]
 pub struct ProcessCollector {
     rates: RateTracker,
+    scanner: Option<Scanner>,
+}
+
+impl std::fmt::Debug for ProcessCollector {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("ProcessCollector")
+            .field("rates", &self.rates)
+            .field("scanning", &self.scanner.is_some())
+            .finish()
+    }
 }
 
 impl ProcessCollector {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn configured(settings: ProcessSettings) -> Self {
+        let scanner = settings.scan.then(|| Scanner::new(settings));
+        Self { rates: RateTracker::new(), scanner }
     }
 }
 
@@ -94,7 +111,11 @@ impl Collector for ProcessCollector {
                 count_as_f64(entries.count().saturating_sub(own_listing_descriptor)),
             );
         }
-        Ok(buffer.finish())
+        let mut samples = buffer.finish();
+        if let Some(scanner) = &mut self.scanner {
+            samples.extend(scanner.run(context));
+        }
+        Ok(samples)
     }
 }
 
@@ -102,9 +123,12 @@ impl Collector for ProcessCollector {
 mod tests {
     use rustix::param::{clock_ticks_per_second, page_size};
 
+    use sysora_graph::Scan;
+    use sysora_telemetry::Timestamp;
+
     use super::{ProcessCollector, cpu_ticks, thread_count};
-    use crate::Collector;
     use crate::testing::{FakeHost, assert_close, has, value};
+    use crate::{Collector, CollectorSet, ProcessSettings};
 
     fn stat(utime: u64, stime: u64) -> String {
         format!(
@@ -190,5 +214,71 @@ mod tests {
     fn missing_core_files_are_unavailable() {
         let host = FakeHost::new();
         assert!(ProcessCollector::new().collect(&host.context(0)).unwrap_err().is_unavailable());
+    }
+
+    fn scanning() -> ProcessCollector {
+        ProcessCollector::configured(ProcessSettings {
+            scan: true,
+            every: 1,
+            sockets: false,
+            mounts: false,
+            descriptors: 0,
+            ..ProcessSettings::default()
+        })
+    }
+
+    fn with_processes(host: &FakeHost) {
+        host.proc("self/statm", "5000 1000 200 50 0 800 0\n").proc("self/stat", &stat(1, 1));
+        for pid in [10, 11] {
+            host.proc(&format!("{pid}/stat"), &stat(5, 5).replacen("1234", &pid.to_string(), 1))
+                .proc(&format!("{pid}/cgroup"), "0::/system.slice/x.service\n");
+        }
+    }
+
+    #[test]
+    fn the_scan_is_off_by_default_and_adds_no_process_series() {
+        let host = FakeHost::new();
+        with_processes(&host);
+        let samples = ProcessCollector::new().collect(&host.context(0)).unwrap();
+        assert!(has(&samples, "agent.memory_rss_bytes"));
+        assert!(!has(&samples, "process.count"));
+        let samples = ProcessCollector::configured(ProcessSettings::default())
+            .collect(&host.context(0))
+            .unwrap();
+        assert!(!has(&samples, "process.count"));
+    }
+
+    #[test]
+    fn with_the_scan_on_the_collector_adds_process_series_next_to_its_own() {
+        let host = FakeHost::new();
+        with_processes(&host);
+        let samples = scanning().collect(&host.context(0)).unwrap();
+        assert!(has(&samples, "agent.memory_rss_bytes"));
+        assert_close(value(&samples, "process.count"), 2.0);
+        assert!(has(&samples, "process.threads"));
+        assert!(has(&samples, "process.memory_rss_bytes"));
+    }
+
+    #[test]
+    fn the_scans_reach_the_collection_report_for_the_graph() {
+        let host = FakeHost::new();
+        with_processes(&host);
+        let mut set = CollectorSet::new().with(scanning());
+        let report = set.collect(host.paths(), Timestamp::from_unix_millis(1_000));
+        assert_eq!(report.failures.len(), 0);
+        let processes =
+            report.scans.iter().filter(|scan| matches!(scan, Scan::Processes(_))).count();
+        assert_eq!(processes, 1);
+        let Some(Scan::Processes(scan)) = report.scans.first() else { panic!("no process scan") };
+        assert_eq!(scan.records.len(), 2);
+    }
+
+    #[test]
+    fn a_collector_without_the_scan_hands_over_no_scans() {
+        let host = FakeHost::new();
+        with_processes(&host);
+        let mut set = CollectorSet::new().with(ProcessCollector::new());
+        let report = set.collect(host.paths(), Timestamp::from_unix_millis(1_000));
+        assert_eq!(report.scans.len(), 0);
     }
 }

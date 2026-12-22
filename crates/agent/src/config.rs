@@ -176,6 +176,8 @@ pub struct Config {
     pub paths: HostPaths,
     pub store: StoreConfig,
     pub collectors: CollectorsSettings,
+    pub graph: sysora_graph::GraphSettings,
+    pub investigation: sysora_cognition::InvestigationSettings,
     pub observers: ObserversConfig,
     pub models: ModelsConfig,
     pub sinks: Vec<SinkConfig>,
@@ -199,6 +201,8 @@ impl Default for Config {
             paths: HostPaths::default(),
             store: StoreConfig::default(),
             collectors: CollectorsSettings::default(),
+            graph: sysora_graph::GraphSettings::default(),
+            investigation: sysora_cognition::InvestigationSettings::default(),
             observers: ObserversConfig::default(),
             models: ModelsConfig::default(),
             sinks: vec![SinkConfig::Stdout {}],
@@ -293,6 +297,13 @@ impl Config {
         }
         self.validate_optional_collectors()?;
         self.hub.validate().map_err(ConfigProblem::Hub)?;
+        self.collectors.process.validate()?;
+        self.graph.validate()?;
+        self.investigation.validate()?;
+        if self.investigation.enabled && !(self.graph.enabled && self.collectors.process.scan) {
+            return Err(ConfigProblem::InvestigationNeedsGraph);
+        }
+        self.collectors.cgroup.discovery.validate()?;
         if !LOG_LEVELS.contains(&self.logging.level.as_str()) {
             return Err(ConfigProblem::LogLevel(self.logging.level.clone()));
         }
@@ -350,6 +361,32 @@ optional = [\"http-checks\"]
             Config::from_toml(&git),
             Err(ConfigError::Invalid(ConfigProblem::CollectorSetting(message))) if message.contains("git")
         ));
+    }
+
+    #[test]
+    fn scan_and_discovery_limits_are_validated_at_load() {
+        assert!(matches!(
+            Config::from_toml("[collectors.process]\ntop_k = 0\n"),
+            Err(ConfigError::Invalid(ConfigProblem::ProcessScan(_)))
+        ));
+        assert!(matches!(
+            Config::from_toml("[collectors.cgroup.discovery]\nmax_depth = 99\n"),
+            Err(ConfigError::Invalid(ConfigProblem::CgroupDiscovery(_)))
+        ));
+        assert!(Config::from_toml("[collectors.process]\nscan = true\ntop_k = 4\n").is_ok());
+        assert!(Config::from_toml("[collectors.process]\nscna = true\n").is_err());
+    }
+
+    #[test]
+    fn an_investigation_needs_the_graph_and_the_process_scan() {
+        let only = "[investigation]\nenabled = true\n";
+        assert!(matches!(
+            Config::from_toml(only),
+            Err(ConfigError::Invalid(ConfigProblem::InvestigationNeedsGraph))
+        ));
+        let all = "[graph]\nenabled = true\n[collectors.process]\nscan = true\n[investigation]\nenabled = true\n";
+        assert!(Config::from_toml(all).is_ok());
+        assert!(Config::from_toml("[investigation]\ncore_share = 0.5\n").is_err());
     }
 
     #[test]

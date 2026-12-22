@@ -17,10 +17,13 @@ sysora-agent = { path = "crates/agent" }
 sysora-audit = { path = "crates/audit" }
 sysora-cloud = { path = "crates/cloud" }
 sysora-code = { path = "crates/code" }
+sysora-cognition = { path = "crates/cognition" }
 sysora-collectors = { path = "crates/collectors" }
 sysora-event-engine = { path = "crates/event-engine" }
 sysora-evidence = { path = "crates/evidence" }
 sysora-executor = { path = "crates/executor" }
+sysora-fixtures = { path = "crates/fixtures" }
+sysora-graph = { path = "crates/graph" }
 sysora-harness = { path = "crates/harness" }
 sysora-host = { path = "crates/host" }
 sysora-hub = { path = "crates/hub" }
@@ -29,6 +32,7 @@ sysora-mcp = { path = "crates/mcp" }
 sysora-models = { path = "crates/models" }
 sysora-observers = { path = "crates/observers" }
 sysora-policy = { path = "crates/policy" }
+sysora-probes = { path = "crates/probes" }
 sysora-prompt = { path = "crates/prompt" }
 sysora-protocol = { path = "crates/protocol" }
 sysora-provider = { path = "crates/provider" }

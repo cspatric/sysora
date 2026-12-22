@@ -9,7 +9,7 @@ Sysora must observe hosts **without depending on OpenTelemetry** and without req
 | Source | Signals | In v0.1 |
 |---|---|---|
 | eBPF (Aya) | Selected events for processes, network, disk, scheduling and latencies | Conceptual. Not built: the build environment has no `bpf-linker`, no `clang` and no privilege to load a program, see [ADR 0027](adr/0027-ebpf-not-built-until-it-can-be-compiled-and-run.md). |
-| `/proc`, `/sys`, cgroups v2, PSI | CPU, RSS, memory, pressure, I/O, limits and OOM | Implemented for the host and for cgroups. The only RSS is the agent's own. There is no per-process data. |
+| `/proc`, `/sys`, cgroups v2, PSI | CPU, RSS, memory, pressure, I/O, limits and OOM | Implemented for the host and for cgroups. Per-process data comes from an opt-in scan, off by default, see [The process scan](#the-process-scan). Without it the only RSS is the agent's own. |
 | journald, log files | Errors, restarts and application messages | Partly. The kernel log (`/dev/kmsg`) is read by the optional `kernel-log` collector. journald and application log files are Conceptual, see [ADR 0026](adr/0026-context-sources-beyond-the-kernel.md). |
 | systemd | Service states and events | Partly. The optional `units` collector derives running and frozen units from cgroup paths. Failed units, restarts and events need D-Bus, which is not built, see [ADR 0026](adr/0026-context-sources-beyond-the-kernel.md). |
 | Docker/containerd, Kubernetes (optional) | Metadata, lifecycle, resources and events | Partly. The container runtime, the orchestrator and the pod, namespace and node names are detected offline. Lifecycle and events are Conceptual. |
@@ -124,10 +124,28 @@ Kind is `gauge` for a value that can rise and fall, and `counter` for a total th
 | cgroup | `cgroup.pids_used_percent` | gauge | `percent` | `cgroup`, `container` (optional) |
 | cgroup | `cgroup.pressure_some_avg10` | gauge | `percent` | `cgroup`, `resource`, `container` (optional) |
 | cgroup | `cgroup.pressure_full_avg10` | gauge | `percent` | `cgroup`, `resource`, `container` (optional) |
+| cgroup | `cgroup.pressure_some_stall_percent` | gauge | `percent` | `cgroup`, `resource`, `container` (optional) |
+| cgroup | `cgroup.pressure_full_stall_percent` | gauge | `percent` | `cgroup`, `resource`, `container` (optional) |
+| cgroup | `cgroup.memory_high_events_total` | counter | `count` | `cgroup`, `container` (optional) |
+| cgroup | `cgroup.pids_limit_hits_total` | counter | `count` | `cgroup`, `container` (optional) |
+| cgroup | `cgroup.io_read_bytes_per_second` | gauge | `bytes_per_second` | `cgroup`, `device`, `container` (optional) |
+| cgroup | `cgroup.io_write_bytes_per_second` | gauge | `bytes_per_second` | `cgroup`, `device`, `container` (optional) |
 | process | `agent.memory_rss_bytes` | gauge | `bytes` |  |
 | process | `agent.cpu_percent` | gauge | `percent` |  |
 | process | `agent.open_files` | gauge | `count` |  |
 | process | `agent.threads` | gauge | `count` |  |
+| process | `process.cpu_cores` | gauge | `cores` | `pid`, `start`, `name` |
+| process | `process.memory_rss_bytes` | gauge | `bytes` | `pid`, `start`, `name` |
+| process | `process.memory_pss_bytes` | gauge | `bytes` | `pid`, `start`, `name` |
+| process | `process.memory_growth_bytes_per_second` | gauge | `bytes_per_second` | `pid`, `start`, `name` |
+| process | `process.io_read_bytes_per_second` | gauge | `bytes_per_second` | `pid`, `start`, `name` |
+| process | `process.io_write_bytes_per_second` | gauge | `bytes_per_second` | `pid`, `start`, `name` |
+| process | `process.open_files` | gauge | `count` | `pid`, `start`, `name` |
+| process | `process.threads` | gauge | `count` | `pid`, `start`, `name` |
+| process | `process.count` | gauge | `count` |  |
+| process | `process.scan_coverage_percent` | gauge | `percent` |  |
+| process | `process.scan_duration_seconds` | gauge | `seconds` |  |
+| process | `process.scan_reads` | gauge | `count` |  |
 
 ### What the values mean
 
@@ -406,6 +424,21 @@ Netlink route and link groups and the process connector are **not built**.
 The experiment E4 compares waking by a notification with polling. `crates/collectors/tests/event_latency_e4.rs` is the fixture measurement, and it uses a pipe for the wake-up, not a cgroup file: 20 wake-ups at random times gave a median detection of 0.0026 to 0.0036 s and a worst of 0.010 s over several runs, against 0.501 s for polling every second (the median of a model of that polling on the same onsets, plus the measured cost of one round of the 13 default collectors, 0.0005 to 0.0009 s). Six idle watcher threads used 0.015% of a core over 2 s, measured from `/proc/self/task/*/schedstat`, against 0.006% for polling every 10 seconds (one such round every 10 s) plus the 0.05% allowance. The criterion of E4 holds on the fixture: median detection at most the polling median plus 0.1 s, CPU at most the slow polling cost plus 0.05% of a core, and no state lost because the polled interval remains. These numbers come from a fake host on one machine: they say nothing about real events or other hosts.
 
 The integration point is small: the agent loop calls `EventHub::drain` at the start of a round and asks the collector set to run the collectors named by the triggers in that round (in the branch that adds scheduling, `CollectorSet::request` and `Agent::request_collection`), and it logs the statuses at start. That change was not made here.
+
+### The process scan
+
+The process scan is off by default. It is turned on with `collectors.process.scan = true` and is part of the `process` collector, see [`collectors.process`](configuration.md#collectorsprocess). It reads `/proc/<pid>` for the processes that the agent may read and publishes the top consumers per family, plus the facts that the entity graph needs. It reads no command line, no environment and no memory contents.
+
+- **Families and labels.** `process.cpu_cores`, `process.memory_rss_bytes`, `process.memory_pss_bytes`, `process.memory_growth_bytes_per_second`, `process.io_read_bytes_per_second`, `process.io_write_bytes_per_second`, `process.open_files` and `process.threads` carry the labels `pid`, `start` and `name`. `start` is the start time of the process in clock ticks since boot from `/proc/<pid>/stat`, so a reused pid is a different series. `name` is the `comm` field limited to 32 characters of `[A-Za-z0-9._:+-]`, and anything else is replaced. Each family publishes at most `collectors.process.top_k` series per pass, so the process series are bounded by `8 * top_k + 4`, which is 68 with the default.
+- **Ranking.** A family ranks the processes whose value was read in this pass. A process that was in the top of the family in the previous pass keeps its place unless another one is more than 25% larger. Memory is ranked by RSS. PSS is read from `smaps_rollup` for the `pss` largest processes by RSS only, so it refines the values of processes that RSS already ranks high and never promotes a small process. Everything outside the top is not published. There is no `other` aggregate, because with rotating reads a sum of the rest would be a number that nobody measured.
+- **Rates.** `process.cpu_cores` is the CPU time (`utime` plus `stime`) between two reads of the same process, divided by the time between the reads. `process.io_*` come from the storage bytes (`read_bytes`, `write_bytes`) in `/proc/<pid>/io` and are rates between two reads. CPU and I/O series have no value for a process until it has been read twice, and a value of zero is not published, so the top of a family never fills up with idle processes. `process.memory_growth_bytes_per_second` is an exponentially smoothed rate of change of the RSS with the time constant `growth_window`, and only positive growth is published. A counter that goes backwards gives no value for that read.
+- **Tiers.** Tier 0 reads `stat` of as many processes as `max_reads` and `time_budget` allow, in rotation. A process that is already in a top is read at every pass, new processes get half of the tier-0 reads, and the rest rotate over the known processes. Tier 1 reads `io` and counts `fd` for up to `detail` leaders by CPU, RSS and threads, plus the current members of the I/O and descriptor tops. Tier 2 reads `smaps_rollup` for `pss` processes. A read of `smaps_rollup` that takes more than 10 ms takes that process out of tier 2 for 32 passes, because the kernel walks the page tables of the process for it.
+- **Coverage.** `process.count` is the number of entries listed in `/proc` and is published only when the listing was complete. `process.scan_coverage_percent` is the share of the listed processes whose `stat` was read in the pass, `process.scan_duration_seconds` is the wall time of the pass and `process.scan_reads` is the number of file operations that it used. Between passes the collector publishes nothing from the scan, because `collectors.process.every` rounds pass between two scans.
+- **Missing data.** A tier that the kernel refuses for every candidate marks the series it feeds as `denied` in the capability registry, one that it refuses for some candidates marks them `degraded`, both with the reason `permission_denied` and the counts. A non-root agent can read `stat` of every process but not `io`, `fd` or `smaps_rollup` of processes of other users, so on such a host the I/O, descriptor and PSS series cover only its own user's processes and say so. A tier cut by `max_reads` or `time_budget` marks its series `degraded` with the reason `limited`. A listing cut by `max_listed`, a pass that examined fewer processes than were listed, a `max_tracked` that was reached and a descriptor count that stopped at 262,144 mark the collector `degraded` with the reason `limited`. A pass that has not finished its listing before the time budget ended publishes nothing and says so.
+- **Identity.** Each pass hands the entity graph the processes it read, with pid, start time, parent, state and cgroup path, together with how complete the read was, see [Entity graph](architecture.md#entity-graph). The scan does not name services or applications. A unit or a container is derived only from the shape of the cgroup path.
+- **Cost.** The bounds above are tested with a fixture of 100,000 processes. On one development machine with about 440 processes, under a load average of about 5 and as a normal user, a pass with the default settings used about 50 ms of CPU, which is the default `time_budget`, and a pass that read only `stat` used about 15 ms. Reading `smaps_rollup` of one browser-sized process took about 12 ms. These numbers describe that one machine and one kernel. They are not a benchmark, and the scan stays off until you turn it on.
+
+The cgroup collector adds a few series when `collectors.cgroup.discovery` is enabled or when `io.stat`, `memory.events` and `pids.events` exist: `cgroup.io_read_bytes_per_second` and `cgroup.io_write_bytes_per_second` per `device` (`major:minor`, at most 16 devices per cgroup, and a longer `io.stat` marks the collector `degraded` with the reason `limited`), the counters `cgroup.memory_high_events_total` and `cgroup.pids_limit_hits_total`, and `cgroup.pressure_some_stall_percent` and `cgroup.pressure_full_stall_percent`, which are computed from the growth of `total` in the cgroup's pressure files like the host's `pressure.*_stall_percent`.
 
 ### Capabilities
 

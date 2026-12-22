@@ -463,6 +463,8 @@ An incident has the state of its newest event, so one that opened in a records f
 
 A conflict between two options is a usage error with exit 2. The values here are examples.
 
+With an id, the text output also has one `case` line for each case file that an [investigation](investigation.md) wrote for the incident, and the JSON object has an `investigations` array, which is left out when there are none. Case files are read from `investigation.cases_dir`.
+
 ### The list
 
 Without options it lists the open incidents, the newest first. Each line has the columns below. With `--all`, or with `--since` for the recently resolved ones, the resolved incidents join the list:

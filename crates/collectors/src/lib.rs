@@ -8,6 +8,7 @@ mod context;
 mod cost;
 mod cpu;
 mod cpu_cores;
+mod discover;
 mod disk;
 mod disk_depth;
 mod error;
@@ -38,6 +39,7 @@ mod probe;
 mod process;
 mod raid;
 mod rate;
+mod scan;
 mod set;
 mod settings;
 mod sockets;
@@ -57,6 +59,7 @@ pub use context::{CollectContext, Collector, Note, Notes};
 pub use cost::{CostClass, UnknownCostClass};
 pub use cpu::CpuCollector;
 pub use cpu_cores::{CpuCoresCollector, CpuCoresSettings};
+pub use discover::{DiscoveryProblem, DiscoverySettings};
 pub use disk::{DiskCollector, DiskSettings};
 pub use disk_depth::DiskDepthCollector;
 pub use error::CollectError;
@@ -79,6 +82,7 @@ pub use pressure::PressureCollector;
 pub use process::ProcessCollector;
 pub use raid::RaidCollector;
 pub use rate::{RateTracker, Step};
+pub use scan::{ProcessSettings, ProcessSettingsProblem};
 pub use set::{
     CapabilityChange, CappedSource, CollectionReport, CollectorFailure, CollectorHealth,
     CollectorSet, CollectorStatus, Discontinuity,

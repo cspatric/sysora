@@ -1,6 +1,7 @@
 #![doc = include_str!("../README.md")]
 
 mod agent;
+pub mod cases;
 mod announce;
 mod bounds;
 mod budget;
@@ -12,6 +13,7 @@ mod flow;
 mod governor;
 mod history;
 mod hub;
+mod investigation;
 mod jsonl;
 mod meter;
 pub mod metric;

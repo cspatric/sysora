@@ -27,6 +27,7 @@ use crate::models::MODEL_PREFIX;
 use crate::planner::Planner;
 use crate::privacy::Guard;
 use crate::profile::{Profile, Stage, Stopwatch};
+use crate::investigation::Investigations;
 use crate::publisher::Publisher;
 use crate::recorder::Recorder;
 use crate::reload::{ReloadSource, ReloadState, Retired};
@@ -173,6 +174,7 @@ impl AgentBuilder {
             status_file,
             status_failing: false,
             recorder,
+            investigations: if replay.is_some() { None } else { Investigations::new(&config) },
             started_at,
             boot_id,
             sequence: 0,
@@ -230,6 +232,7 @@ pub struct Agent {
     status_file: Option<StatusFile>,
     status_failing: bool,
     recorder: Option<Recorder>,
+    investigations: Option<Investigations>,
     started_at: Timestamp,
     boot_id: String,
     sequence: u64,
@@ -346,6 +349,9 @@ impl Agent {
                 self.caps.add(cap, u64::try_from(capped.not_measured).unwrap_or(u64::MAX));
             }
         }
+        if let Some(investigations) = &mut self.investigations {
+            investigations.feed(&collection.scans, at);
+        }
         let mut owners: Vec<(&'static str, usize)> = collection
             .runs
             .iter()
@@ -363,6 +369,9 @@ impl Agent {
         let mut report =
             self.analyze(at, &samples, &owners, &discontinuities, collector_errors, started);
         self.settle(at, &mut report);
+        if let Some(investigations) = &mut self.investigations {
+            investigations.advance(at, self.incidents.open_incidents(), &samples);
+        }
         report
     }
 

@@ -1,0 +1,27 @@
+[package]
+name = "sysora-probes"
+description = "Typed, read-only probes of a Linux host with a cost class, a risk class, a time budget and a bound on their output"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish.workspace = true
+readme = "README.md"
+
+[dependencies]
+rustix.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sysora-graph.workspace = true
+sysora-host.workspace = true
+sysora-telemetry.workspace = true
+
+[dev-dependencies]
+sysora-fixtures.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

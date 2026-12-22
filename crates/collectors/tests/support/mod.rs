@@ -208,7 +208,17 @@ fn populate_cgroup_and_process(root: &Path, round: u64) {
     write(root, &file("memory.current"), "1073741824\n");
     write(root, &file("memory.max"), "2147483648\n");
     write(root, &file("memory.stat"), "inactive_file 273741824\n");
-    write(root, &file("memory.events"), "max 7\noom_kill 1\n");
+    write(root, &file("memory.events"), "high 3\nmax 7\noom_kill 1\n");
+    write(root, &file("pids.events"), "max 2\n");
+    write(
+        root,
+        &file("io.stat"),
+        &format!(
+            "8:0 rbytes={} wbytes={} rios=1 wios=1\n",
+            1_000 + 4_000 * round,
+            2_000 + 8_000 * round
+        ),
+    );
     write(
         root,
         &file("cpu.stat"),
@@ -240,11 +250,81 @@ fn populate_cgroup_and_process(root: &Path, round: u64) {
     write(root, "proc/self/fd/0", "");
 }
 
+fn populate_processes(root: &Path, round: u64) {
+    for (index, pid) in [100_u64, 101, 102].into_iter().enumerate() {
+        let weight = u64::try_from(index).unwrap() + 1;
+        let base = format!("proc/{pid}");
+        write(
+            root,
+            &format!("{base}/stat"),
+            &format!(
+                "{pid} (worker) S 1 {pid} {pid} 0 -1 4194560 100 0 0 0 {} 20 0 0 20 0 {} 0 {} 1000000 {}\n",
+                500 * weight * (round + 1),
+                2 + weight,
+                1_000 + pid,
+                1_000 * weight + 400 * round * weight
+            ),
+        );
+        write(root, &format!("{base}/cgroup"), "0::/system.slice/worker.service\n");
+        write(
+            root,
+            &format!("{base}/io"),
+            &format!(
+                "rchar: 1\nwchar: 1\nsyscr: 1\nsyscw: 1\nread_bytes: {}\nwrite_bytes: {}\ncancelled_write_bytes: 0\n",
+                10_000 * weight * (round + 1),
+                5_000 * weight * (round + 1)
+            ),
+        );
+        write(
+            root,
+            &format!("{base}/smaps_rollup"),
+            &format!(
+                "00400000-7ffd0000 ---p 00000000 00:00 0 [rollup]\nRss: 4000 kB\nPss: {} kB\n",
+                900 * weight
+            ),
+        );
+        for descriptor in 0..=index {
+            write(root, &format!("{base}/fd/{descriptor}"), "");
+        }
+    }
+    write(
+        root,
+        "proc/100/net/tcp",
+        "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n   0: 00000000:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 9100 1 0000000000000000 100 0 0 10 0\n",
+    );
+    write(
+        root,
+        "proc/100/net/tcp6",
+        "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n",
+    );
+    write(
+        root,
+        "proc/100/net/udp",
+        "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n",
+    );
+    write(
+        root,
+        "proc/100/net/udp6",
+        "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n",
+    );
+    write(root, "proc/100/mountinfo", "25 1 8:1 / / rw,relatime shared:1 - ext4 /dev/sda1 rw\n");
+}
+
+pub fn settings() -> CollectorsSettings {
+    let mut settings = CollectorsSettings::default();
+    settings.process.scan = true;
+    settings.process.every = 1;
+    settings.cgroup.discovery.enabled = true;
+    settings.cgroup.discovery.every = 1;
+    settings
+}
+
 pub fn populate(root: &Path, round: u64) {
     populate_system(root, round);
     populate_io(root, round);
     populate_network_depth(root, round);
     populate_cgroup_and_process(root, round);
+    populate_processes(root, round);
 }
 
 pub fn everything() -> CollectorsSettings {
@@ -273,6 +353,6 @@ pub fn everything() -> CollectorsSettings {
                 path: PathBuf::from("/srv/app"),
             }],
         },
-        ..CollectorsSettings::default()
+        ..settings()
     }
 }
