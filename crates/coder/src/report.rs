@@ -411,6 +411,93 @@ pub fn failures_from(checks: &[Check]) -> Vec<String> {
 }
 
 #[cfg(test)]
+pub(crate) mod sample {
+    use super::{
+        ArtifactNames, IncidentView, Integrity, MeasurementView, PatchView, REPORT_SCHEMA, Report,
+        SourceView, Status, TestsView,
+    };
+    use crate::incident::IncidentOrigin;
+    use crate::locate::{LocateStatus, Location};
+    use crate::measure::Reliability;
+    use crate::source::SourceKind;
+    use crate::testrun::ExecutorInfo;
+    use crate::treediff::{ChangeKind, ChangedFile};
+
+    pub fn report(explanation: &str) -> Report {
+        Report {
+            schema: REPORT_SCHEMA,
+            incident: IncidentView {
+                id: "case-1".to_owned(),
+                origin: IncidentOrigin::Description,
+                bytes: 10,
+                truncated: false,
+            },
+            status: Status::Verified,
+            verified: true,
+            source: SourceView {
+                kind: SourceKind::Directory,
+                commit: None,
+                files: 3,
+                bytes: 100,
+                skipped_links: 0,
+                submodules: 0,
+            },
+            location: Location {
+                status: LocateStatus::Found,
+                candidates: Vec::new(),
+                unresolved_paths: Vec::new(),
+                generic_terms: Vec::new(),
+                files_seen: 3,
+                truncated: false,
+            },
+            tests: TestsView {
+                discovered: 1,
+                command: None,
+                executor: ExecutorInfo {
+                    kind: "rule".to_owned(),
+                    tier: None,
+                    backend: None,
+                    notes: Vec::new(),
+                },
+                base: Some(MeasurementView {
+                    requested: 2,
+                    executed: 2,
+                    usable: 2,
+                    seed: 1,
+                    reliability: Reliability::Complete,
+                    budget_exhausted: false,
+                    total_ms: 4,
+                    failing: vec!["suite::a".to_owned()],
+                    flaky: Vec::new(),
+                    passing: 1,
+                    reason: None,
+                }),
+            },
+            patch: Some(PatchView {
+                digest: "0".repeat(64),
+                reference: "diff:0000000000000000".to_owned(),
+                files: vec![ChangedFile {
+                    path: "src/a.txt".to_owned(),
+                    change: ChangeKind::Modified,
+                    mode_changed: false,
+                    added_lines: 1,
+                    removed_lines: 1,
+                }],
+                added_lines: 1,
+                removed_lines: 1,
+                file: None,
+            }),
+            verification: None,
+            explanation: Some(explanation.to_owned()),
+            session: None,
+            escalation: None,
+            integrity: Integrity { base_unchanged: true, source_unchanged: Some(true) },
+            artifacts: ArtifactNames::default(),
+        }
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::{ArtifactNames, Integrity, Reason, Status};
 

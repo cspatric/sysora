@@ -1,5 +1,6 @@
 #![doc = include_str!("../README.md")]
 
+mod artifacts;
 mod bridge;
 mod candidates;
 mod compare;
@@ -27,6 +28,7 @@ mod util;
 mod verify;
 mod workspace;
 
+pub use artifacts::{Written, digest, redact_value, render_json, write as write_artifacts};
 pub use bridge::{
     Discovery, Fault, FaultKind, GatewayModel, ModelStats, SharedStats, TargetFacts, discover,
     new_stats,
