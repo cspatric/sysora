@@ -382,6 +382,8 @@ pub enum HubCommand {
     Incidents(HubIncidentsArgs),
     #[command(about = "Print a case file a host sent")]
     Case(HubCaseArgs),
+    #[command(about = "Print the last `sysora status` report a host sent")]
+    AgentStatus(HubAgentStatusArgs),
     #[command(about = "Enroll this host with a Hub using a one-time token")]
     Join(HubJoinArgs),
 }
@@ -461,6 +463,16 @@ pub struct HubCaseArgs {
     pub client: HubClientArgs,
     #[arg(value_name = "ID", help = "The case file id")]
     pub id: String,
+    #[arg(long, value_name = "TENANT", help = "The tenant")]
+    pub tenant: String,
+    #[arg(long, value_name = "HOST_ID", help = "The host that sent it")]
+    pub host: String,
+}
+
+#[derive(Debug, Args)]
+pub struct HubAgentStatusArgs {
+    #[command(flatten)]
+    pub client: HubClientArgs,
     #[arg(long, value_name = "TENANT", help = "The tenant")]
     pub tenant: String,
     #[arg(long, value_name = "HOST_ID", help = "The host that sent it")]

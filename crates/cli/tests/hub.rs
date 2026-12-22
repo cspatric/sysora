@@ -33,9 +33,18 @@ fn the_hub_help_lists_every_subcommand() {
     let output = sysora(&["hub", "--help"]);
     assert_eq!(output.status.code(), Some(0));
     let help = text(&output.stdout);
-    for name in
-        ["start", "status", "tenants", "enroll", "revoke", "hosts", "incidents", "case", "join"]
-    {
+    for name in [
+        "start",
+        "status",
+        "tenants",
+        "enroll",
+        "revoke",
+        "hosts",
+        "incidents",
+        "case",
+        "agent-status",
+        "join",
+    ] {
         assert!(help.contains(name), "{name} missing from {help}");
     }
 }
@@ -170,45 +179,83 @@ raise_after = 1
 
         fixture.set_memory_used(95);
         let running = fixture.config(&format!(
-            "[hub]\nenabled = true\naddress = \"{address}\"\nserver_name = \"localhost\"\nidentity = \"{}\"\nspool_dir = \"{}\"\n{FAST_RULE}",
+            "[hub]\nenabled = true\naddress = \"{address}\"\nserver_name = \"localhost\"\nidentity = \"{}\"\nspool_dir = \"{}\"\nsend_status = true\nsend_cases = true\nstatus_period = \"10s\"\n\n[graph]\nenabled = true\n\n[collectors.process]\nscan = true\n\n[investigation]\nenabled = true\ncases_dir = \"{}\"\nwall_budget = \"1s\"\n{FAST_RULE}",
             identity.display(),
-            root.join("spool").display()
+            root.join("spool").display(),
+            root.join("cases").display()
         ));
         let mut agent_process = spawn_run(&running);
+        let hub_json = |arguments: &[&str]| {
+            let mut full = vec!["hub"];
+            full.extend_from_slice(arguments);
+            full.extend_from_slice(&["--hub-config", hub_arg, "--format", "json"]);
+            sysora(&full)
+        };
         let delivered = wait_until(Duration::from_secs(30), || {
-            let incidents = sysora(&[
-                "hub",
-                "incidents",
-                "--hub-config",
-                hub_arg,
-                "--tenant",
-                "acme",
-                "--format",
-                "json",
-            ]);
+            let incidents = hub_json(&["incidents", "--tenant", "acme"]);
             serde_json::from_slice::<Value>(&incidents.stdout).is_ok_and(|value| {
                 value["incidents"].as_array().is_some_and(|list| !list.is_empty())
             })
         });
+        let hosts = hub_json(&["hosts", "--tenant", "acme"]);
+        let hosts: Value = serde_json::from_slice(&hosts.stdout).unwrap();
+        let host_id = hosts["hosts"][0]["host_id"].as_str().unwrap_or_default().to_owned();
+        let reported = wait_until(Duration::from_secs(30), || {
+            let report = hub_json(&["agent-status", "--tenant", "acme", "--host", &host_id]);
+            serde_json::from_slice::<Value>(&report.stdout)
+                .is_ok_and(|value| value["status"]["running"] == true)
+        });
+        let incident_id = hub_json(&["incidents", "--tenant", "acme"]);
+        let incident_id: Value = serde_json::from_slice(&incident_id.stdout).unwrap();
+        let incident_id = incident_id["incidents"][0]["id"].as_str().unwrap_or_default().to_owned();
+        let case_arguments = ["case", incident_id.as_str(), "--tenant", "acme", "--host", &host_id];
+        let case_arrived =
+            wait_until(Duration::from_secs(30), || hub_json(&case_arguments).status.success());
         terminate(&agent_process);
         let stopped = wait_for_exit(&mut agent_process, Duration::from_secs(20));
         assert!(stopped.is_some_and(|status| status.success()));
         assert!(delivered, "the running agent delivered no incident to the Hub");
+        assert!(reported, "the running agent delivered no status to the Hub");
+        assert!(case_arrived, "the running agent delivered no case file to the Hub");
 
-        let hosts = sysora(&[
+        let hosts = hub_json(&["hosts", "--tenant", "acme"]);
+        let hosts: Value = serde_json::from_slice(&hosts.stdout).unwrap();
+        let host = &hosts["hosts"][0];
+        assert_eq!(host["credential"], "active");
+        assert_eq!(host["status"]["level"], "normal");
+        assert!(host["status"]["version"].is_string());
+        let table = sysora(&["hub", "hosts", "--hub-config", hub_arg, "--tenant", "acme"]);
+        let table = text(&table.stdout);
+        assert!(table.contains("LEVEL") && table.contains("normal"), "{table}");
+        let report = sysora(&[
             "hub",
-            "hosts",
+            "agent-status",
             "--hub-config",
             hub_arg,
             "--tenant",
             "acme",
-            "--format",
-            "json",
+            "--host",
+            &host_id,
         ]);
-        let hosts: Value = serde_json::from_slice(&hosts.stdout).unwrap();
-        let host = &hosts["hosts"][0];
-        assert_eq!(host["credential"], "active");
-        let host_id = host["host_id"].as_str().unwrap().to_owned();
+        assert_eq!(report.status.code(), Some(0), "{}", text(&report.stderr));
+        let report = text(&report.stdout);
+        assert!(report.contains("running          true"), "{report}");
+        assert!(report.contains("level            normal"), "{report}");
+        let case = hub_json(&case_arguments);
+        let case: Value = serde_json::from_slice(&case.stdout).unwrap();
+        assert_eq!(case["content"]["id"], incident_id.as_str());
+        let missing = sysora(&[
+            "hub",
+            "agent-status",
+            "--hub-config",
+            hub_arg,
+            "--tenant",
+            "acme",
+            "--host",
+            "nope",
+        ]);
+        assert_eq!(missing.status.code(), Some(1));
+        assert!(text(&missing.stderr).contains("404"), "{}", text(&missing.stderr));
 
         let other = sysora(&[
             "hub",

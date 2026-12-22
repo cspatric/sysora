@@ -53,6 +53,15 @@ pub(super) fn execute(command: HubCommand, out: &mut dyn Write) -> Result<Outcom
             let value = get(&args.client, &target)?;
             show(&args.client, &value, out, case_text)
         }
+        HubCommand::AgentStatus(args) => {
+            let target = format!(
+                "/v1/hosts/status?tenant={}&host={}",
+                encode_component(&args.tenant),
+                encode_component(&args.host)
+            );
+            let value = get(&args.client, &target)?;
+            show(&args.client, &value, out, agent_status_text)
+        }
         HubCommand::Enroll(args) => {
             let body = json!({"tenant": args.tenant, "name": args.name});
             let value = call(&args.client, "POST", "/v1/enroll", Some(&body))?;
@@ -172,7 +181,8 @@ fn hosts_text(value: &Value, out: &mut dyn Write) -> std::io::Result<()> {
         "LAST SEEN",
         "CREDENTIAL",
         "OPEN",
-        "STATUS",
+        "LEVEL",
+        "REPORTED",
         "VERSION",
     ]);
     for host in hosts {
@@ -183,7 +193,8 @@ fn hosts_text(value: &Value, out: &mut dyn Write) -> std::io::Result<()> {
             when(&host["last_seen_ms"]),
             word(&host["credential"]),
             word(&host["open_incidents"]),
-            word(&host["status"]),
+            word(&host["status"]["level"]),
+            when(&host["status_at_ms"]),
             word(&host["agent_version"]),
         ]);
     }
@@ -218,6 +229,27 @@ fn case_text(value: &Value, out: &mut dyn Write) -> std::io::Result<()> {
             writeln!(out, "{text}")
         }
     }
+}
+
+fn agent_status_text(value: &Value, out: &mut dyn Write) -> std::io::Result<()> {
+    let status = &value["status"];
+    let omitted = status["omitted"].as_array().map_or_else(String::new, |names| {
+        names.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ")
+    });
+    let incidents = status["incidents"].as_array().map_or(0, Vec::len);
+    writeln!(out, "host             {}", word(&value["host_id"]))?;
+    writeln!(out, "boot             {}", word(&value["boot_id"]))?;
+    writeln!(out, "sequence         {}", word(&value["seq"]))?;
+    writeln!(out, "reported         {}", when(&value["at_ms"]))?;
+    writeln!(out, "agent version    {}", word(&status["version"]))?;
+    writeln!(out, "running          {}", word(&status["running"]))?;
+    writeln!(out, "ticks            {}", word(&status["ticks"]))?;
+    writeln!(out, "level            {}", word(&status["governor"]["level"]))?;
+    writeln!(out, "open incidents   {incidents}")?;
+    if !omitted.is_empty() {
+        writeln!(out, "left out         {omitted}")?;
+    }
+    writeln!(out, "Use --format json for the whole report.")
 }
 
 fn enroll_text(value: &Value, out: &mut dyn Write) -> std::io::Result<()> {
