@@ -6,6 +6,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- A governor with the levels Normal, Conserve, Minimal and Safe, cost classes C0 to C3 and a schedule for each source (`[budget]`, `[schedule]`). A bounded queue and a worker thread for each sink (`[flow]`) with a counted drop policy. Series about the agent itself, per-owner series quotas, 1 minute and 10 minute history tiers and checksummed baselines.
+- `sysora reload` and reload on SIGHUP: the `schedule`, `budget`, `flow`, `sinks`, `observers` and `models` tables apply, and the others are reported as needing a restart.
+- Optional collectors, off by default: `memory-depth`, `cpu-cores`, `disk-depth`, `raid`, `kernel-log`, `network-depth`, `sockets`, `conntrack`, `units`, `hardware`, `http-checks` and `git-changes`, with 88 metrics. A `/dev/kmsg` reader that turns kernel events into typed events, a Theil-Sen estimator for the exhaustion forecast, and event sources with polling as reconciliation that the agent does not start yet.
+- A bounded temporal entity graph, a tiered process scan with top-K attribution, a cgroup discovery walk, sixteen typed read-only probes and a bounded investigation of open incidents, all off by default. `sysora incidents <ID>` shows the case summaries.
+- `[privacy]` and `[sampling]`, which mask secrets in every record before a sink sees it, and `sysora redact`. Ed25519 signatures of model pack manifests, `sysora models pull`, `sysora config schema` with a committed JSON Schema, a seccomp and an AppArmor profile, and signing, provenance and an SBOM in the release workflow that no tag has run yet.
+- Model pack schema 2 with named outputs, calibration, shadow mode and shadow records, a versioned feature specification shared with Python, and a GRU, a causal TCN and an autoencoder in the model runtime. In `sysora-ml`: data cards, trajectories, and entry points for SFT, QLoRA, distillation and DPO that were tested only on tiny synthetic data.
+- Behind Cargo features that are off by default, and so not in the release binaries: the Hub and the agent link to it (`hub`, `uplink`) with `sysora hub`; model providers and `sysora config provider` (`intelligence`); the audit chain, the operator policy, typed tools, sessions and an executor with four actions with `sysora audit`, `policy`, `action` and `session` (`harness`); and `sysora code`, `sandbox` and `mcp`.
+- The Lab runner `sysora-lab` for a fault catalog of 22 faults, the Bench with baselines B0 to B3 and B7, `sysora-ml report`, an overhead runner, a weekly bench workflow, and ADRs 0022 to 0051.
+
+### Changed
+
+- SIGHUP reloads the configuration instead of ending the agent, and `sysora run` exits 1 when the governor stops the agent so that its supervisor restarts it.
+- `fs.read_only` treats `emergency_ro` as read-only. An agent reads model pack schemas 1 and 2. `Record` has a `Shadow` variant, so exhaustive matches over it need an arm.
+- `sysora config check`, `sysora models list` and `sysora doctor` report the new tables, the model mode, architecture and version, and the shadow models. The budgets page was rewritten around what is built. ADR 0014 and ADR 0018 are Accepted.
+- `deny.toml` allows the ISC, BSD-3-Clause and CDLA-Permissive-2.0 licenses and ignores RUSTSEC-2026-0459, which the Hub store depends on. Every action in `release.yml` is pinned to a commit.
+
+### Fixed
+
+- A SIGHUP no longer kills the agent while the status file still says it is running.
+- The fixture weights that the Rust and Python tests read are now tracked by Git. A supervised `llama-server` start that races the writer of its binary is retried, and the stderr of a child that exits early is read before the failure is reported.
+
 ## [0.1.0-alpha.3] - 2026-12-16
 
 ### Added
