@@ -14,4 +14,10 @@ pub enum ReasonerError {
     Session(String),
     #[error("the host data cannot be prepared: {0}")]
     Host(String),
+    #[error("the model provider cannot be used: {0}")]
+    Provider(String),
+    #[error("the evaluation cannot run: {0}")]
+    Evaluation(String),
+    #[error("the trajectory cannot be written: {0}")]
+    Trajectory(String),
 }

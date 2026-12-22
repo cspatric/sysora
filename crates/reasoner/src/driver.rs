@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, PoisonError};
 use std::thread;
@@ -5,18 +6,22 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use sysora_audit::Writer;
-use sysora_cognition::{CaseFile, CpuClock};
+use sysora_cognition::{CaseFile, CpuClock, ThreadCpu};
 use sysora_harness::{
     Budget, BudgetKind, Harness, HarnessConfig, LanguageModel, Outcome, SessionStore, State,
     ToolResult,
 };
+use sysora_host::HostPaths;
 use sysora_policy::{Engine, FsResolver, Policy, format_utc};
-use sysora_probes::Runner;
+use sysora_probes::{HostFs, Runner};
+use sysora_provider::{Cancel, Gateway, Sensitivity};
 use sysora_redact::Redactor;
 use sysora_telemetry::Timestamp;
 use sysora_tool::{Admission, CancelToken, Clock, Registry};
 
-use crate::bridge::{Discovery, FaultKind, Mode, ModelStats, SharedStats};
+use crate::bridge::{
+    Discovery, FaultKind, GatewayModel, Mode, ModelStats, SharedStats, discover, new_stats,
+};
 use crate::casetool::CaseRead;
 use crate::context::{Context, build as build_context};
 use crate::error::ReasonerError;
@@ -341,6 +346,83 @@ fn assemble(outcome: &Outcome, parts: &Parts<'_>) -> Report {
     report
 }
 
+fn describe(role: &Role, context: &Context, case: &CaseFile, max_output_tokens: u32) -> DryRun {
+    let mut tools = Vec::new();
+    if role.tools.iter().any(|tool| tool == TOOL_CASE_READ) {
+        tools.push(ToolInfo {
+            name: TOOL_CASE_READ.to_owned(),
+            description: "reads one section of the case file a page at a time".to_owned(),
+        });
+    }
+    let permitted: Vec<String> =
+        role.allowance.permitted().iter().map(|name| (*name).to_owned()).collect();
+    if role.tools.iter().any(|tool| tool == TOOL_PROBE_RUN) && !permitted.is_empty() {
+        tools.push(ToolInfo {
+            name: TOOL_PROBE_RUN.to_owned(),
+            description: "runs one read-only probe on this host".to_owned(),
+        });
+    }
+    DryRun {
+        case_id: case.id.clone(),
+        instructions: context.instructions.clone(),
+        goal: context.goal.clone(),
+        context: ContextSummary {
+            estimated_tokens: context.estimated_tokens,
+            budget_tokens: context.budget_tokens,
+            redactions: context.redactions,
+            omitted: context.omitted,
+            evidence_ids: context.evidence_ids.len(),
+        },
+        fits: context.fits,
+        tools,
+        steps: role.limits.steps,
+        tool_calls: role.limits.tool_calls,
+        session_tokens: role.limits.tokens,
+        wall_seconds: role.limits.wall_seconds,
+        max_output_tokens,
+        max_probes: role.allowance.max_probes,
+        probe_cost: role.allowance.max_cost,
+        probe_cpu_millis: role.allowance.cpu_millis,
+        permitted_probes: permitted,
+        sends_nothing: true,
+    }
+}
+
+pub fn dry_run(role: &Role, redactor: &Redactor, case: &CaseFile) -> Result<DryRun, ReasonerError> {
+    if let Some(problem) = role.problem() {
+        return Err(ReasonerError::Role(problem.to_owned()));
+    }
+    let table = EvidenceTable::from_case(case);
+    let context = build_context(case, &table, &role.instructions, redactor, &role.context);
+    Ok(describe(role, &context, case, DEFAULT_OUTPUT_TOKENS))
+}
+
+impl ModelHandle {
+    pub fn connect(
+        gateway: &Arc<Gateway>,
+        role: &Role,
+        cancel: &Cancel,
+    ) -> Result<Self, ReasonerError> {
+        let discovery = discover(gateway, &role.name, cancel)
+            .map_err(|error| ReasonerError::Provider(error.to_string()))?;
+        let stats = new_stats();
+        let model = GatewayModel::new(
+            Arc::clone(gateway),
+            &role.name,
+            &role.instructions,
+            Sensitivity::Identifying,
+            discovery.mode,
+            Arc::clone(&stats),
+        );
+        Ok(Self {
+            model: Arc::new(model),
+            stats,
+            mode: Some(discovery.mode),
+            discovery: Some(discovery),
+        })
+    }
+}
+
 impl Reasoner {
     pub fn new(
         role: Role,
@@ -383,46 +465,15 @@ impl Reasoner {
     }
 
     pub fn dry_run(&self, case: &CaseFile) -> DryRun {
-        let context = self.context(case);
-        let mut tools = Vec::new();
-        if self.role.tools.iter().any(|tool| tool == TOOL_CASE_READ) {
-            tools.push(ToolInfo {
-                name: TOOL_CASE_READ.to_owned(),
-                description: "reads one section of the case file a page at a time".to_owned(),
-            });
-        }
-        let permitted: Vec<String> =
-            self.role.allowance.permitted().iter().map(|name| (*name).to_owned()).collect();
-        if self.role.tools.iter().any(|tool| tool == TOOL_PROBE_RUN) && !permitted.is_empty() {
-            tools.push(ToolInfo {
-                name: TOOL_PROBE_RUN.to_owned(),
-                description: "runs one read-only probe on this host".to_owned(),
-            });
-        }
-        DryRun {
-            case_id: case.id.clone(),
-            instructions: context.instructions.clone(),
-            goal: context.goal.clone(),
-            context: ContextSummary {
-                estimated_tokens: context.estimated_tokens,
-                budget_tokens: context.budget_tokens,
-                redactions: context.redactions,
-                omitted: context.omitted,
-                evidence_ids: context.evidence_ids.len(),
-            },
-            fits: context.fits,
-            tools,
-            steps: self.role.limits.steps,
-            tool_calls: self.role.limits.tool_calls,
-            session_tokens: self.role.limits.tokens,
-            wall_seconds: self.role.limits.wall_seconds,
-            max_output_tokens: self.max_output_tokens(),
-            max_probes: self.role.allowance.max_probes,
-            probe_cost: self.role.allowance.max_cost,
-            probe_cpu_millis: self.role.allowance.cpu_millis,
-            permitted_probes: permitted,
-            sends_nothing: true,
-        }
+        let table = EvidenceTable::from_case(case);
+        let context = build_context(
+            case,
+            &table,
+            &self.role.instructions,
+            &self.environment.redactor,
+            &self.effective_budget(),
+        );
+        describe(&self.role, &context, case, self.max_output_tokens())
     }
 
     fn registry(
@@ -484,6 +535,17 @@ impl Reasoner {
             finished.store(true, Ordering::Release);
             (outcome, expired.load(Ordering::Acquire), interrupted.load(Ordering::Acquire))
         })
+    }
+
+    pub fn run_on_host(
+        self,
+        case: &CaseFile,
+        paths: &HostPaths,
+        logs: Vec<PathBuf>,
+        cancel: &CancelToken,
+    ) -> Result<Report, ReasonerError> {
+        let runner = Runner::new(HostFs::new(paths.clone()), logs);
+        self.run(case, runner, Box::new(ThreadCpu), cancel)
     }
 
     pub fn run(

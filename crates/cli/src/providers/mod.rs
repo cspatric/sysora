@@ -62,6 +62,28 @@ pub(crate) fn config_agent(
     }
 }
 
+pub(crate) fn gateway(
+    flag: Option<&Path>,
+    role: &str,
+    provider: Option<&str>,
+) -> Result<sysora_provider::Gateway, CliError> {
+    let locations = Locations::from_process();
+    let mut file = store::load(store::find(flag, &locations).as_deref(), false)?;
+    if let Some(name) = provider {
+        let entry = sysora_intelligence::AgentEntry {
+            provider: name.to_owned(),
+            ..sysora_intelligence::AgentEntry::default()
+        };
+        file.agents.insert(role.to_owned(), entry);
+    }
+    if !file.agents.contains_key(role) {
+        return Err(CliError::Providers(format!(
+            "no provider is configured for the role `{role}`, nothing was sent: run `sysora config agent set {role} --provider NAME`"
+        )));
+    }
+    file.build(&sysora_secret::Resolver::from_process(), None).map_err(store::failure)
+}
+
 pub(crate) fn check(env: &Env, out: &mut dyn Write) -> Result<(), CliError> {
     commands::check(env, out)
 }

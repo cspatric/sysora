@@ -68,6 +68,9 @@ pub enum CliError {
     #[cfg(feature = "intelligence")]
     #[error("{0}")]
     Providers(String),
+    #[cfg(feature = "reasoner")]
+    #[error("{0}")]
+    Reasoner(String),
     #[error("this build has no {0} support, build the cli with `--features {0}`")]
     FeatureDisabled(&'static str),
     #[error("cannot reach the Hub")]

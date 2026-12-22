@@ -5,9 +5,11 @@ pub enum Outcome {
     Success,
     Failure,
     Interrupted,
+    Escalated,
 }
 
 const INTERRUPTED_EXIT_CODE: u8 = 130;
+const ESCALATED_EXIT_CODE: u8 = 3;
 
 impl Outcome {
     pub fn from_success(success: bool) -> Self {
@@ -19,6 +21,7 @@ impl Outcome {
             Self::Success => ExitCode::SUCCESS,
             Self::Failure => ExitCode::FAILURE,
             Self::Interrupted => ExitCode::from(INTERRUPTED_EXIT_CODE),
+            Self::Escalated => ExitCode::from(ESCALATED_EXIT_CODE),
         }
     }
 }
@@ -43,6 +46,14 @@ mod tests {
         assert_eq!(
             format!("{:?}", Outcome::Interrupted.exit_code()),
             format!("{:?}", ExitCode::from(130))
+        );
+    }
+
+    #[test]
+    fn an_escalation_has_an_exit_code_of_its_own() {
+        assert_eq!(
+            format!("{:?}", Outcome::Escalated.exit_code()),
+            format!("{:?}", ExitCode::from(3))
         );
     }
 

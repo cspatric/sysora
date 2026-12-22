@@ -27,7 +27,7 @@ pub use diagnosis::{
     Hypothesis, MAX_ANSWER_BYTES, Proposal, ProposedHypothesis, Quote,
 };
 pub use driver::{
-    DryRun, Environment, ModelHandle, Reasoner, ToolInfo, default_engine, session_id,
+    DryRun, Environment, ModelHandle, Reasoner, ToolInfo, default_engine, dry_run, session_id,
 };
 pub use error::ReasonerError;
 pub use evidence::{EvidenceTable, Item};
@@ -45,4 +45,5 @@ pub use role::{
     ROLE_NAME, Role, SessionLimits, TOOL_CASE_READ, TOOL_PROBE_RUN,
 };
 pub use snapshot::{CgroupSnapshot, HostSnapshot, Materialized, basis_points, pressure_text};
+pub use sysora_cognition::{CaseFile, MAX_CASE_BYTES};
 pub use verify::{DiagnosisVerifier, Evaluation, Findings, SharedFindings};
