@@ -1,6 +1,6 @@
 # Architecture
 
-> Proposal. Component names and boundaries are a starting point to be refined through [ADRs](adr/README.md). Only the per-host agent is built. [Implementation status](#implementation-status) says which parts exist, and the rest of this page describes design intent that is Conceptual unless it says otherwise.
+> Proposal. Component names and boundaries are a starting point to be refined through [ADRs](adr/README.md). The per-host agent is built, and so are the Hub, the model providers, the harness, the code tools and the Lab, in part and behind Cargo features that are off by default. [Implementation status](#implementation-status) says which parts exist, and the rest of this page describes design intent that is Conceptual unless it says otherwise.
 >
 > Direction update. The [autonomy architecture](autonomy.md), the [agent runtime](agent-runtime.md) and [Modules](modules.md) extend this page with a perception layer, an entity graph, host agents, model providers, a Coder and an execution plane, as proposals that wait for approval. Where they differ from what follows, they are the newer proposal, and this page is updated when they are accepted. Its "micro-agents" are the Nano models of those documents.
 
@@ -41,15 +41,17 @@ The v0.1 release line builds the per-host part of the first diagram, up to the s
 | Structured incident | Implemented as records | `crates/observers`, `crates/agent` |
 | Offline detection of the environment | Implemented | `crates/cloud`, `crates/host` |
 | The `sysora` command line | `init`, `agent`, `stop`, `run`, `snapshot`, `status`, `incidents`, `diagnose`, `health`, `doctor`, `config`, `models`, `replay`, `trace`, `completions` and `version`, and a menu on a first run. `init` asks only for the settings that the agent reads today. `agent start` and `stop` run and stop a background agent, which they find through the status file. `incidents` reads what the agent wrote, and `diagnose` runs a short check of the host | `crates/cli`, `crates/prompt` |
-| eBPF, journald and runtime collectors | Conceptual | |
+| eBPF, journald and runtime collectors | Conceptual. eBPF is not built because the build environment cannot compile and load a program, see [ADR 0027](adr/0027-ebpf-not-built-until-it-can-be-compiled-and-run.md) | |
 | Optional collectors for kernel log, network depth, units, hardware, HTTP checks and Git metadata, and event-driven sources | Opt-in through `collectors.optional`. The event sources are a library that the agent does not start yet | `collectors` |
-| Redaction, log fingerprints, adaptive sampling | Conceptual | |
+| Redaction, log fingerprints, adaptive sampling, egress policy | Implemented (`[privacy]`, `[sampling]`, `sysora redact`) and measured on a synthetic corpus only | `crates/redact` |
 | Hub, framed protocol over mTLS, bounded spool, embedded store | Implemented behind the `uplink` and `hub` cargo features, see [the Hub](hub.md). Not built: gRPC (rejected in [ADR 0040](adr/0040-hub-wire-protocol.md)), the read API over the network, horizontal scaling | `crates/protocol`, `crates/transport`, `crates/spool`, `crates/uplink`, `crates/hub` |
 | Entity graph, typed read-only probes and a bounded on-host investigation of open incidents | Implemented, off by default. The E9 criterion on cost is not met, see [investigation](investigation.md) | `crates/graph`, `crates/probes`, `crates/cognition` |
-| Hub-side investigation orchestrator, Reasoner, Verifier | Conceptual | |
-| Policy engine, restricted executor, remediation | Conceptual | |
+| Hub-side investigation orchestrator, Reasoner, Verifier model | Conceptual. The harness has a version 1 verifier as a library | |
+| Policy engine, typed tools, audit chain, harness, restricted executor | Built as libraries behind the `harness` feature, not wired into the agent. The executor has four actions with dry run and rollback, and nothing acts until the operator writes a policy file, see [security](security.md#built-so-far) | `crates/policy`, `crates/tool`, `crates/audit`, `crates/harness`, `crates/executor` |
+| Model providers and credential references | Built behind the `intelligence` feature: OpenAI-compatible endpoints, Ollama, Anthropic, Bedrock and a supervised GGUF server. No adapter ran against a real service | `crates/provider*`, `crates/secret`, `crates/intelligence` |
+| Code intelligence, sandbox, MCP | Built behind the `code`, `sandbox` and `mcp` features, see [sandbox](sandbox.md) | `crates/code`, `crates/sandbox`, `crates/mcp` |
 | Console, SDK, notifications | Conceptual. Notifications and the OpenTelemetry sink were planned for M10 and are not built | |
-| Lab | `sysora-lab` injects 20 faults of a catalog with unprivileged mechanisms, on a host that is marked disposable, records each run and writes its fault timeline. Two older scripts remain. Two faults of the catalog cannot run on the development laptop, and the virtual machine environments are Conceptual | `crates/lab`, `bench`, `scripts` |
+| Lab | `sysora-lab` injects the faults of a catalog of 22, 20 of them runnable on a laptop, with unprivileged mechanisms, on a host that is marked disposable, records each run and writes its fault timeline. Two older scripts remain. Two faults of the catalog cannot run on the development laptop, and the virtual machine environments are Conceptual | `crates/lab`, `bench`, `scripts` |
 | Bench | The benchmark definition, the baselines B0 to B3 and B7, the metrics, the report generator and the overhead check are built, and a short campaign on one laptop was run. No result exists for the held-out splits or for another host | `bench`, `crates/lab`, `ml/` |
 | Trained models beyond the first pack | The reference architectures, the versioned feature specification, the pack schema 2 and shadow mode are built, see [models](models.md). The SFT, QLoRA and DPO entry points exist and were tested only on tiny synthetic data, and the torch training never ran. No model beyond the first pack is trained | `ml/`, `crates/models` |
 
@@ -96,7 +98,7 @@ flowchart TD
 
 The next deadline is the previous deadline plus `agent.interval`, so a slow round does not move the schedule. A round that overruns the interval logs a warning, and the rounds it missed are skipped, not run in a burst. On SIGINT or SIGTERM the agent flushes the sinks, writes a final status with `running` set to false, and exits with status 0. On SIGHUP it reads the configuration again between two rounds, and applies it as a whole or keeps the previous one, see [Reloading the configuration](configuration.md#reloading-the-configuration).
 
-Nothing in the round touches the network. The round does not send anything to a Hub, redact or act on a finding. Those parts of the design are Conceptual. The same `Agent` can run inside another program, with extra observers: see [Adding a detector](observers.md#adding-a-detector).
+Nothing in the round touches the network in the default build. The round masks secrets in the records when `[privacy]` is on, sends nothing to a Hub unless the `uplink` feature is built and `[hub]` is enabled, and never acts on a finding. Acting is a part of the design that exists only as libraries behind the `harness` feature. The same `Agent` can run inside another program, with extra observers: see [Adding a detector](observers.md#adding-a-detector).
 
 ## Self-contained by design
 
@@ -120,11 +122,11 @@ Notes:
 
 Optional integrations, never required and not part of the MVP: OTLP ingest of traces and exceptions, SDKs, webhooks, ClickHouse / Arrow / Kafka at large scale.
 
-Status: v0.1 has the agent column of this table, from procfs, sysfs, cgroups v2 and PSI. It does not read journald or systemd, has no eBPF, no transport, no spool and no Hub, and its command-line views are `sysora status`, `incidents`, `diagnose`, `snapshot` and `doctor`. Records go to stdout or to a rotating file, and the rest of the table is Conceptual.
+Status: the default agent has the agent column of this table, from procfs, sysfs, cgroups v2 and PSI. It does not read journald, has no eBPF and no D-Bus, and its command-line views are `sysora status`, `incidents`, `diagnose`, `snapshot` and `doctor`. Records go to stdout or to a rotating file. The transport, the spool and the Hub exist behind the `uplink` and `hub` features, see [the Hub](hub.md), and the rest of the table is Conceptual.
 
 ## Deployment view
 
-Conceptual. The diagram is the full design. v0.1 ships only the agent, as one process per host that writes records to stdout or a file. [Deployment](deployment.md) describes what exists: systemd, containers and a Kubernetes DaemonSet.
+The diagram is the full design. The releases ship only the agent, as one process per host that writes records to stdout or a file. A Hub and an agent that sends to it can be built from the source with the `hub` and `uplink` features, and the Hub image and manifests were not built or run. [Deployment](deployment.md) describes what exists: systemd, containers and a Kubernetes DaemonSet.
 
 ```mermaid
 flowchart LR
@@ -179,9 +181,9 @@ Where the policy engine is enforced (Hub only, host only, or both) is an **open 
 | **Sysora Nano** | Compact micro-agents (memory, storage, network, process, application) running inside the agent. | The runtime exists. A Nano model is an observer loaded from a model pack. Three trained Nano models, for memory, CPU and storage, ship in `sysora-trained`, with Lab evidence only. |
 | **Sysora Predictor** | Temporal model for failure and time-to-event prediction. | Conceptual as a model. The forecast detector gives a statistical time-to-limit estimate today. |
 | **Sysora Reasoner / Cortex** | Specialized LLM (1.5B–4B) for diagnosis and tool calling. Has no authority of its own. | Conceptual. |
-| **Sysora Verifier** | Classifier estimating the success chance or risk of a proposed action. Does not replace deterministic policy, tests or approval. | Conceptual. |
-| **Sysora Hub** | Gateway, cross-host correlation, investigation orchestration. | Conceptual. |
-| **Sysora Lab** | Isolated, reproducible fault-injection environment that produces labeled data. | Partly built: `sysora-lab` injects 20 faults with unprivileged mechanisms on a host that is marked disposable, and records labeled runs. Two scripts remain. The virtual machine environments are Conceptual. |
+| **Sysora Verifier** | Classifier estimating the success chance or risk of a proposed action. Does not replace deterministic policy, tests or approval. | Conceptual as a model. The harness has a version 1 verifier as a library. |
+| **Sysora Hub** | Gateway, cross-host correlation, investigation orchestration. | Partly built behind the `hub` feature: the transport, the store and the read API. Correlation and investigation orchestration are Conceptual. |
+| **Sysora Lab** | Isolated, reproducible fault-injection environment that produces labeled data. | Partly built: `sysora-lab` injects 20 faults of a catalog of 22 with unprivileged mechanisms on a host that is marked disposable, and records labeled runs. Two scripts remain. The virtual machine environments are Conceptual. |
 | **Sysora Bench** | Benchmark suite and methodology. | Partly built: the definition, five baselines, the metrics and the report exist and one laptop campaign was run, see [bench.md](bench.md). The held-out splits and other hosts are Conceptual. |
 | **Sysora SDK / Console** | Subscribe to predictions and incidents; inspect evidence, risk, action and before/after history. | Conceptual. |
 
@@ -235,7 +237,7 @@ Every stage is bounded: channels, buffers and the spool have fixed limits, and d
 
 ## Incident flow
 
-Conceptual from step 3 on. The v0.1 agent implements steps 1 and 2 and writes the incident as a record. The Hub, the orchestrator, the policy engine and the executor do not exist yet.
+Conceptual from step 3 on. The default agent implements steps 1 and 2 and writes the incident as a record. The Hub stores it behind a feature, and the policy engine and the executor exist as libraries that nothing in the agent calls. The orchestrator does not exist.
 
 1. The agent collects signals and normalizes them (see [observability.md](observability.md)).
 2. Micro-agents detect an anomaly or a predicted risk and emit a **structured incident** with an evidence package.
@@ -324,7 +326,7 @@ The transport, identity, resilience and store parts below are implemented and de
 
 ## Scaling
 
-Conceptual, because it depends on the Hub. Example: 20 Ubuntu servers, each with one Rust daemon containing compact micro-agents, and one Hub. A single shared LLM serves **incidents**, not the raw flow.
+Conceptual, because it depends on a Hub that was not measured with many agents. Example: 20 Ubuntu servers, each with one Rust daemon containing compact micro-agents, and one Hub. A single shared LLM serves **incidents**, not the raw flow.
 
 Scale depends on incident rate, context size, tokens/s and concurrency — not merely on server count. To avoid inference storms the Hub uses:
 

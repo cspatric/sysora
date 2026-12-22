@@ -10,9 +10,9 @@ It is also meant to be a showcase of applied engineering: systems programming, a
 
 ## What works today
 
-The v0.1 observer agent is one Rust binary, `sysora`. It only reads the host. Three commands write, and only when you run them: `sysora init` writes a configuration file after you confirm it, `sysora agent start` writes the log of the agent it starts, and `sysora models install` copies a model pack.
+The v0.1 observer agent is one Rust binary, `sysora`. It only reads the host. A few commands write, and only when you run them: `sysora init` writes a configuration file after you confirm it, `sysora agent start` writes the log of the agent it starts, and `sysora models install` and `sysora models pull` copy a model pack. `sysora reload` and `sysora stop` send a signal to the running agent.
 
-- **Collects.** 13 collectors read procfs, sysfs and cgroup v2, every 10 seconds by default: memory, vmstat, pressure, load, uptime, CPU, filesystems, disks, network interfaces, TCP, kernel limits, cgroups and the agent's own process. They produce 82 metrics, listed in [docs/observability.md](docs/observability.md#what-the-v01-agent-collects).
+- **Collects.** 13 collectors read procfs, sysfs and cgroup v2, every 10 seconds by default: memory, vmstat, pressure, load, uptime, CPU, filesystems, disks, network interfaces, TCP, kernel limits, cgroups and the agent's own process. They produce 82 metrics, listed in [docs/observability.md](docs/observability.md#what-the-v01-agent-collects). Optional collectors for the kernel log, deeper memory, CPU, disk and network data, systemd units derived from cgroups, hardware, HTTP checks and Git metadata, an opt-in scan of the processes and the discovery of cgroups are off by default, see [Optional collectors](docs/observability.md#optional-collectors) and [The process scan](docs/observability.md#the-process-scan). A governor gives each source its own cadence and a budget, see [docs/budgets.md](docs/budgets.md).
 - **Detects.** Threshold, forecast, anomaly and shift detectors, with 47 default rules, hysteresis and incidents grouped by domain. The rules are in [docs/configuration.md](docs/configuration.md#default-rules) and can be changed in the configuration file.
 - **Runs small models as observers.** A model pack format, a loader that checks a SHA-256 digest and a memory budget, a pure Rust inference and the model observer exist. The pack `sysora-trained` holds three small perceptrons, 69 KiB in all, trained on Lab runs, and the npm packages, the release tarballs and the container image carry it from `0.1.0-alpha.3`. On a held-out Lab host `nano-memory` finds memory leaks that the default rules miss, and `nano-cpu` and `nano-io` find the same faults as the rules, sooner. Nothing yet shows how they do on production hosts ([the model card](models/sysora-trained/README.md)). A missing or tampered model is rejected and the agent keeps running ([docs/observers.md](docs/observers.md)).
 - **Reports.** Findings and incidents are JSON lines on stdout and, optionally, in a rotating file. Logs go to stderr. A status file and `sysora health` serve as a container probe.
@@ -22,9 +22,19 @@ The v0.1 observer agent is one Rust binary, `sysora`. It only reads the host. Th
 
 The agent has not been benchmarked. A first smoke measurement on one machine, with no model pack and no workload, shows about 6 MiB of resident memory and 0.03% of one core at the default interval. The memory is 0.9 MiB to 1.3 MiB more than v0.1 and misses the M0 target of 0.5 MiB ([docs/observability.md](docs/observability.md#the-probe-pool)). The targets for a 4 GB host under a real workload are still unmeasured.
 
-## What does not exist yet
+## Built behind features, and what does not exist yet
 
-All of this is Conceptual: the Hub, the gRPC and mTLS transport, the Reasoner and any LLM, remediation, the policy engine and the executor, eBPF and journald collection, configuration reload on SIGHUP, signed releases, the Console and SDK, and a Lab runner for the whole fault catalog. The agent does not handle SIGHUP: the signal ends it at once, so restart the agent to apply a change to its configuration. [docs/roadmap.md](docs/roadmap.md) has the v0.1 checklist and the milestones after it.
+The release binaries, the npm packages and the image are built with the default features. These capabilities are in the source tree behind Cargo features that are off by default, so a release does not contain them, and a build from source turns them on:
+
+- `uplink` and `hub`: the agent's link to the Hub over mutual TLS 1.3, and the Hub with its store and read API ([docs/hub.md](docs/hub.md)).
+- `intelligence`: model providers (OpenAI-compatible endpoints, Ollama, Anthropic, Bedrock and a local GGUF model), credential references and the provider commands ([docs/cli.md](docs/cli.md#model-providers) and [docs/agent-runtime.md](docs/agent-runtime.md)).
+- `harness`: the keyed audit chain, the operator policy file, typed tools, sessions and an executor with four actions. Nothing acts until the operator writes a policy file ([docs/security.md](docs/security.md#built-so-far)).
+- `code`, `sandbox` and `mcp`: read-only repository search, confined execution and an MCP client and a read-only MCP server ([docs/sandbox.md](docs/sandbox.md)).
+- `registry-http`: `sysora models pull` from an HTTPS source, with signature checks.
+
+An entity graph, typed read-only probes and a bounded investigation of open incidents are in the default binary and off by default ([docs/investigation.md](docs/investigation.md)). The Lab injects the faults of a catalog of 22, 20 of which run on an ordinary laptop, on a disposable host, and the Bench scores detectors on its runs ([docs/bench.md](docs/bench.md)).
+
+These do not exist: eBPF, journald and D-Bus collection ([ADR 0027](docs/adr/0027-ebpf-not-built-until-it-can-be-compiled-and-run.md)), the Reasoner and any language model trained by the project, the Coder, the Console and SDK, a read API of the Hub over the network and its scaling, release artifacts that are signed by a pipeline, and `sysora predict`. [docs/roadmap.md](docs/roadmap.md) has the checklist and the milestones after it.
 
 ## Quick start
 
@@ -106,7 +116,7 @@ flowchart TD
   L --> M[Dataset of validated experiences]
 ```
 
-The v0.1 agent implements the part from the host to the structured incident, and writes the incident as a record. The Hub and everything after it are Conceptual. Details in [docs/architecture.md](docs/architecture.md), and the round that the agent runs in [The agent round](docs/architecture.md#the-agent-round).
+The default agent implements the part from the host to the structured incident, and writes the incident as a record. The Hub, the harness, the executor and the code tools are built behind features that are off by default, and the Reasoner, the Coder and the Console do not exist. Details in [docs/architecture.md](docs/architecture.md), and the round that the agent runs in [The agent round](docs/architecture.md#the-agent-round).
 
 ## Command line
 
@@ -119,49 +129,52 @@ These commands exist. [docs/cli.md](docs/cli.md) has the options, the output and
 | `sysora agent start` | Start the agent in the background and wait until it reports |
 | `sysora agent stop`, `sysora stop` | Ask the agent to stop and wait until it has |
 | `sysora run` | Run the agent until SIGINT or SIGTERM |
+| `sysora reload` | Ask the running agent to read its configuration again and report the result |
 | `sysora snapshot` | Collect twice and print what the collectors see |
 | `sysora status` | Print the status file of a running agent |
 | `sysora incidents` | List the incidents the agent opened, or show one in detail |
 | `sysora diagnose` | Run a short check of this host and print what the observers find |
 | `sysora health` | Probe for containers and Kubernetes |
 | `sysora doctor` | Check the configuration, the host and the model pack |
-| `sysora config check`, `sysora config show` | Validate the configuration, or print the effective one |
+| `sysora config check`, `sysora config show`, `sysora config schema` | Validate the configuration, print the effective one, or print its JSON Schema |
 | `sysora models list`, `sysora models verify` | List the models of the pack, or verify their digests |
 | `sysora models install` | Verify a pack in a directory and copy it to the model directory |
+| `sysora models pull` | Fetch a pack from a pinned source, verify its signature and digests and install it. A remote source needs the `registry-http` feature |
 | `sysora replay` | Run the analysis again over a recorded trace |
 | `sysora trace` | Summarise a recorded trace |
+| `sysora redact` | Mask secrets in text read from standard input |
 | `sysora completions` | Print the completion script of bash, elvish, fish, PowerShell or zsh |
 | `sysora version` | Print the version and the build target |
 
-`sysora agent start`, `sysora stop`, `sysora status` and `sysora health` find the agent through the status file, so they need `[status] enabled = true`, which is the default. `sysora init`, the menu, `sysora agent start`, `sysora stop`, `sysora incidents`, `sysora diagnose`, `sysora models install` and `sysora completions` came in `0.1.0-alpha.2`, and the `0.1.0-alpha.1` binaries do not have them.
+`sysora agent start`, `sysora stop`, `sysora reload`, `sysora status` and `sysora health` find the agent through the status file, so they need `[status] enabled = true`, which is the default. `sysora init`, the menu, `sysora agent start`, `sysora stop`, `sysora incidents`, `sysora diagnose`, `sysora models install` and `sysora completions` came in `0.1.0-alpha.2`, and the `0.1.0-alpha.1` binaries do not have them.
 
-### Planned CLI (conceptual — does not exist yet)
+### Commands of builds with features
 
-```bash
-sysora models pull reasoner-4b
-sysora hub start
-sysora predict
-```
+These commands exist in the source tree and are not in the release binaries, because they need a Cargo feature that is off by default. `sysora --help` lists only what the build has, and a command whose feature is missing exits 1 and names the feature.
 
-- `sysora models pull reasoner-4b` does not exist because the project has no model registry and no download stack yet. `sysora models install` copies a pack that you already have.
-- `sysora hub start` does not exist because there is no Hub.
+| Feature | Commands |
+|---|---|
+| `uplink`, `hub` | `sysora hub start`, `status`, `tenants`, `enroll`, `revoke`, `hosts`, `incidents`, `case` and `join` |
+| `intelligence` | `sysora config provider`, `sysora config agent` and `sysora provider test`, and a provider step in `sysora init` |
+| `harness` | `sysora audit`, `sysora policy`, `sysora action` and `sysora session` |
+| `code`, `sandbox`, `mcp` | `sysora code`, `sysora sandbox` and `sysora mcp` |
+
+### Commands that do not exist
+
+- `sysora models pull reasoner-4b` does not work because the project has no registry that holds a Reasoner. `sysora models pull` fetches a pack from a source that you name and pin.
 - `sysora predict` does not exist because a forecast needs a history of the host, and a command that starts a new process has none. The forecast detector runs inside the agent, which keeps that history.
 
 ## Crate map
 
-| Crate | Path | Role |
-|---|---|---|
-| `sysora-telemetry` | [crates/telemetry](crates/telemetry/README.md) | Samples, metrics, labels, series keys and timestamps |
-| `sysora-event-engine` | [crates/event-engine](crates/event-engine/README.md) | The bounded series store, windows and trends |
-| `sysora-host` | [crates/host](crates/host/README.md) | `HostPaths`, so a container can observe its node |
-| `sysora-cloud` | [crates/cloud](crates/cloud/README.md) | Offline detection of provider, orchestrator, container runtime and virtualization |
-| `sysora-collectors` | [crates/collectors](crates/collectors/README.md) | The 13 collectors and the metric catalog |
-| `sysora-models` | [crates/models](crates/models/README.md) | The model pack format, integrity checks, memory budget and inference |
-| `sysora-observers` | [crates/observers](crates/observers/README.md) | The `Observer` trait, the pipeline, detectors, the model observer, incidents and the default rules |
-| `sysora-agent` | [crates/agent](crates/agent/README.md) | The loop, the configuration, the sinks and the status file |
-| `sysora-prompt` | [crates/prompt](crates/prompt/README.md) | Terminal prompts, a spinner and a virtual screen for tests |
-| `sysora-cli` | [crates/cli](crates/cli/README.md) | The `sysora` binary |
-| `sysora-ml` | [ml](ml/README.md) | Python tooling that builds and verifies model packs, evaluates detectors on recorded runs and trains small models. It trained the pack in [`models/sysora-trained`](models/sysora-trained/README.md) |
+The workspace has 43 crates, and [docs/modules.md](docs/modules.md#what-exists) lists each with its role, its Sysora dependencies and its size. They fall into these groups, and the host binary links only the first.
+
+| Group | Crates |
+|---|---|
+| Host plane | `sysora-telemetry`, `-host`, `-event-engine`, `-collectors`, `-cloud`, `-observers`, `-models`, `-graph`, `-probes`, `-cognition`, `-agent`, `-redact`, `-trust`, `-registry`, `-schema`, `-prompt` and `-cli` |
+| Hub | `sysora-protocol`, `-transport`, `-spool`, `-uplink` and `-hub` |
+| Intelligence and execution planes | `sysora-secret`, `-provider` and its adapters, `-intelligence`, `-audit`, `-tool`, `-policy`, `-evidence`, `-harness`, `-executor`, `-code`, `-sandbox` and `-mcp` |
+| Tooling | `sysora-lab` and `sysora-fixtures` |
+| Python | [`sysora-ml`](ml/README.md): builds and verifies model packs, evaluates detectors on recorded runs, trains small models and prepares the data for the language models. It trained the pack in [`models/sysora-trained`](models/sysora-trained/README.md) |
 
 `deploy/` holds the systemd unit, the example configurations and the Kubernetes manifests. `models/` holds the model pack `sysora-trained` and its card, and `scripts/` the Lab scripts and the measurement scripts. `packages/npm/` holds the npm launcher and the scripts that stage and publish the npm packages ([packages/npm](packages/npm/README.md)).
 
@@ -179,6 +192,9 @@ sysora predict
 | [docs/recording.md](docs/recording.md) | The recorder, the trace format and `sysora replay` |
 | [docs/evaluation.md](docs/evaluation.md) | Scoring a detector on a recorded run, with the baseline B1 |
 | [docs/training.md](docs/training.md) | Training a small model on recorded runs with `sysora-ml` |
+| [docs/features.md](docs/features.md) | The versioned feature specification that the Rust runtime and the Python training share |
+| [docs/datasets.md](docs/datasets.md) | Data cards, trajectories and the gates a dataset passes before it trains a model |
+| [docs/lm-training.md](docs/lm-training.md) | The data side and the entry points for training a language model, and what was never run |
 | [docs/model-training-plan.md](docs/model-training-plan.md) | The plan for the first host models and how it was carried out |
 | [models/sysora-trained](models/sysora-trained/README.md) | The card of the model pack that ships: data, results and limits |
 | [docs/cli.md](docs/cli.md) | The `sysora` commands, their output and exit codes |

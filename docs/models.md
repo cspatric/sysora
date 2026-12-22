@@ -248,7 +248,7 @@ Utilization traces do not necessarily contain labeled failures. Generate your ow
 
 ## Sysora Lab
 
-Partly built. Two scripts, `scripts/lab-run.sh` and `scripts/lab-campaign.sh`, inject four faults on the machine they run on, `cpu-burn`, `memory-cgroup`, `memory-leak` and `io-saturation`, record the run and write its fault timeline ([making a run](evaluation.md#making-a-run)). The isolated environment below and the rest of its faults are Conceptual.
+Partly built. The runner `sysora-lab` injects the faults of a catalog of 22, 20 of which run on a laptop, on a host that an operator marked as disposable, records each run and writes its fault timeline ([the Bench](bench.md)). Two older scripts, `scripts/lab-run.sh` and `scripts/lab-campaign.sh`, inject four faults ([making a run](evaluation.md#making-a-run)). The isolated environments below are Conceptual.
 
 An isolated, reproducible environment that generates controlled load and faults: memory leak, disk/inodes exhaustion, degradation, deadlocks, crashes, regressions and latency.
 
