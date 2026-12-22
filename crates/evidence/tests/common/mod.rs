@@ -5,10 +5,11 @@ use std::time::Duration;
 
 use serde_json::Value;
 use sysora_agent::{
-    ModelsStatus, SinkStatus, StatusFile, StatusReport, StoreReport, TraceHeader, TraceWriter,
+    ModelsStatus, PrivacyStatus, SinkStatus, StatusFile, StatusReport, StoreReport, TraceHeader, TraceWriter,
 };
 use sysora_cloud::Environment;
 use sysora_observers::{Domain, Incident, Severity};
+use sysora_redact::SamplingSnapshot;
 use sysora_telemetry::{Labels, Metric, Sample, Timestamp, Unit};
 use sysora_tool::{
     Call, CancelToken, Capability, Clock, Grant, ManualClock, Prepared, Provenance, Refusal,
@@ -61,8 +62,8 @@ pub fn report(running: bool, updated: u64, incidents: Vec<Incident>) -> StatusRe
         stopped_reason: None,
         reload: None,
         history: None,
-        privacy: Default::default(),
-        sampling: Default::default(),
+        privacy: PrivacyStatus::default(),
+        sampling: SamplingSnapshot::default(),
     }
 }
 

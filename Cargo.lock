@@ -1455,6 +1455,7 @@ dependencies = [
  "sysora-cloud",
  "sysora-models",
  "sysora-observers",
+ "sysora-redact",
  "sysora-telemetry",
  "sysora-tool",
  "tempfile",

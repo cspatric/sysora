@@ -21,6 +21,7 @@ sysora-tool.workspace = true
 [dev-dependencies]
 sysora-cloud.workspace = true
 sysora-models.workspace = true
+sysora-redact.workspace = true
 tempfile.workspace = true
 
 [lints]
