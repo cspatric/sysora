@@ -25,6 +25,7 @@ use crate::metric::{
 };
 use crate::models::MODEL_PREFIX;
 use crate::planner::Planner;
+use crate::privacy::Guard;
 use crate::profile::{Profile, Stage, Stopwatch};
 use crate::publisher::Publisher;
 use crate::recorder::Recorder;
@@ -37,6 +38,7 @@ use crate::{
     Observation, Reading, Record, Resource, Shutdown, Sink, SinkConfig, StatusFile, StatusReport,
     TickReport, TraceHeader, models,
 };
+use sysora_redact::SharedSampling;
 
 mod reload;
 
@@ -118,7 +120,8 @@ impl AgentBuilder {
         config.validate().map_err(ConfigError::Invalid)?;
         let environment = environment
             .unwrap_or_else(|| Environment::detect(&Sources::from_process(config.paths.clone())));
-        let models = models::load(&config.models, config.agent.interval);
+        let guard = Guard::new(&config.privacy, &config.sampling).map_err(ConfigError::Invalid)?;
+        let models = models::load(&config.models, config.agent.interval, &config.trust);
         let mut pipeline = config.observers.pipeline(models.loaded)?;
         let configured_observers = pipeline.len();
         for observer in custom {
@@ -165,6 +168,7 @@ impl AgentBuilder {
             store,
             incidents: IncidentTracker::new(config.observers.incidents.clone()),
             publisher,
+            guard,
             models: models.status,
             status_file,
             status_failing: false,
@@ -221,6 +225,7 @@ pub struct Agent {
     pipeline: Pipeline,
     incidents: IncidentTracker,
     publisher: Publisher,
+    guard: Guard,
     models: ModelsStatus,
     status_file: Option<StatusFile>,
     status_failing: bool,
@@ -277,6 +282,10 @@ impl Agent {
 
     pub fn resource(&self) -> &Resource {
         &self.resource
+    }
+
+    pub fn sampling(&self) -> &SharedSampling {
+        self.guard.sampling()
     }
 
     pub fn models(&self) -> &ModelsStatus {
@@ -696,17 +705,24 @@ impl Agent {
         events: Vec<IncidentEvent>,
     ) -> Vec<Record> {
         let mut records = Vec::with_capacity(findings.len() + shadows.len() + events.len());
+        let now = Instant::now();
         for finding in shadows {
             let header = self.header();
-            records.push(Record::Shadow { header, resource: self.resource.clone(), finding });
+            let record = Record::Shadow { header, resource: self.resource.clone(), finding };
+            records.push(self.guard.scrub(record));
         }
         for finding in findings {
+            if !self.guard.admit(&finding, now) {
+                continue;
+            }
             let header = self.header();
-            records.push(Record::Finding { header, resource: self.resource.clone(), finding });
+            let record = Record::Finding { header, resource: self.resource.clone(), finding };
+            records.push(self.guard.scrub(record));
         }
         for event in events {
             let header = self.header();
-            records.push(Record::Incident { header, resource: self.resource.clone(), event });
+            let record = Record::Incident { header, resource: self.resource.clone(), event };
+            records.push(self.guard.scrub(record));
         }
         records
     }
@@ -731,7 +747,12 @@ impl Agent {
             sinks: self.publisher.statuses(),
             recorder: self.recorder.as_ref().map(Recorder::status),
             store: StoreReport::of(&self.store),
-            incidents: self.incidents.open_incidents().cloned().collect(),
+            incidents: self
+                .incidents
+                .open_incidents()
+                .cloned()
+                .map(|incident| self.guard.scrub_incident(incident))
+                .collect(),
             governor: Some(self.governor_status()),
             schedule: collectors
                 .iter()
@@ -743,6 +764,8 @@ impl Agent {
             stopped_reason: self.stopped_reason.clone(),
             reload: (self.reload.status.attempts > 0).then(|| self.reload.status.clone()),
             history: self.tiers.as_ref().map(|tiers| self.baselines.report(tiers)),
+            privacy: self.guard.status(),
+            sampling: self.guard.sampling().snapshot(),
         }
     }
 

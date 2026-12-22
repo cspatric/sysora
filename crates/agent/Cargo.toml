@@ -11,8 +11,12 @@ categories.workspace = true
 publish.workspace = true
 readme = "README.md"
 
+[features]
+schema = ["dep:schemars", "sysora-telemetry/schema", "sysora-host/schema", "sysora-models/schema", "sysora-collectors/schema", "sysora-observers/schema", "sysora-redact/schema", "sysora-trust/schema"]
+
 [dependencies]
 rustix = { workspace = true, features = ["time"] }
+schemars = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 signal-hook.workspace = true
@@ -22,13 +26,16 @@ sysora-event-engine.workspace = true
 sysora-host.workspace = true
 sysora-models.workspace = true
 sysora-observers.workspace = true
+sysora-redact.workspace = true
 sysora-telemetry.workspace = true
+sysora-trust.workspace = true
 thiserror.workspace = true
 toml.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
 safetensors.workspace = true
+sysora-trust = { workspace = true, features = ["sign"] }
 tempfile.workspace = true
 
 [lints]

@@ -17,6 +17,7 @@ const MAX_UNITS: usize = 8_192;
 const MAX_DEPTH: usize = 6;
 const KINDS: [&str; 6] = ["service", "scope", "slice", "socket", "mount", "other"];
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct UnitsSettings {

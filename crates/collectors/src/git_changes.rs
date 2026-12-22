@@ -14,6 +14,7 @@ const MAX_NAME: usize = 32;
 const MAX_HEAD_BYTES: u64 = 4_096;
 const TAIL_BYTES: u64 = 65_536;
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GitRepository {
@@ -21,6 +22,7 @@ pub struct GitRepository {
     pub path: PathBuf,
 }
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct GitSettings {

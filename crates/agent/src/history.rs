@@ -28,6 +28,7 @@ const DEFAULT_METRICS: [&str; 9] = [
     "agent.memory_rss_bytes",
 ];
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct TierSettings {
@@ -60,12 +61,14 @@ impl TierSettings {
     }
 }
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct BaselineSettings {
     pub enabled: bool,
     pub path: PathBuf,
     #[serde(with = "sysora_telemetry::duration::text")]
+    #[cfg_attr(feature = "schema", schemars(with = "String"))]
     pub save_every: Duration,
 }
 

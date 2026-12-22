@@ -22,7 +22,8 @@ mod testing;
 
 pub use args::{
     AgentCommand, Cli, Command, CompletionsArgs, ConfigCommand, DiagnoseArgs, Format, FormatArgs,
-    IncidentsArgs, InitArgs, InstallArgs, ModelsCommand, ReloadArgs, SinkChoice, SnapshotArgs,
+    IncidentsArgs, InitArgs, InstallArgs, ModelsCommand, RedactArgs, ReloadArgs, SinkChoice,
+    SnapshotArgs,
     StopArgs,
 };
 pub use commands::{InstallError, execute};

@@ -1,4 +1,4 @@
-use std::io::Write;
+use std::io::{self, Write};
 
 use sysora_telemetry::Timestamp;
 
@@ -13,6 +13,7 @@ mod governance;
 mod health;
 mod incidents;
 mod models;
+mod redact;
 mod replay;
 mod run;
 pub(crate) mod snapshot;
@@ -83,10 +84,17 @@ pub fn execute(cli: Cli, out: &mut dyn Write, err: &mut dyn Write) -> Result<Out
             )
         }
         Command::Config { command: ConfigCommand::Show } => config::show(&load()?, out),
+        Command::Config { command: ConfigCommand::Schema } => config::schema(out),
         Command::Models { command: ModelsCommand::List } => models::list(&load()?.config, out),
         Command::Models { command: ModelsCommand::Verify } => models::verify(&load()?.config, out),
         Command::Models { command: ModelsCommand::Install(args) } => {
             models::install(&load()?.config, &args, Timestamp::now(), out)
+        }
+        Command::Models { command: ModelsCommand::Pull(args) } => {
+            models::pull(&load()?.config, &args, Timestamp::now(), out)
+        }
+        Command::Redact(args) => {
+            redact::execute(&load()?.config, &args, &mut io::stdin().lock(), out, err)
         }
         Command::Replay(args) => replay::execute(&load()?.config, &args, out, err),
     }

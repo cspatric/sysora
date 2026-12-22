@@ -11,8 +11,12 @@ categories.workspace = true
 publish.workspace = true
 readme = "README.md"
 
+[features]
+schema = ["dep:schemars", "sysora-telemetry/schema", "sysora-host/schema"]
+
 [dependencies]
 rustix = { workspace = true, features = ["event"] }
+schemars = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 sysora-host.workspace = true

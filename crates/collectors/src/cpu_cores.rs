@@ -18,6 +18,7 @@ const MAX_TRACKED_CORES: usize = 4096;
 const CORE_METRICS: [&Metric; 3] =
     [&CPU_CORE_USAGE_PERCENT, &CPU_CORE_SOFTIRQ_PERCENT, &CPU_CORE_STEAL_PERCENT];
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct CpuCoresSettings {

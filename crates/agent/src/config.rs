@@ -8,6 +8,8 @@ use sysora_collectors::{CollectorsSettings, OptionalKind};
 use sysora_event_engine::StoreLimits;
 use sysora_host::HostPaths;
 use sysora_observers::ObserversConfig;
+use sysora_redact::{PrivacySettings, SamplingSettings};
+use sysora_trust::TrustSettings;
 
 use crate::history::MINIMUM_SAVE_EVERY;
 use crate::{
@@ -18,10 +20,12 @@ use crate::{
 const MINIMUM_INTERVAL: Duration = Duration::from_secs(1);
 const LOG_LEVELS: [&str; 5] = ["error", "warn", "info", "debug", "trace"];
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct AgentSection {
     #[serde(with = "sysora_telemetry::duration::text")]
+    #[cfg_attr(feature = "schema", schemars(with = "String"))]
     pub interval: Duration,
 }
 
@@ -31,12 +35,14 @@ impl Default for AgentSection {
     }
 }
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct StoreConfig {
     pub capacity_per_series: NonZeroUsize,
     pub max_series: usize,
     #[serde(with = "sysora_telemetry::duration::text")]
+    #[cfg_attr(feature = "schema", schemars(with = "String"))]
     pub stale_after: Duration,
     pub owner_quota: usize,
     pub tiers: TierSettings,
@@ -63,6 +69,7 @@ impl StoreConfig {
     }
 }
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ModelsConfig {
@@ -81,6 +88,7 @@ impl Default for ModelsConfig {
     }
 }
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum SinkConfig {
@@ -102,6 +110,7 @@ const fn default_keep() -> u32 {
     3
 }
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct StatusConfig {
@@ -115,6 +124,7 @@ impl Default for StatusConfig {
     }
 }
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct RecorderConfig {
@@ -135,6 +145,7 @@ impl Default for RecorderConfig {
     }
 }
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LogFormat {
@@ -143,6 +154,7 @@ pub enum LogFormat {
     Json,
 }
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct LoggingConfig {
@@ -156,6 +168,7 @@ impl Default for LoggingConfig {
     }
 }
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
@@ -172,6 +185,9 @@ pub struct Config {
     pub schedule: ScheduleConfig,
     pub budget: BudgetConfig,
     pub flow: FlowConfig,
+    pub privacy: PrivacySettings,
+    pub sampling: SamplingSettings,
+    pub trust: TrustSettings,
 }
 
 impl Default for Config {
@@ -190,6 +206,9 @@ impl Default for Config {
             schedule: ScheduleConfig::default(),
             budget: BudgetConfig::default(),
             flow: FlowConfig::default(),
+            privacy: PrivacySettings::default(),
+            sampling: SamplingSettings::default(),
+            trust: TrustSettings::default(),
         }
     }
 }
@@ -277,6 +296,9 @@ impl Config {
         self.schedule.validate()?;
         self.budget.validate()?;
         self.flow.validate()?;
+        self.privacy.validate()?;
+        self.sampling.validate()?;
+        self.trust.validate()?;
         Ok(())
     }
 

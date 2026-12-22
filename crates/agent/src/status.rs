@@ -10,9 +10,11 @@ use sysora_event_engine::SeriesStore;
 use sysora_observers::{Incident, ObserverStats};
 use sysora_telemetry::{CapabilityReport, CapabilityState, Reason, Timestamp};
 
+use sysora_redact::SamplingSnapshot;
+
 use crate::{
-    Change, GovernorReport, HistoryStatus, ModelsStatus, RecorderStatus, ReloadStatus, SinkFlow,
-    SinkStatus, StageReport, StatusError, TickReport,
+    Change, GovernorReport, HistoryStatus, ModelsStatus, PrivacyStatus, RecorderStatus,
+    ReloadStatus, SinkFlow, SinkStatus, StageReport, StatusError, TickReport,
 };
 
 const STALE_AFTER_INTERVALS: u32 = 3;
@@ -195,6 +197,10 @@ pub struct StatusReport {
     pub reload: Option<ReloadStatus>,
     #[serde(default)]
     pub history: Option<HistoryStatus>,
+    #[serde(default)]
+    pub privacy: PrivacyStatus,
+    #[serde(default)]
+    pub sampling: SamplingSnapshot,
 }
 
 impl StatusReport {
@@ -262,7 +268,10 @@ mod tests {
     use sysora_cloud::Environment;
     use sysora_models::LoadSummary;
     use sysora_observers::ObserverStats;
+    use sysora_redact::SamplingSnapshot;
     use sysora_telemetry::{CapabilityState, Timestamp};
+
+    use crate::PrivacyStatus;
 
     use super::{CollectorReport, CollectorState, Liveness, StatusFile, StatusReport, StoreReport};
     use crate::{ModelsStatus, SinkStatus, StatusError, TickReport};
@@ -315,6 +324,8 @@ mod tests {
             stopped_reason: None,
             reload: None,
             history: None,
+            privacy: PrivacyStatus::default(),
+            sampling: SamplingSnapshot::default(),
         }
     }
 
@@ -345,6 +356,8 @@ mod tests {
         }
         root.remove("stopped_reason");
         root.remove("reload");
+        root.remove("privacy");
+        root.remove("sampling");
         let mut collectors = root["collectors"].clone();
         for key in ["capability", "reason"] {
             collectors[0].as_object_mut().unwrap().remove(key);
@@ -367,6 +380,8 @@ mod tests {
         assert_eq!(parsed.stages, []);
         assert_eq!(parsed.caps, []);
         assert_eq!(parsed.stopped_reason, None);
+        assert_eq!(parsed.privacy, PrivacyStatus::default());
+        assert_eq!(parsed.sampling, SamplingSnapshot::default());
         assert_eq!(parsed.collectors[0].capability, None);
         assert_eq!(parsed.collectors[0].reason, None);
         assert_eq!(parsed.last_tick.map(|tick| tick.discontinuities), Some(0));

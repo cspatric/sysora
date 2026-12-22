@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::CollectorKind;
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum CostClass {
     C0,

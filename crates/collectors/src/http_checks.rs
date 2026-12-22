@@ -20,15 +20,18 @@ fn default_timeout() -> Duration {
     DEFAULT_TIMEOUT
 }
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HttpEndpoint {
     pub name: String,
     pub url: String,
     #[serde(with = "sysora_telemetry::duration::text", default = "default_timeout")]
+    #[cfg_attr(feature = "schema", schemars(with = "String"))]
     pub timeout: Duration,
 }
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct HttpChecksSettings {

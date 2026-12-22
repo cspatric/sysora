@@ -14,6 +14,7 @@ use crate::{CollectContext, CollectError, Collector, RateTracker};
 
 const MIN_FIELDS: usize = 12;
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct NetworkSettings {

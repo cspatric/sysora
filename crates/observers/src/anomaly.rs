@@ -12,6 +12,7 @@ use crate::rule::{
 };
 use crate::{Domain, Observer, Output, Severity, Update};
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct AnomalyRule {

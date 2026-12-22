@@ -38,6 +38,8 @@ unknown field `agnet`, expected one of `agent`, `paths`, `store`, `collectors`, 
 | [`schedule`](#schedule) | how often each source runs, by cost class and by collector |
 | [`budget`](#budget) | the CPU, memory, round and queue budgets that the governor holds the agent to |
 | [`flow`](#flow) | the bounded queue of each sink, what a full queue drops, and the limits of delivery |
+| [`privacy`](#privacy) | secret redaction of every record, and the egress policy for components that send data off the host |
+| [`sampling`](#sampling) | a budget of findings per source, with counted drops |
 
 ## Reloading the configuration
 
@@ -56,7 +58,7 @@ The result of the last reload is in the `reload` section of the status file and 
 
 ## What the file does not control
 
-The agent in v0.1 reads kernel interfaces and writes its own files. The one optional exception is [container names](#collectorscgroupnames), which sends a read request to the container runtime's socket. It runs no command, restarts no service and changes nothing on the host, so the file has no setting for privileges, autonomy or remediation. `agent.mode`, `[remediation]`, `[privacy]` and `[reasoner]` are refused as unknown keys, because nothing would act on them. There is no `sudo` switch, and the agent does not need a privileged user to do what it does today.
+The agent in v0.1 reads kernel interfaces and writes its own files. The one optional exception is [container names](#collectorscgroupnames), which sends a read request to the container runtime's socket. It runs no command, restarts no service and changes nothing on the host, so the file has no setting for privileges, autonomy or remediation. `agent.mode`, `[remediation]` and `[reasoner]` are refused as unknown keys, because nothing would act on them. There is no `sudo` switch, and the agent does not need a privileged user to do what it does today.
 
 The design for acting on the host is a proposal that keeps permissions out of this file. [Security](security.md#executor-controls) describes a separate executor with minimum privileges and a policy that does not depend on any model. [ADR 0014](adr/0014-reasoning-separate-from-execution.md) starts the action catalog empty, and an action enters it only with a test, a review and a policy. [ADR 0018](adr/0018-operator-authority-in-a-policy-file.md) proposes where an operator would write that policy: a separate file that only root can write, with no `sudo` switch in it. None of this exists yet. The levels from L0 observe to L4 execute are defined in [Security](security.md#autonomy-levels), and the agent stays at L0 and L1.
 
@@ -294,6 +296,28 @@ sink_queue_records = 1024
 drop = "oldest"
 settle = "250ms"
 flush_timeout = "2s"
+
+[privacy]
+external_upload = false
+redact_secrets = true
+mask_ip_addresses = false
+mask_emails = false
+high_entropy = true
+entropy_min_length = 28
+entropy_threshold = 4.0
+extra_secret_keys = []
+allowed_destinations = []
+
+[sampling]
+enabled = false
+window = "10s"
+budget_per_window = 1000
+max_sources = 64
+max_one_in = 1024
+
+[trust]
+keys = []
+require_signed_models = false
 ```
 
 ## `agent`
@@ -722,6 +746,47 @@ Every sink has a bounded queue and a thread of its own, so a slow or stuck sink 
 | `settle` | duration, at most `"5s"` | `"250ms"` | How long a round waits, at most, for a sink that was idle to take its records, so that they are delivered when the round returns. A sink that is still busy is not waited for. `"0s"` never waits. |
 | `flush_timeout` | duration, above zero, at most `"60s"` | `"2s"` | How long stopping the agent waits for the queues to drain. A sink that does not finish is given up, and its records are counted as abandoned. |
 
+## `privacy`
+
+Every record the agent publishes passes through the redaction engine of the `sysora-redact` crate before a sink sees it, and so do the incidents of the status file. The engine masks values, not whole records: a secret becomes `[REDACTED:<kind>]` and the rest of the text stays. What it detects, what it misses and how it was measured is in the [crate README](../crates/redact/README.md). `sysora redact` runs the same engine on text from standard input, see [cli.md](cli.md#redact).
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `external_upload` | boolean | `false` | Whether a component that sends data off the host may use a destination that is neither local nor listed in `allowed_destinations`. The stock agent has no network sink, so today the key is read by the components that will add one. |
+| `redact_secrets` | boolean | `true` | Mask secrets in records. `false` publishes the text as the observers produced it. |
+| `mask_ip_addresses` | boolean | `false` | Also mask IPv4 and IPv6 addresses, except loopback and unspecified ones. |
+| `mask_emails` | boolean | `false` | Also mask e-mail addresses. |
+| `high_entropy` | boolean | `true` | Mask long random looking strings that have no prefix and no key name. It has known false positives, see the crate README. |
+| `entropy_min_length` | integer, 16 to 256 | `28` | Shortest run the entropy rule looks at. |
+| `entropy_threshold` | number, 2.0 to 6.0 | `4.0` | Shannon entropy in bits per character that a run must reach. |
+| `extra_secret_keys` | array of strings | `[]` | Up to 64 more field names whose values are secret, each 2 to 64 letters, digits, dots, dashes, underscores or spaces. Names are compared without case, dashes, underscores and dots, and a name that ends in one of them matches. |
+| `allowed_destinations` | array of strings | `[]` | Up to 256 egress rules: an exact host, `*.example.com` (not the apex itself), an IP address or a CIDR range, each with an optional `:port`. Local destinations are always allowed. |
+
+The status file shows the effect in its `privacy` block: the two switches, `records_changed` and `masked`, the number of masks by kind. It never holds the masked text.
+
+## `sampling`
+
+A source that produces more events than the agent can use should not fill the sinks. With sampling on, every source has a window and a budget of accepted events per window. In the stock agent the sources are the observers, and the events are their findings: findings over the budget are dropped and counted, and incident records are never sampled, so incidents stay complete. `Agent::sampling` hands the same board to code that embeds the agent and reads a high volume stream. The status file lists each source in its `sampling` block with `offered`, `accepted`, `dropped`, the current `one_in` and the counts of the window, and `diverted_to_other` for names beyond `max_sources`.
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `enabled` | boolean | `false` | Turn sampling on. While it is off every event is accepted and nothing is counted. |
+| `window` | duration, 1s to 1h | `"10s"` | The length of one budget window. |
+| `budget_per_window` | integer, at least 1 | `1000` | Most events accepted per source in a window. |
+| `max_sources` | integer, 1 to 1024 | `64` | Source names tracked. Further names share one `other` source. |
+| `max_one_in` | integer, 1 to 65536 | `1024` | The most the sampler thins a source that stays over budget: it then accepts one event in this many. |
+
+## `trust`
+
+Which signatures the agent accepts on a model pack. A pack is signed by one detached Ed25519 signature over its `manifest.toml`, stored beside it as `manifest.toml.sig`, and the manifest lists the SHA-256 of every weight file, so the signature covers the whole pack. The check is made by the `sysora-trust` crate: when the agent loads the pack, in `models verify`, in `models install` and in `models pull`. [ADR 0043](adr/0043-distribution-trust.md) records the design.
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `keys` | array of strings | `[]` | Up to 16 public keys, each `ed25519:` and 64 hexadecimal digits, that may sign a pack. The keys that this build of Sysora carries are added to them, and that built-in list is empty today because no project signing key has been published. |
+| `require_signed_models` | boolean | `false` | Refuse a pack that has no valid signature by a trusted key. The agent then runs without it, as it does for any pack that fails the check. |
+
+A signature that is present and does not verify refuses the pack whatever `require_signed_models` says. A pack with no signature file loads as before unless `require_signed_models` is set. To rotate a key, list the new key beside the old one, sign new packs with the new key, and remove the old key once no pack that it signed remains in use. `sysora models pull` adds `--trusted-key` for the keys of a single pull, see [cli.md](cli.md#models-pull). The key id that the commands print is the first 8 bytes of the SHA-256 of the key, in hexadecimal.
+
 ## Writing custom rules
 
 A rule watches one metric. If it names no labels, it applies to every series of that metric and keeps separate state for each, so a rule on `fs.used_percent` produces one finding per mount. The metrics that exist are listed in [Observability](observability.md#what-the-v01-agent-collects). A model that is loaded adds `model.score`.
@@ -1077,6 +1142,8 @@ $ sysora config check --config sysora.toml
 configuration is valid (sysora.toml)
 $ sysora config show --config sysora.toml
 ```
+
+`sysora config schema` prints the JSON Schema of the file. It is generated from the Rust types by the `sysora-schema` crate, committed at [`crates/schema/schema/sysora-config.schema.json`](../crates/schema/schema/sysora-config.schema.json) and embedded in the binary, so it needs no configuration file and no network. A test fails when the committed file differs from what the types generate. The schema gives an editor the keys, the types, the enumerations, the defaults and the refusal of unknown keys, and it does not carry the ranges and cross checks that `config check` makes. Taplo (the TOML language server) uses it for files named `sysora.toml` through the `.taplo.toml` of the repository, and for any other editor a first line `#:schema <url or path>` does the same. Both `deploy/config/sysora.toml` and `deploy/kubernetes/sysora.toml` were checked against it with a general JSON Schema validator on 2026-12-18, and a misspelled key was rejected.
 
 `sysora doctor` runs the same validation, and also reports the collectors, the model pack and the status path of the host it runs on. Its first line says where the configuration came from: a loaded file is a pass that names the path, and the built-in defaults are information that points to `sysora init`.
 

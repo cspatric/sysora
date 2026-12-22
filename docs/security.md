@@ -1,6 +1,6 @@
 # Security and remediation
 
-> Proposal. The controls below are requirements for the design. None of the remediation, policy, executor, Hub transport or privacy controls is implemented yet. [What v0.1 does today](#what-v01-does-today) says what the agent does, and [SECURITY.md](../SECURITY.md) is the policy for reporting a vulnerability.
+> Proposal. The controls below are requirements for the design. None of the remediation, policy, executor or Hub transport controls is implemented yet. Secret redaction, the egress policy, log fingerprinting and sampling are implemented, see [Privacy](#privacy). [What v0.1 does today](#what-v01-does-today) says what the agent does, and [SECURITY.md](../SECURITY.md) is the policy for reporting a vulnerability.
 >
 > Direction update. The [threat model](threat-model.md) and [ADR 0014](adr/0014-reasoning-separate-from-execution.md) refine this page for the intelligence and execution planes, and [ADR 0015](adr/0015-model-providers-data-classes-and-egress.md) covers data sent to model providers. They are proposals that wait for approval, and this page is updated line by line when they are accepted.
 
@@ -15,7 +15,7 @@ The v0.1 agent is read only, and there is nothing in it to authorize.
 - The systemd unit and the Kubernetes DaemonSet harden it further. [Deployment](deployment.md) lists the settings, and [Security trade-offs of host mounts](deployment.md#security-trade-offs-of-host-mounts) states the exposure that observing a node from a pod needs.
 - A model pack is checked before use. The agent verifies the SHA-256 digest of every weight file before it reads a weight, applies a memory budget, and rejects a model that fails either check while it keeps running. See [The model pack](observers.md#the-model-pack).
 - The configuration refuses keys it does not know, so a mistyped security-relevant key fails at start instead of being ignored ([ADR 0009](adr/0009-toml-configuration.md)).
-- It collects numbers from procfs, sysfs and cgroup v2. It reads no request body, log or process command line. With container names turned on, the answer of the runtime does hold the command and the labels of each container: the agent reads it into memory, keeps the identifier and the names, and does not log or record the rest. Series labels carry names taken from the host, such as mount points, device and interface names, cgroup paths, container names when you turn them on, and the host name, and records carry them. There is no redaction. If those names are sensitive on your hosts, treat the records as sensitive.
+- It collects numbers from procfs, sysfs and cgroup v2. It reads no request body, log or process command line. With container names turned on, the answer of the runtime does hold the command and the labels of each container: the agent reads it into memory, keeps the identifier and the names, and does not log or record the rest. Series labels carry names taken from the host, such as mount points, device and interface names, cgroup paths, container names when you turn them on, and the host name, and records carry them. Records pass through secret redaction before a sink sees them (see [Privacy](#privacy)), which masks credentials but not names. If those names are sensitive on your hosts, treat the records as sensitive.
 
 The rest of this page is the design for the parts that do not exist.
 
@@ -133,12 +133,16 @@ Human review and existing CI/CD govern merge and deploy. Restrict sandbox networ
 
 ## Privacy
 
-Conceptual. The agent has no `[privacy]` table and rejects one. It uploads nothing because it makes no network call, and it redacts nothing because it collects no free text.
+Implemented in the `sysora-redact` crate and the `[privacy]` and `[sampling]` tables of the [configuration](configuration.md#privacy).
 
-- **No external upload by default** (`privacy.external_upload = false`).
-- Secret redaction on by default (`privacy.redact_secrets = true`).
+- **Secret redaction is on by default** (`privacy.redact_secrets = true`). Every record the agent publishes, and the incidents of the status file, pass through the engine before a sink or a reader sees them. It masks PEM private keys, cloud and vendor token formats, JWTs, Bearer and Basic credentials, passwords in URLs, the values of fields named like a secret, and long random looking strings. IP addresses and e-mail addresses are masked on request (`mask_ip_addresses`, `mask_emails`). The masks name the kind, such as `[REDACTED:jwt]`, and the engine is deterministic and idempotent.
+- **No external upload by default** (`privacy.external_upload = false`). The agent has no network sink, so the key has no effect on it today. The egress policy that the key and `allowed_destinations` configure is a library type, `sysora_redact::EgressPolicy`, that the components which will send data off the host call before they send: an exact host, a `*.suffix`, an address or a CIDR range may be listed, local destinations are always allowed, and everything else is denied unless `external_upload` is true. The policy decides and the caller obeys, so a component that does not ask is not stopped by it.
+- **Bounded.** An input over 1 MiB is truncated with a marker, the output is at most 8 times the input plus 64 bytes, a private key block is masked for at most 16 KiB, and the matcher is linear: 40 pathological inputs of 1 MiB each, among them the quadratic case that was found and fixed, finish in at most 0.4 seconds each in a debug build.
+- **Measured on a synthetic corpus, not on real logs.** Recall is 100 percent for 18 of 22 generated secret kinds and at least 99.6 percent for the others, and 0 of 40,000 generated ordinary and identifier heavy log lines were changed. A bare hexadecimal string of 32 or 64 characters and a password with no key name around it are not detected, and base64 data URIs, multipart boundaries and long base62 request ids are masked by mistake. The [crate README](../crates/redact/README.md#measured-quality) has the table and how to reproduce it. Redaction lowers the chance that a secret leaves the host. It does not prove that none does.
+- **Log fingerprints** group lines that differ in numbers, addresses, timestamps and identifiers into a template with a stable hash, after redaction, with a bounded number of templates and a counted overflow. `sysora redact --fingerprint` prints them.
+- **Adaptive sampling** gives each source a budget of events per window and counts the drops. It is off by default and the status file shows the state.
 - No request bodies or sensitive payloads are captured by default.
-- The Reasoner is configured on the Hub. An endpoint outside the user's own network is an explicit opt-in, and incident evidence is redacted before it is sent. An external LLM API is used only when explicitly configured.
+- The Reasoner is configured on the Hub. An endpoint outside the user's own network is an explicit opt-in, and incident evidence is redacted before it is sent. An external LLM API is used only when explicitly configured. Conceptual: the Hub and the Reasoner do not exist yet, and `sysora-redact` is the engine they are meant to call.
 
 ## Credentials and model providers
 
@@ -161,7 +165,13 @@ This part is implemented in builds with the `intelligence` feature. The default 
 - The npm `bin` entry is a minimal JS wrapper that forwards arguments via `spawn` **without a shell**.
 - Support offline installation with a cache, and a clear uninstall.
 
-Implemented in v0.1: the manifest of hashes and its check, and an agent that needs no network. The unit uses `DynamicUser=yes`, a transient unprivileged user, in place of a dedicated user account. Conceptual: pinned pulls, signature verification, signed artifacts, trusted publishing and the npm wrapper. The release workflow publishes SHA-256 files and signs nothing.
+Implemented in v0.1: the manifest of hashes and its check, and an agent that needs no network. The unit uses `DynamicUser=yes`, a transient unprivileged user, in place of a dedicated user account.
+
+Implemented on this branch and described in [ADR 0043](adr/0043-distribution-trust.md): an Ed25519 signature over the manifest of a model pack (`manifest.toml.sig`), checked against keys that the operator pins in `[trust]`, and `sysora models pull`, which needs a pinned revision, checks the size of every file against the memory budget before it fetches one, refuses redirects to other hosts unless they are allowed, reads archives with a strict reader and installs atomically. No project signing key has been published, so nothing the project ships is signed yet, and the built-in key list is empty. The HTTP client is not in the release binaries: it is the `registry-http` build option, and pulling from Hugging Face or any real registry has not been run. **Verify.** The release workflow gained jobs that sign the tarballs with Sigstore, attest build provenance, sign the image and attach an SBOM, and the npm job checks that OIDC publishing is possible. They were checked with `actionlint` only and **no tag has run them**, so no release is signed yet, see [Verifying a release](distribution.md#verifying-a-release).
+
+## Confinement
+
+The agent does not confine itself. `deploy/` ships a systemd unit with hardening settings, a seccomp allowlist for container runtimes and an AppArmor profile that the operator applies from outside, see [Confinement profiles](deployment.md#confinement-profiles) and [ADR 0045](adr/0045-confinement-profiles.md). The seccomp list was derived from one traced run and the profiles were not loaded into a runtime or a kernel, so they are **unverified** there. No SELinux policy exists, and nothing in the process drops capabilities or installs a filter: those are not built.
 
 ## Illustrative default configuration
 
@@ -192,7 +202,7 @@ enabled = false
 
 `reasoner` is the one model you connect yourself, on the Hub, and it is disabled by default (see [distribution.md](distribution.md#connecting-the-reasoner)). The Predictor ships with the install and needs no key. A Hub address would be a key that is unset by default, because TOML has no null.
 
-What the agent accepts today is a subset, and every other key above is refused with an `unknown field` error. `agent.mode`, `agent.telemetry_budget_mb`, `[privacy]`, `[remediation]` and `[reasoner]` do not exist. The sketch's `sample_interval` is `agent.interval`, and its `host_budget_mb` is `models.memory_budget_mb`. This is the part that is real:
+What the agent accepts today is a subset, and every other key above is refused with an `unknown field` error. `agent.mode`, `agent.telemetry_budget_mb`, `[remediation]` and `[reasoner]` do not exist, and `[privacy]` exists with the keys of [its reference](configuration.md#privacy). The sketch's `sample_interval` is `agent.interval`, and its `host_budget_mb` is `models.memory_budget_mb`. This is the part that is real:
 
 ```toml
 [agent]

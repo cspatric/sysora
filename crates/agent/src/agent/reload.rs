@@ -120,7 +120,7 @@ impl Agent {
     }
 
     fn stage_models(&self, wanted: &Config) -> Result<ModelSet, String> {
-        let set = models::load(&wanted.models, self.config.agent.interval);
+        let set = models::load(&wanted.models, self.config.agent.interval, &wanted.trust);
         if let Some(reason) = self.refusal(&set.status) {
             return Err(format!("{reason}, so the models that run are kept"));
         }

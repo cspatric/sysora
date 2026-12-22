@@ -41,14 +41,17 @@ sysora [--config <PATH>] <COMMAND>
 | [`status`](#status) | Print the status file of a running agent. |
 | [`health`](#health) | Probe for containers and Kubernetes. |
 | [`doctor`](#doctor) | Check the configuration, the host and the model pack. |
-| [`config check`](#config-check-and-config-show) | Validate the configuration. |
-| [`config show`](#config-check-and-config-show) | Print the effective configuration as TOML. |
+| [`config check`](#config-check-config-show-and-config-schema) | Validate the configuration. |
+| [`config show`](#config-check-config-show-and-config-schema) | Print the effective configuration as TOML. |
+| [`config schema`](#config-check-config-show-and-config-schema) | Print the JSON Schema of the configuration file. |
 | [`config provider`](#model-providers) | Add, list, show, remove or test model providers. Builds with the `intelligence` feature only. |
 | [`config agent`](#model-providers) | Bind an agent role to a provider, or show the roles. Builds with the `intelligence` feature only. |
 | [`provider test`](#model-providers) | Check one provider, or all of them. Builds with the `intelligence` feature only. |
 | [`models list`](#models-list-models-verify-and-models-install) | List the models of the installed pack. |
 | [`models verify`](#models-list-models-verify-and-models-install) | Verify the SHA-256 digest of every model file. |
 | [`models install`](#models-install) | Verify a pack and copy it to the model directory. |
+| [`models pull`](#models-pull) | Fetch a pack from a pinned source, verify it and install it. |
+| [`redact`](#redact) | Mask secrets in text from standard input. |
 | [`replay`](#replay-and-trace) | Run the analysis again over a recorded trace. |
 | [`trace`](#replay-and-trace) | Summarise a recorded trace. |
 | [`completions`](#completions) | Print the completion script of a shell. |
@@ -858,7 +861,7 @@ When the status file shows an agent that is running, `doctor` adds what the agen
 
 When a configuration file was found, the first line is `[ ok ]` and names it, as in `valid (/home/me/.config/sysora/sysora.toml)`. A file that exists and is invalid fails the command before the report. The collectors run once, so rate metrics have no value yet and `disk` says so. The `environment` line is what detection found. [deployment.md](deployment.md#cloud-notes) explains it for AWS, GCP and Azure.
 
-## `config check` and `config show`
+## `config check`, `config show` and `config schema`
 
 ```console
 $ sysora config check
@@ -867,6 +870,8 @@ $ sysora config show
 ```
 
 `config check` validates the configuration and names where it came from: a file, or `built-in defaults`. It exits 1 with the reason when the configuration is invalid. `config show` prints the effective configuration, the file merged over the defaults, as TOML. Feed the output back to `config check` and it is valid. See [How the file is loaded](configuration.md#how-the-file-is-loaded).
+
+`config schema` prints the JSON Schema (draft 2020-12) of the file, 29,924 bytes, and reads no configuration. It is the schema that [Checking a configuration](configuration.md#checking-a-configuration) describes.
 
 ## Model providers
 
@@ -929,6 +934,8 @@ These two read the pack in `models.dir`. [`models install`](#models-install) put
 A model whose `interval_ms` is not `agent.interval` shows as `rejected: it was trained on readings 1000 ms apart but the agent samples every 10000 ms`. `sysora doctor` and the table that `models install` prints load the pack the same way, and `doctor` adds a line for each model in shadow mode.
 
 `models verify` checks the SHA-256 digest of every model file against the manifest, and prints `ok <id>` or `rejected <id>: <reason>` for each. It does not judge the interval. It exits 1 when any model is rejected, and when the pack is missing.
+
+It also checks the signature of the manifest against `trust.keys`, see [`trust`](configuration.md#trust). A pack with no signature prints nothing more unless `trust.require_signed_models` is set. Otherwise the last line is `signature ok       key <id>`, `signature rejected: <reason>`, `signature missing: <reason>` or `signature present, not checked: trust.keys lists no key`, and the command exits 1 for a rejected or missing one.
 
 The values here are those of the pack in [`models/sysora-trained`](../models/sysora-trained/README.md), as `models install` puts it in `/usr/share/sysora/models`.
 
@@ -995,6 +1002,85 @@ error: the pack does not verify, so nothing was installed: nano-contract: the di
 - The agent reads the pack once, when it starts. Restart it to use the new pack, see [Installing a model pack](deployment.md#installing-a-model-pack).
 
 **What it does not do.** It does not show who made a pack. The digests are in the pack's own manifest, so a pack whose files and manifest were both changed still verifies. The check finds a damaged copy, and nothing is signed. It downloads nothing: a pack comes from a directory that you provide, and `models pull` does not exist. It does not restart the agent.
+
+
+### `models pull`
+
+```console
+$ sysora models pull <SOURCE> [--revision <REVISION>] [--allow-host <HOST>]... [--trusted-key <KEY>]...
+                     [--allow-unsigned --manifest-sha256 <SHA256>] [--cache-dir <DIR> [--offline]] [--force]
+```
+
+Fetches a pack, verifies it and installs it with the steps of [`models install`](#models-install). Nothing is fetched implicitly and nothing that is fetched is executed. The crate behind it, `sysora-registry`, is described in its [README](../crates/registry/README.md).
+
+| Option | Meaning |
+| --- | --- |
+| `<SOURCE>` | `hf:owner/name` for Hugging Face, an `https://` base URL (`http://` only for a loopback address), a directory, or a `.tar`, `.tar.gz` or `.tgz` archive. |
+| `--revision` | A commit id of 40 or 64 hexadecimal digits, or a version such as `1.2.3`. Required for `hf:` and URL sources, ignored for a directory or an archive. A branch name, `latest` and `HEAD` are refused. The files of a URL source are read from `<url>/<revision>/<file>`. |
+| `--allow-host` | A host that a redirect may lead to besides the host of the source. Repeatable. Hugging Face serves large files from a different host, so a pull from `hf:` is expected to need it. **Verify:** this was never run against Hugging Face. |
+| `--trusted-key` | A public key, `ed25519:` and 64 hexadecimal digits, that may sign this pack, in addition to `trust.keys`. Repeatable. |
+| `--allow-unsigned` | Accept a pack with no signature, or signed by a key that is not trusted but not one that fails, when the manifest has the digest of `--manifest-sha256`. The two options go together, and `--allow-unsigned` is refused while `trust.require_signed_models` is set. |
+| `--manifest-sha256` | The SHA-256 of the `manifest.toml` that is expected, in 64 hexadecimal digits. |
+| `--cache-dir` | Keep a verified pack here, under a key made of the source and the revision, and reuse it. A restored copy is verified again, and a copy that fails is deleted. |
+| `--offline` | Use the cache only. It needs `--cache-dir` and fails when the pack is not cached. |
+| `--force` | As for `models install`. |
+
+The steps, in order, with exit 1 and nothing installed when one fails: parse the source and refuse an unpinned revision; fetch the manifest (at most 1 MiB) and the signature (at most 1 KiB) into a staging directory next to `models.dir`, named `.<name>.pulling-<pid>`; apply the trust policy; check the size of every file that the manifest lists, before any of them is fetched, against `models.memory_budget_mb` (each file and the sum of all of them may not exceed it, and at most 64 files are allowed); fetch the files with the same limit enforced while they stream; check the digests; then run the steps of `models install`. A manifest may name only plain file names. A redirect is followed at most 3 times, only to an absolute `https` URL or an absolute path, never from `https` to `http`, never to a URL with user information, and only to the host of the source or an allowed host.
+
+An archive is read by a strict reader that accepts regular files and directories only, and refuses links, devices, extended headers, absolute and `..` paths, duplicate names, bad checksums and more than the budget when decompressed.
+
+The base `sysora` binary has no network code. The `registry-http` cargo feature adds the HTTP client, and a build without it pulls from a directory or an archive and answers a remote source with `this build has no network support`. The release tarballs and the container image are built without the feature. Measured on 2026-12-18 with `cargo build --release -p sysora-cli` on `x86_64-unknown-linux-gnu`: 5,051,648 bytes without the feature and 9,122,672 bytes with it, which is 4,071,024 bytes more. The `musl` builds were not tried with the feature: the TLS library needs a C compiler for that target, and a cross build in a scratch directory failed for lack of one.
+
+The pack in this example is the unsigned test pack of the repository, `ml/tests/fixtures/pack`, pulled from a directory with the digest of its manifest. The directory names in the output are shortened. The model shows `rejected` because the pack was trained on readings 1000 ms apart and the agent here samples every 10 s, which is the same check that `models list` makes:
+
+```console
+$ sysora models pull /home/me/pack --allow-unsigned --manifest-sha256 ab99f51a8f5a90c74e71c740a895ee732ddfcf833c2faab93ec6a95e4c1e1108
+Pulled /home/me/pack: 2 files, 1.5 KiB from local
+manifest sha256  ab99f51a8f5a90c74e71c740a895ee732ddfcf833c2faab93ec6a95e4c1e1108
+signature        none, accepted by the digest of the manifest
+Installed contract-fixture 0.0.1 (1 model) in /home/me/models
+ID             TIER  DOMAIN  PARAMETERS  MEMORY  STATE
+nano-contract  nano  memory                      rejected: it was trained on readings 1000 ms apart but the agent samples every 10000 ms
+0 B of 100.0 MiB in use
+$ sysora models pull hf:example/pack --revision main
+error: "main" is not a pinned revision: use a commit id of 40 or 64 hexadecimal digits or a version such as 1.2.3, never a branch name or `latest`
+```
+
+## `redact`
+
+```console
+$ sysora redact [--ips] [--emails] [--no-entropy] [--entropy-threshold <BITS>] [--entropy-min-length <CHARS>]
+                [--secret-key <NAME>]... [--check] [--quiet] [--format text|json]
+                [--fingerprint [--top <COUNT>]] [--sample-budget <LINES> [--sample-window <DURATION>]]
+```
+
+Reads standard input line by line, masks the secrets the way the agent masks its records, and writes the result to standard output. The report goes to standard error, so a pipe carries only text: `journalctl -u app | sysora redact | less`. The engine, what it detects and how it was measured are in the [`sysora-redact` README](../crates/redact/README.md), and the settings it starts from are the `[privacy]` table of the [configuration](configuration.md#privacy).
+
+A line that has nothing to mask is written as it was read, with its line ending. A line of more than 1 MiB is cut there and ends with `[TRUNCATED:<n> bytes]`. Bytes that are not UTF-8 are replaced with U+FFFD. A private key block is masked across its lines, and a block that never ends stays masked for 16 KiB. The command holds one line in memory at a time, plus the template table of `--fingerprint`, which is limited to 1024 templates.
+
+```console
+$ printf 'start\nAuthorization: Bearer abcdEFGH12345678xyz\nend\n' | sysora redact
+start
+Authorization: [REDACTED:bearer]
+end
+sysora redact: 3 lines, 1 changed, masked bearer 1
+```
+
+| Option | Meaning |
+| --- | --- |
+| `--ips` | Also mask IPv4 and IPv6 addresses, except loopback and unspecified ones. |
+| `--emails` | Also mask e-mail addresses. |
+| `--no-entropy` | Do not mask long random looking strings. |
+| `--entropy-threshold <BITS>` | Entropy a string must reach, 2.0 to 6.0. |
+| `--entropy-min-length <CHARS>` | Shortest string the entropy rule looks at, 16 to 256. |
+| `--secret-key <NAME>` | Also treat the values of this field name as secret. Repeatable. |
+| `--check` | Write no text. Exit 1 when something would be masked, 0 when nothing would, so a script or a pre-commit hook can stop on it. |
+| `--quiet` | Do not print the report. |
+| `--fingerprint` | Print the most frequent line templates instead of the text: a count, a 16 digit hash and the template, where numbers, addresses, timestamps, UUIDs and hexadecimal runs are placeholders. `--top <COUNT>` sets how many, 10 by default. The hash is stable across runs and hosts, see [the crate README](../crates/redact/README.md#log-fingerprints). |
+| `--sample-budget <LINES>` | Keep at most this many lines per window and drop the rest. The drops are counted in the report. `--sample-window <DURATION>` sets the window, 10 seconds by default. Lines are redacted before they are sampled, so a dropped line cannot break the masking of a private key block. |
+| `--format text\|json` | The format of the report, and of the templates with `--fingerprint`. The JSON report is one object: `lines`, `lines_changed`, `lines_dropped`, `masked` by kind and `truncated_bytes`. |
+
+The report never holds the masked text. Settings that are out of range, such as an entropy threshold of 1.0, fail before any input is read and exit with 1. An option that needs another, such as `--top` without `--fingerprint`, is a usage error and exits with 2. Redaction lowers the chance that a secret leaves a host and does not prove that none does, see the known gaps in the crate README.
 
 ## `replay` and `trace`
 

@@ -27,6 +27,7 @@ const MAX_EVENTS_PER_ROUND: usize = 1_024;
 const SPARE_READS: usize = 16;
 const UNKNOWN_BOOT: &str = "unknown";
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct KernelLogSettings {

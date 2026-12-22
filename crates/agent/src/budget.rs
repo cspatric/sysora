@@ -6,6 +6,7 @@ use thiserror::Error;
 pub const MIB: u64 = 1024 * 1024;
 pub const MIN_WINDOW_ROUNDS: u32 = 3;
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct BudgetConfig {
@@ -15,6 +16,7 @@ pub struct BudgetConfig {
     pub round_share: f64,
     pub queue_fill: f64,
     #[serde(with = "sysora_telemetry::duration::text")]
+    #[cfg_attr(feature = "schema", schemars(with = "String"))]
     pub window: Duration,
     pub windows_to_degrade: u32,
     pub windows_to_recover: u32,

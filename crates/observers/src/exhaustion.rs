@@ -9,6 +9,7 @@ const MIN_SLOPES: usize = 3;
 const Z_EIGHTY_PERCENT: f64 = 1.281_551_565_5;
 const MAX_AUTOCORRELATION: f64 = 0.95;
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Estimator {

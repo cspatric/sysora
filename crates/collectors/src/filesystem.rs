@@ -18,6 +18,7 @@ use crate::parse::{decode_octal_escapes, owned, read_text};
 use crate::probe::{Pending, Pool, Reply, Task};
 use crate::{CollectContext, CollectError, Collector};
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct FilesystemSettings {
@@ -26,6 +27,7 @@ pub struct FilesystemSettings {
     pub exclude_mount_prefixes: Vec<String>,
     pub max_mounts: usize,
     #[serde(with = "sysora_telemetry::duration::text")]
+    #[cfg_attr(feature = "schema", schemars(with = "String"))]
     pub probe_deadline: Duration,
 }
 

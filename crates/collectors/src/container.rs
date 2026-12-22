@@ -22,14 +22,17 @@ const HEADER_END: &[u8] = b"\r\n\r\n";
 const ID_PREFIXES: [&str; 2] = ["docker-", "libpod-"];
 const SCOPE_SUFFIX: &str = ".scope";
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ContainerNamesSettings {
     pub enabled: bool,
     pub socket: PathBuf,
     #[serde(with = "sysora_telemetry::duration::text")]
+    #[cfg_attr(feature = "schema", schemars(with = "String"))]
     pub timeout: Duration,
     #[serde(with = "sysora_telemetry::duration::text")]
+    #[cfg_attr(feature = "schema", schemars(with = "String"))]
     pub retry: Duration,
 }
 
@@ -127,6 +130,7 @@ struct Named {
     name: String,
 }
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Deserialize)]
 struct Listed {
     #[serde(rename = "Id")]

@@ -11,6 +11,7 @@ use crate::rule::{
 };
 use crate::{Domain, Observer, Output, Severity, Update};
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Signal {
@@ -82,6 +83,7 @@ fn last_two(series: &Series, freshness: Freshness) -> Result<(f64, f64, Option<S
     Ok((previous.value, latest.value, Span::observed(series, &window)))
 }
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Comparison {
@@ -105,6 +107,7 @@ impl Comparison {
     }
 }
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ThresholdRule {

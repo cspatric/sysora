@@ -163,12 +163,32 @@ The agent keys are in [Configuration](configuration.md#models). The earlier sket
 - The npm packages are `sysora`, a Node launcher, and one package with the binary for each platform, `@sysora/cli-linux-x64` and `@sysora/cli-linux-arm64`. The launcher lists the platform packages as optional dependencies pinned to its own version, so npm installs only the one that matches the host. The launcher forwards its arguments to the binary **without a shell**, forwards SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGUSR1, SIGUSR2 and SIGALRM, and exits with the status of the binary ([`packages/npm`](../packages/npm/README.md)). It is meant for interactive use and CI. A service runs the native binary, because the launcher stays resident (about 44 MiB) and Node does not start under the `MemoryDenyWriteExecute=yes` of the hardened unit.
 - No package runs an install script or downloads anything. Installing with `--omit=optional` leaves no binary, and the launcher says so. On another operating system npm refuses the install with `EBADPLATFORM`, because the launcher package is limited to `linux`.
 - `packages/npm/scripts/build.js` stages the packages from the release tarballs. It refuses a checksum mismatch, a missing artifact and a binary that is not a 64-bit ELF executable for the platform or that asks for a program interpreter, and it records the SHA-256 of each binary in the manifest. With `--models <directory>` it also stages a verified model pack in `share/sysora/models` of each platform package ([ADR 0021](adr/0021-model-pack-next-to-the-binary.md)). `packages/npm/scripts/publish.js` first checks that the staged packages, and the model files in them, are the ones in the manifest, with the digests that the build recorded, and then publishes the platform packages first, waits until the registry serves each one, and skips what is already published. A version with a hyphen is published under the dist-tag `next`.
-- Conceptual: the SDK package and signing beyond the provenance statement that npm generates for a publication made by CI. The workflow publishes unsigned tarballs with SHA-256 files.
+- The workflow now signs each tarball with Sigstore, attests the build provenance of the tarballs and of the image digest, signs the image and attaches an SPDX software bill of materials, see [Verifying a release](#verifying-a-release). These steps were written on 2026-12-18 and **no tag has run them**. The releases published so far, up to `v0.1.0-alpha.3`, carry SHA-256 files only. Conceptual: the SDK package.
 - The names `sysora`, `@sysora/cli-linux-x64` and `@sysora/cli-linux-arm64` returned 404 from the registry on 2026-12-14, before the first publication ([naming](naming.md)).
 
 ### The `intelligence` feature
 
 `sysora-cli` has a non-default Cargo feature, `intelligence`, that adds `sysora config provider`, `sysora config agent` and `sysora provider test` and the offer in `sysora init` ([cli.md](cli.md#model-providers)). The release tarballs, the container image and the npm packages are built without it, so the binary that runs on a monitored host does not link a TLS stack or a provider. A build with `cargo build --release -p sysora-cli --features intelligence` was 7,885,008 bytes against 4,507,320 without it, as [ADR 0032](adr/0032-thin-adapters-on-one-http-client.md) records. A release artifact that includes the feature is **Conceptual**.
+
+## Verifying a release
+
+For a release that was made by the workflow of this repository after it gained the `attest` job. **Verify:** none of these commands has run against a real release. The identity is the workflow file at the tag, and the issuer is GitHub Actions.
+
+```bash
+version=<version>
+file=sysora-v${version}-x86_64-unknown-linux-musl.tar.gz
+sha256sum --check "${file}.sha256"
+cosign verify-blob "${file}" --bundle "${file}.sigstore.json" \
+  --certificate-identity "https://github.com/cspatric/sysora/.github/workflows/release.yml@refs/tags/v<version>" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+gh attestation verify "${file}" --repo cspatric/sysora
+cosign verify "ghcr.io/cspatric/sysora@sha256:<digest>" \
+  --certificate-identity "https://github.com/cspatric/sysora/.github/workflows/release.yml@refs/tags/v<version>" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+gh attestation verify "oci://ghcr.io/cspatric/sysora@sha256:<digest>" --repo cspatric/sysora
+```
+
+`sha256sum` shows that the download is whole. `cosign verify-blob` and `gh attestation verify` show that the tarball was built by `release.yml` of this repository at a tag, which a copy placed on the release page by someone else cannot show. The software bill of materials is `sysora-sbom.spdx.json` and is signed in the same way. Model packs have their own signature, see [ADR 0043](adr/0043-distribution-trust.md): no project key is published yet, so `sysora-trained` is not signed.
 
 ## Publishing to npm
 
@@ -223,12 +243,12 @@ For `0.1.0-alpha.1`, steps 2 to 5 are done.
 
 - `npm install` must **not** download heavy models or install a privileged service. The small models are files inside the packages, and no install script fetches anything.
 - Bundled weights come with a manifest of hashes. The agent verifies them when it loads a model and does not load one that fails the check.
-- Anything that is pulled (the Reasoner, optional larger or third-party models) is downloaded **explicitly**, from a **pinned revision**, with hash/signature verification.
+- Anything that is pulled (the Reasoner, optional larger or third-party models) is downloaded **explicitly**, from a **pinned revision**, with hash/signature verification. `sysora models pull` does this for model packs, see [ADR 0043](adr/0043-distribution-trust.md).
 - The guided setup is a command that the user runs, `sysora init`, and never an install script. [ADR 0019](adr/0019-interactive-setup-in-the-cli.md) proposes it.
 - The user authorizes a systemd installation, which uses a dedicated user. The unit in `deploy/systemd/sysora.service` uses `DynamicUser=yes`, a transient unprivileged user that systemd creates, and it grants no capability.
 - Offline installation is supported: the small models need nothing beyond the packages, and a pulled model can be installed from a cache. Uninstall is clear. The v0.1 agent needs no network at all. [Deployment](deployment.md#uninstalling) lists what to remove.
 
-Implemented in v0.1: the manifest of hashes and the digest check before a weight is read, `sysora models install`, which verifies a pack in a directory before it copies it, the memory budget, a read-only agent that opens no port, and no install script. Conceptual: pulled models, pinned revisions and signature verification.
+Implemented in v0.1: the manifest of hashes and the digest check before a weight is read, `sysora models install`, which verifies a pack in a directory before it copies it, the memory budget, a read-only agent that opens no port, and no install script. Implemented on this branch: pinned `models pull` for packs and the signature of a pack manifest, in a build with the `registry-http` option that the release binaries do not have, with no project signing key published yet. Conceptual: pulled language models and signed release artifacts.
 
 ## Model weight sizes (estimates)
 

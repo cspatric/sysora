@@ -44,3 +44,35 @@ impl Observer for Exploding {
         panic!("the custom observer failed");
     }
 }
+
+pub struct Chatty {
+    pub findings: usize,
+    pub summary: String,
+    pub label: String,
+}
+
+impl Observer for Chatty {
+    fn name(&self) -> &'static str {
+        "chatty"
+    }
+
+    fn observe(&mut self, update: &Update<'_>, output: &mut Output) {
+        for index in 0..self.findings {
+            output.finding(Finding {
+                at: update.at,
+                observer: "chatty".to_owned(),
+                rule: "custom.chatty".to_owned(),
+                domain: Domain::Other,
+                severity: Severity::Warning,
+                phase: Phase::Raised,
+                subject: Subject {
+                    metric: format!("custom.signal{index}"),
+                    labels: BTreeMap::from([("cmdline".to_owned(), self.label.clone())]),
+                },
+                summary: self.summary.clone(),
+                evidence: BTreeMap::new(),
+                windows: Vec::new(),
+            });
+        }
+    }
+}

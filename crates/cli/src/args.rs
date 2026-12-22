@@ -101,6 +101,8 @@ pub enum Command {
     Replay(TraceArgs),
     #[command(about = "Summarise a recorded trace")]
     Trace(TraceArgs),
+    #[command(about = "Mask secrets in text read from standard input")]
+    Redact(RedactArgs),
     #[command(about = "Print the completion script of a shell")]
     Completions(CompletionsArgs),
     #[cfg(feature = "intelligence")]
@@ -252,6 +254,69 @@ pub struct FormatArgs {
     pub format: Format,
 }
 
+#[derive(Clone, Debug, Args)]
+#[allow(clippy::struct_excessive_bools)]
+pub struct RedactArgs {
+    #[arg(long, help = "Also mask IPv4 and IPv6 addresses")]
+    pub ips: bool,
+    #[arg(long, help = "Also mask e-mail addresses")]
+    pub emails: bool,
+    #[arg(long, help = "Do not mask long random looking strings")]
+    pub no_entropy: bool,
+    #[arg(
+        long,
+        value_name = "BITS",
+        value_parser = clap::value_parser!(f64),
+        help = "Entropy in bits per character that a string must reach (2.0 to 6.0, default: the configuration)"
+    )]
+    pub entropy_threshold: Option<f64>,
+    #[arg(
+        long,
+        value_name = "CHARS",
+        help = "Shortest string the entropy rule looks at (16 to 256, default: the configuration)"
+    )]
+    pub entropy_min_length: Option<usize>,
+    #[arg(
+        long = "secret-key",
+        value_name = "NAME",
+        help = "Also treat the values of this field name as secret, repeatable"
+    )]
+    pub secret_keys: Vec<String>,
+    #[arg(long, help = "Print nothing but the report and exit 1 when something would be masked")]
+    pub check: bool,
+    #[arg(long, help = "Do not print the report")]
+    pub quiet: bool,
+    #[arg(long, help = "Print the most frequent line templates instead of the text")]
+    pub fingerprint: bool,
+    #[arg(
+        long,
+        default_value_t = 10,
+        value_parser = clap::value_parser!(u64).range(1..=1_000),
+        value_name = "COUNT",
+        requires = "fingerprint",
+        help = "Templates to list with --fingerprint"
+    )]
+    pub top: u64,
+    #[arg(
+        long,
+        value_parser = clap::value_parser!(u32).range(1..),
+        value_name = "LINES",
+        help = "Keep at most this many lines per window and drop the rest, counted"
+    )]
+    pub sample_budget: Option<u32>,
+    #[arg(
+        long,
+        value_parser = sysora_telemetry::duration::parse,
+        default_value = "10s",
+        value_name = "DURATION",
+        requires = "sample_budget",
+        help = "Length of the window of --sample-budget"
+    )]
+    pub sample_window: Duration,
+    #[arg(long, value_enum, default_value_t = Format::Text, help = "Format of the report, and of the templates with --fingerprint")]
+    pub format: Format,
+}
+
 #[derive(Debug, Args)]
 pub struct CompletionsArgs {
     #[arg(value_enum, value_name = "SHELL", help = "Shell to print the completion script for")]
@@ -375,6 +440,8 @@ pub enum ConfigCommand {
         #[command(subcommand)]
         command: crate::providers::AgentRoleCommand,
     },
+    #[command(about = "Print the JSON Schema of the configuration file")]
+    Schema,
 }
 
 #[derive(Debug, Subcommand)]
@@ -385,6 +452,68 @@ pub enum ModelsCommand {
     Verify,
     #[command(about = "Verify a pack and put a copy of it in the model directory")]
     Install(InstallArgs),
+    #[command(about = "Fetch a pack from a pinned source, verify it and install it")]
+    Pull(PullArgs),
+}
+
+fn parse_digest(text: &str) -> Result<String, String> {
+    if text.len() == 64 && text.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        Ok(text.to_ascii_lowercase())
+    } else {
+        Err("a SHA-256 digest is 64 hexadecimal digits".to_owned())
+    }
+}
+
+#[derive(Debug, Args)]
+pub struct PullArgs {
+    #[arg(
+        value_name = "SOURCE",
+        help = "hf:owner/name, an https base URL, a directory or a .tar, .tar.gz or .tgz archive"
+    )]
+    pub source: String,
+    #[arg(
+        long,
+        value_name = "REVISION",
+        help = "Commit id or version to pull, required for hf: and URL sources, never a branch"
+    )]
+    pub revision: Option<String>,
+    #[arg(
+        long = "allow-host",
+        value_name = "HOST",
+        help = "Another host that a redirect may lead to, repeatable"
+    )]
+    pub allowed_hosts: Vec<String>,
+    #[arg(
+        long = "trusted-key",
+        value_name = "ed25519:HEX",
+        help = "Trust this public key for this pull, in addition to trust.keys, repeatable"
+    )]
+    pub trusted_keys: Vec<String>,
+    #[arg(
+        long,
+        requires = "manifest_sha256",
+        help = "Accept a pack without a trusted signature when its manifest has the given digest"
+    )]
+    pub allow_unsigned: bool,
+    #[arg(
+        long = "manifest-sha256",
+        value_name = "SHA256",
+        value_parser = parse_digest,
+        requires = "allow_unsigned",
+        help = "SHA-256 of the manifest.toml that is expected"
+    )]
+    pub manifest_sha256: Option<String>,
+    #[arg(
+        long = "cache-dir",
+        value_name = "DIR",
+        value_hint = ValueHint::DirPath,
+        help = "Keep verified downloads here and reuse them"
+    )]
+    pub cache_dir: Option<PathBuf>,
+    #[arg(long, requires = "cache_dir", help = "Use the cache only and never touch the network")]
+    pub offline: bool,
+    #[arg(long, help = "Replace a model directory that already holds files, keeping a backup")]
+    pub force: bool,
 }
 
 #[derive(Debug, Args)]

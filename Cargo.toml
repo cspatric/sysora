@@ -31,8 +31,14 @@ sysora-provider-http = { path = "crates/provider-http" }
 sysora-provider-ollama = { path = "crates/provider-ollama" }
 sysora-provider-openai = { path = "crates/provider-openai" }
 sysora-secret = { path = "crates/secret" }
+sysora-redact = { path = "crates/redact" }
+sysora-registry = { path = "crates/registry" }
+sysora-schema = { path = "crates/schema" }
 sysora-telemetry = { path = "crates/telemetry" }
+sysora-trust = { path = "crates/trust" }
 
+ed25519-compact = { version = "2.6", default-features = false, features = ["std", "opt_size"] }
+flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
 clap = { version = "4.6", features = ["derive", "env"] }
 clap_complete = "4.6"
 hmac = "0.13"
@@ -45,11 +51,12 @@ sha2 = "0.11"
 signal-hook = "0.4"
 subtle = "2.6"
 tempfile = "3.27"
+schemars = { version = "1.2", default-features = false, features = ["derive", "std"] }
+ureq = { version = "3.6", default-features = false, features = ["rustls"] }
 thiserror = "2.0"
 toml = "1.2"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "json", "std"] }
-ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
 zeroize = "1.9"
 
 [workspace.lints.rust]

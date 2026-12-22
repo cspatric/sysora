@@ -6,6 +6,7 @@ use thiserror::Error;
 
 pub const MAX_MULTIPLE: u32 = 360;
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Cadence {
@@ -30,6 +31,7 @@ impl Cadence {
     }
 }
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct SourceOverride {
@@ -48,6 +50,8 @@ impl SourceOverride {
     }
 }
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(with = "RawSchedule"))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(from = "RawSchedule")]
 pub struct ScheduleConfig {
@@ -55,6 +59,7 @@ pub struct ScheduleConfig {
     pub collectors: BTreeMap<String, SourceOverride>,
 }
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct RawSchedule {

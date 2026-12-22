@@ -38,7 +38,7 @@ assert_eq!(agent.ticks(), 1);
 2. The samples go into the `SeriesStore`, a bounded set of ring buffers, grouped by the owner that produced them.
 3. Every observer in the `Pipeline` looks at the round: thresholds, forecasts, anomaly and shift detectors, and every model that was installed with the agent. A model is one more observer, not a separate system.
 4. Findings are grouped into incidents per domain.
-5. Findings and incident changes become records and are queued for every sink, tagged with the resource the agent runs on. Each sink has its own bounded queue and its own thread.
+5. Findings and incident changes become records, are redacted, and are queued for every sink, tagged with the resource the agent runs on. Each sink has its own bounded queue and its own thread.
 6. The governor reads what the round cost the agent, and moves it to another level when a budget says so.
 7. The status file is rewritten and stale series are evicted.
 
@@ -68,6 +68,14 @@ The records of a round go to a bounded queue for each sink, `flow.sink_queue_rec
 ## History tiers and baselines
 
 `[store.tiers]` keeps 1 minute buckets for 24 hours and 10 minute buckets for 7 days for a short list of metrics, with a minimum, a maximum, a sum and a count in each bucket. At most 64 series are tiered, which takes at most 4.78 MiB. The governor suspends the tiers at the Minimal and Safe levels. `[store.baselines]` saves the tiers to a file that carries its schema and a SHA-256, atomically and without ever saving while the tiers are suspended, and loads it at start. A file that is missing, damaged or written for another schema or layout is ignored with the reason in the `history` section of the status file. `[store] owner_quota` caps the series of one source. `sysora_agent::bounds` lists every queue, buffer and cap with its limit and what happens when it is full, and a test keeps it equal to the table in `docs/budgets.md`.
+
+## Privacy and sampling
+
+Every record passes through `sysora-redact` before a sink sees it. The agent masks secrets in the summary and the label values of findings, in the member summaries and labels of incidents and in the resource values, and the incidents of the status file are masked the same way. `[privacy]` controls it, see [Configuration](../../docs/configuration.md#privacy). A record that holds nothing to mask is passed on unchanged.
+
+The status file has a `privacy` block with the two switches, the number of records that were changed and the count of masks by kind, never the masked text, and a `sampling` block with the per source counters. With `[sampling]` enabled, each observer is a source with a budget of findings per window, and findings over the budget are dropped and counted. Incident records are never sampled. `Agent::sampling()` returns the shared board, so a source that reads a high volume stream can call `offer` with its own name and its counters appear in the same block. No built-in collector produces an event stream, so with the stock agent the only source is the observers.
+
+The agent has no network sink. The egress policy of `[privacy]` is for the components that will send data off the host, and `PrivacySettings::egress` builds it.
 
 ## Recording and replay
 

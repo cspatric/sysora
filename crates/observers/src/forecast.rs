@@ -15,6 +15,7 @@ use crate::{Domain, Observer, Output, Severity, Update};
 
 const HOUR: Duration = Duration::from_secs(3_600);
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ForecastRule {
@@ -28,11 +29,14 @@ pub struct ForecastRule {
     pub min_points: usize,
     pub min_r_squared: f64,
     #[serde(with = "sysora_telemetry::duration::text")]
+    #[cfg_attr(feature = "schema", schemars(with = "String"))]
     pub min_span: Duration,
     pub estimator: Estimator,
     #[serde(with = "sysora_telemetry::duration::text")]
+    #[cfg_attr(feature = "schema", schemars(with = "String"))]
     pub warning_within: Duration,
     #[serde(with = "sysora_telemetry::duration::text")]
+    #[cfg_attr(feature = "schema", schemars(with = "String"))]
     pub critical_within: Duration,
     pub raise_after: u32,
     pub clear_after: u32,
