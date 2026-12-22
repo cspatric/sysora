@@ -51,6 +51,14 @@ impl Locations {
         Some(base.join("sysora").join("sysora.toml"))
     }
 
+    pub fn user_units(&self) -> Option<PathBuf> {
+        let base = self
+            .config_home
+            .clone()
+            .or_else(|| self.home.as_ref().map(|home| home.join(".config")))?;
+        Some(base.join("systemd").join("user"))
+    }
+
     pub fn config_candidates(&self) -> Vec<PathBuf> {
         self.user_config().into_iter().chain([Self::system_config()]).collect()
     }
@@ -112,6 +120,15 @@ mod tests {
             .map(|(name, value)| ((*name).to_owned(), PathBuf::from(value)))
             .collect();
         Locations::from_lookup(|name| table.get(name).cloned(), root)
+    }
+
+    #[test]
+    fn user_units_live_under_the_config_home_of_the_user() {
+        let home = locations(false, &[("HOME", "/home/ana")]);
+        assert_eq!(home.user_units(), Some(PathBuf::from("/home/ana/.config/systemd/user")));
+        let xdg = locations(false, &[("HOME", "/home/ana"), ("XDG_CONFIG_HOME", "/srv/ana/cfg")]);
+        assert_eq!(xdg.user_units(), Some(PathBuf::from("/srv/ana/cfg/systemd/user")));
+        assert_eq!(locations(false, &[]).user_units(), None);
     }
 
     #[test]

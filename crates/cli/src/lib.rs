@@ -16,6 +16,7 @@ mod process;
 #[cfg(feature = "intelligence")]
 mod providers;
 mod render;
+mod service;
 mod tooling;
 mod welcome;
 
@@ -27,8 +28,8 @@ pub use args::{
     HubAgentStatusArgs, HubCaseArgs, HubClientArgs, HubCommand, HubEnrollArgs, HubIncidentsArgs,
     HubJoinArgs, HubNotifyArgs, HubNotifyCommand, HubNotifyTestArgs, HubOtelArgs, HubOtelCommand,
     HubOtelTestArgs, HubRevokeArgs, HubRole, HubStartArgs, HubTenantArgs, IncidentsArgs, InitArgs,
-    InstallArgs, MethodChoice, ModelsCommand, PredictArgs, RedactArgs, ReloadArgs, SinkChoice,
-    SnapshotArgs, StopArgs,
+    InstallArgs, MethodChoice, ModelsCommand, PredictArgs, RedactArgs, ReloadArgs, ServiceCommand,
+    ServiceInstallArgs, ServiceUninstallArgs, SinkChoice, SnapshotArgs, StopArgs,
 };
 #[cfg(feature = "sign")]
 pub use commands::SignError;
@@ -42,6 +43,7 @@ pub use locations::Locations;
 pub use outcome::Outcome;
 #[cfg(feature = "intelligence")]
 pub use providers::{AgentRoleCommand, ProviderCommand};
+pub use service::ServiceError;
 #[cfg(feature = "code")]
 pub use tooling::CodeCommand;
 #[cfg(feature = "mcp")]

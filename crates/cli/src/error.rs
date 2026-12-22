@@ -11,6 +11,7 @@ use crate::commands::{InstallError, PredictError};
 use crate::control::ControlError;
 use crate::history::RecordsError;
 use crate::init::SetupError;
+use crate::service::ServiceError;
 
 #[derive(Debug, Error)]
 pub enum CliError {
@@ -42,6 +43,8 @@ pub enum CliError {
     Setup(#[from] SetupError),
     #[error(transparent)]
     Control(#[from] ControlError),
+    #[error(transparent)]
+    Service(#[from] ServiceError),
     #[error(transparent)]
     Install(#[from] InstallError),
     #[cfg(feature = "sign")]

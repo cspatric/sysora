@@ -86,6 +86,11 @@ pub enum Command {
         #[command(subcommand)]
         command: AgentCommand,
     },
+    #[command(about = "Run the agent as a systemd service of the current user, without root")]
+    Service {
+        #[command(subcommand)]
+        command: ServiceCommand,
+    },
     #[command(about = "Ask the agent to stop and wait until it has")]
     Stop(StopArgs),
     #[command(
@@ -805,6 +810,38 @@ pub enum AgentCommand {
     Start,
     #[command(about = "Ask the agent to stop and wait until it has")]
     Stop(StopArgs),
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ServiceCommand {
+    #[command(about = "Install the agent as a systemd service of this user and start it")]
+    Install(ServiceInstallArgs),
+    #[command(about = "Stop the user service and remove its unit")]
+    Uninstall(ServiceUninstallArgs),
+    #[command(about = "Show whether the user service is installed and running")]
+    Status,
+}
+
+#[derive(Debug, Args)]
+#[allow(clippy::struct_excessive_bools)]
+pub struct ServiceInstallArgs {
+    #[arg(long, help = "Print the unit and the steps and change nothing")]
+    pub dry_run: bool,
+    #[arg(long, help = "Write and enable the service but do not start it now")]
+    pub no_start: bool,
+    #[arg(long, help = "Replace a unit that this command did not write, keeping a backup")]
+    pub force: bool,
+    #[arg(
+        long,
+        help = "Also run `loginctl enable-linger`, so that the service starts at boot and survives logout"
+    )]
+    pub enable_linger: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct ServiceUninstallArgs {
+    #[arg(long, help = "Print the steps and change nothing")]
+    pub dry_run: bool,
 }
 
 #[derive(Debug, Args)]

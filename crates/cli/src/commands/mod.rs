@@ -3,7 +3,7 @@ use std::io::{self, Write};
 use sysora_telemetry::Timestamp;
 
 use crate::args::{AgentCommand, Cli, Command, ConfigCommand, ModelsCommand};
-use crate::{CliError, Context, Locations, Outcome, control, init};
+use crate::{CliError, Context, Locations, Outcome, control, init, service};
 
 mod completions;
 mod config;
@@ -34,6 +34,7 @@ pub use models::InstallError;
 pub use models::SignError;
 pub use predict::{PredictError, SelectError, SourceError};
 
+#[allow(clippy::too_many_lines)]
 pub fn execute(cli: Cli, out: &mut dyn Write, err: &mut dyn Write) -> Result<Outcome, CliError> {
     let Cli {
         config,
@@ -54,6 +55,7 @@ pub fn execute(cli: Cli, out: &mut dyn Write, err: &mut dyn Write) -> Result<Out
         Command::Agent { command: AgentCommand::Stop(args) } | Command::Stop(args) => {
             control::stop(&load()?, &args, out)
         }
+        Command::Service { command } => service::execute(&command, config.as_deref(), out),
         Command::Reload(args) => control::reload(&load()?, &args, out),
         Command::Snapshot(args) => snapshot::execute(&load()?.config, &args, out, err),
         Command::Status(args) => status::execute(&load()?.config, &args, out),

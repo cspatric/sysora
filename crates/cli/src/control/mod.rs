@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use thiserror::Error;
 
 pub(crate) use reload::reload;
-pub(crate) use start::start;
+pub(crate) use start::{ensure_status_writable, start};
 pub(crate) use stop::stop;
 
 #[derive(Debug, Error)]
