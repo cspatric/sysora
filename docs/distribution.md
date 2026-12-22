@@ -193,7 +193,7 @@ gh attestation verify "oci://ghcr.io/cspatric/sysora@sha256:<digest>" --repo csp
 
 ## Publishing to npm
 
-Each of the three packages has one published version, `0.1.0-alpha.1`, which a maintainer published by hand. The path through CI has not run. The steps below follow npm's documentation as read on 2026-12-14. npm changed its rules for tokens, two-factor authentication and staged publishing several times in 2025 and 2026, so compare each screen with the current documentation. Verify every step that mentions an npm setting.
+A maintainer published every version so far by hand. On 2026-12-22 the registry held `0.1.0-alpha.1` to `0.1.0-alpha.3` of `@sysora/cli-linux-x64`, and `0.1.0-alpha.1` only of `sysora` and `@sysora/cli-linux-arm64`, so `npm install -g sysora@next` installed `0.1.0-alpha.1` until the other two have `0.1.0-alpha.3`. The path through CI has not run. The steps below follow npm's documentation as read on 2026-12-14. npm changed its rules for tokens, two-factor authentication and staged publishing several times in 2025 and 2026, so compare each screen with the current documentation. Verify every step that mentions an npm setting.
 
 **Once, by the maintainer**
 
