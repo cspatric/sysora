@@ -277,9 +277,20 @@ mod tests {
     }
 
     #[test]
-    fn a_signature_nobody_can_check_does_not_block_an_optional_pack() {
+    fn a_signature_by_an_unknown_key_blocks_the_pack_even_when_signatures_are_optional() {
         let (dir, _) = signed_pack(true);
         let status = load(&config(dir.path()), INTERVAL, &TrustSettings::default()).status;
-        assert!(matches!(status, ModelsStatus::Loaded(_)));
+        assert!(
+            matches!(&status, ModelsStatus::Invalid { error, .. } if error.contains("does not match any of the")),
+            "{status:?}"
+        );
+    }
+
+    #[test]
+    fn a_signature_by_a_key_added_to_trust_keys_is_accepted_without_requiring_signatures() {
+        let (dir, mut trust) = signed_pack(true);
+        trust.require_signed_models = false;
+        let status = load(&config(dir.path()), INTERVAL, &trust).status;
+        assert!(matches!(status, ModelsStatus::Loaded(_)), "{status:?}");
     }
 }

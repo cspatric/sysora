@@ -51,21 +51,24 @@ impl TrustSettings {
 #[cfg(test)]
 mod tests {
     use super::{TrustProblem, TrustSettings};
+    use crate::PROJECT_KEYS;
 
     const KEY: &str = "ed25519:d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a";
 
     #[test]
-    fn the_defaults_trust_nothing_and_do_not_require_signatures() {
+    fn the_defaults_trust_only_the_project_keys_and_do_not_require_signatures() {
         let settings: TrustSettings = toml::from_str("").unwrap();
         assert_eq!(settings, TrustSettings::default());
         assert!(!settings.require_signed_models);
-        assert!(settings.keyring().unwrap().is_empty());
+        let keyring = settings.keyring().unwrap();
+        assert_eq!(keyring.keys().len(), PROJECT_KEYS.len());
+        assert!(!keyring.is_empty());
     }
 
     #[test]
     fn keys_are_parsed_checked_and_bounded() {
         let settings = TrustSettings { keys: vec![KEY.to_owned()], require_signed_models: true };
-        assert_eq!(settings.keyring().unwrap().keys().len(), 1);
+        assert_eq!(settings.keyring().unwrap().keys().len(), PROJECT_KEYS.len() + 1);
         let bad = TrustSettings {
             keys: vec![KEY.to_owned(), "nope".to_owned()],
             ..TrustSettings::default()

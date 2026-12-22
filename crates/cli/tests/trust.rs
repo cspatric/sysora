@@ -86,6 +86,64 @@ fn a_signed_pack_installs_and_verifies_with_the_trusted_key() {
     assert!(out.contains(&format!("signature ok       key {}", key().public().id())), "{out}");
 }
 
+const PROJECT_KEY_ID: &str = "9d99c37a9d7e5069";
+
+fn copy_shipped_pack(target: &Path) {
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../models/sysora-trained");
+    fs::create_dir_all(target).unwrap();
+    for entry in fs::read_dir(source).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_file() {
+            fs::copy(&path, target.join(path.file_name().unwrap())).unwrap();
+        }
+    }
+}
+
+#[test]
+fn the_pack_that_releases_ship_verifies_with_no_trust_settings_at_all() {
+    let fixture = Fixture::new();
+    let installed = fixture.root().join("installed");
+    copy_shipped_pack(&installed);
+    let models = format!("[models]\nenabled = true\ndir = \"{}\"", installed.display());
+    let config = fixture.config_with_models(&models, "");
+    let verify = sysora_with(&config, &["models", "verify"]);
+    assert_eq!(verify.status.code(), Some(0), "{}", text(&verify.stdout));
+    let out = text(&verify.stdout);
+    assert!(out.contains(&format!("signature ok       key {PROJECT_KEY_ID}")), "{out}");
+}
+
+#[test]
+fn the_pack_that_releases_ship_installs_when_signatures_are_required() {
+    let fixture = Fixture::new();
+    let installed = fixture.root().join("installed");
+    let source = fixture.root().join("source");
+    copy_shipped_pack(&source);
+    let config = config(&fixture, &installed, true, &[]);
+    let output = sysora_with(&config, &["models", "install", source.to_str().unwrap()]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert!(
+        text(&output.stdout).contains(&format!("signed by key {PROJECT_KEY_ID}")),
+        "{}",
+        text(&output.stdout)
+    );
+    assert!(installed.join("manifest.toml.sig").exists());
+}
+
+#[test]
+fn a_shipped_pack_with_an_edited_manifest_is_refused_when_signatures_are_required() {
+    let fixture = Fixture::new();
+    let installed = fixture.root().join("installed");
+    let source = fixture.root().join("source");
+    copy_shipped_pack(&source);
+    let mut manifest = fs::read(source.join("manifest.toml")).unwrap();
+    manifest.push(b'\n');
+    fs::write(source.join("manifest.toml"), manifest).unwrap();
+    let config = config(&fixture, &installed, true, &[]);
+    let output = sysora_with(&config, &["models", "install", source.to_str().unwrap()]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(!installed.exists());
+}
+
 #[test]
 fn a_required_signature_refuses_an_unsigned_pack_and_writes_nothing() {
     let fixture = Fixture::new();
@@ -109,7 +167,12 @@ fn a_signature_by_an_untrusted_key_or_over_other_bytes_is_refused() {
     let config = config(&fixture, &installed, false, &[key().public().to_string()]);
     let output = sysora_with(&config, &["models", "install", foreign.to_str().unwrap()]);
     assert_eq!(output.status.code(), Some(1));
-    assert!(text(&output.stderr).contains("does not match any of the 1 trusted keys"));
+    let trusted = sysora_trust::PROJECT_KEYS.len() + 1;
+    assert!(
+        text(&output.stderr).contains(&format!("does not match any of the {trusted} trusted keys")),
+        "{}",
+        text(&output.stderr)
+    );
     assert!(!installed.exists());
 
     let tampered = fixture.root().join("tampered");

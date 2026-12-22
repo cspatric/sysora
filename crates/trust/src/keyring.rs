@@ -5,7 +5,8 @@ use crate::hex;
 use crate::key::{KeyId, PublicKey};
 
 pub const SIGNATURE_BYTES: usize = 64;
-pub const PROJECT_KEYS: &[&str] = &[];
+pub const PROJECT_KEYS: &[&str] =
+    &["ed25519:e7b29ec01bb40d7c575cd4f86d90eb08748e44b41063a4e84b558d02add5ebc7"];
 const MAX_SIGNATURE_TEXT: usize = 512;
 
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
@@ -105,9 +106,11 @@ mod tests {
     }
 
     #[test]
-    fn duplicates_collapse_and_the_project_keyring_is_empty_until_a_key_is_published() {
+    fn duplicates_collapse_and_the_project_keyring_lists_the_published_keys() {
         assert_eq!(ring(&[KEY, KEY]).keys().len(), 1);
-        assert!(Keyring::project().is_empty());
+        let project = Keyring::project();
+        assert!(!project.is_empty());
+        assert_eq!(project.keys().len(), super::PROJECT_KEYS.len());
     }
 
     #[test]
