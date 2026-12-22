@@ -1412,6 +1412,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "sysora-console"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "rustix",
+ "serde_json",
+ "sha2",
+ "sysora-agent",
+ "sysora-cognition",
+ "sysora-host",
+ "sysora-hub",
+ "sysora-observers",
+ "sysora-protocol",
+ "sysora-sdk",
+ "sysora-telemetry",
+ "sysora-transport",
+ "sysora-uplink",
+ "tempfile",
+ "thiserror",
+ "tracing",
+]
+
+[[package]]
 name = "sysora-event-engine"
 version = "0.1.0-alpha.3"
 dependencies = [
