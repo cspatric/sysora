@@ -60,10 +60,12 @@ assert_eq!(finding.summary, "Memory usage is high: mem.used_percent is 93 (above
 | Observer | Question it answers | Main knobs |
 | --- | --- | --- |
 | `ThresholdObserver` | Is the latest value, the increase since the last round or, for `onset`, a reading that just got worse, past a limit? | `comparison`, `warning`, `critical`, `signal` (`latest`, `delta` or `onset`), `labels` |
-| `ForecastObserver` | At the current trend, when will the series reach a limit? A `robust` estimator adds a range that is labeled uncalibrated | `limit`, `warning_within`, `critical_within`, `min_r_squared`, `window`, `estimator`, `min_span` |
+| `ForecastObserver` | At the current trend, when will the series reach a limit? The `robust` and `damped` estimators add a range that is labeled uncalibrated, and `history = "tiered"` reads the retention tiers of the store | `limit`, `warning_within`, `critical_within`, `min_r_squared`, `window`, `estimator`, `min_span`, `history`, `lookback` |
 | `AnomalyObserver` | Is the newest value far from the median of recent history, measured in robust deviations? | `warning_z`, `critical_z`, `direction`, `min_scale`, `window` |
 | `ShiftObserver` | Has the level moved and stayed moved? A CUSUM over the most recent points against an older baseline. | `baseline`, `recent`, `drift`, `warning_h`, `critical_h`, `direction` |
 | `ModelObserver` | What does a small trained model say about a window of features? | the model's manifest: `window`, `features`, `thresholds` |
+
+The forecast rules and the command `sysora predict` share one forecasting core, the `trend` module: `trend::forecast` turns a history and a `Target` into an `Answer` that is either a prediction with a range and a confidence label or a named refusal such as `insufficient_history`, `series_reset` or `gap_too_large`. The core fits a robust or a damped trend, removes a daily pattern when two days allow it, and is documented and measured in `docs/observers.md` and `docs/evaluation.md`.
 
 The anomaly and shift detectors use the median and the median absolute deviation, so a few outliers in the baseline do not hide the next one. `min_scale` is the smallest deviation worth caring about, and it keeps a perfectly flat series from turning noise into an alarm.
 

@@ -250,6 +250,10 @@ impl TierStore {
         self.config.metrics.contains(name)
     }
 
+    pub fn track(&mut self, name: &str) -> bool {
+        self.config.metrics.insert(name.to_owned())
+    }
+
     pub fn record(&mut self, key: &SeriesKey, point: Point) -> TierOutcome {
         if !self.tracks(key.name()) {
             return TierOutcome::NotTracked;
@@ -513,6 +517,17 @@ mod tests {
         assert_eq!(tiers.series_count(), 1);
         assert!(tiers.tracks("kept"));
         assert!(!tiers.tracks("other"));
+    }
+
+    #[test]
+    fn a_metric_added_with_track_is_kept_from_then_on_and_only_once() {
+        let mut tiers = store(&["kept"]);
+        assert_eq!(tiers.record(&key("later"), point(0, 1.0)), TierOutcome::NotTracked);
+        assert!(tiers.track("later"));
+        assert!(!tiers.track("later"));
+        assert!(tiers.tracks("later"));
+        assert_eq!(tiers.record(&key("later"), point(60, 2.0)), TierOutcome::Recorded);
+        assert_eq!(tiers.buckets(&key("later"), 0).len(), 1);
     }
 
     #[test]

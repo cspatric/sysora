@@ -6,6 +6,8 @@ The version is `0.1.0-alpha.3`, a pre-release. Install it with `npm install -g s
 
 This page describes the repository. These came in `0.1.0-alpha.2`, and the `0.1.0-alpha.1` binaries do not have them: the commands `init`, `agent start`, `agent stop`, `stop`, `incidents`, `diagnose`, `models install` and `completions`, the first-run menu, the user configuration file, exit code 130, the `pid` field of the status file, and the `[info]` line that `doctor` prints when no configuration file exists.
 
+The command `predict` and exit code 3 are newer than `0.1.0-alpha.3`, and the binaries of that release do not have them.
+
 ## Conventions
 
 ```text
@@ -23,6 +25,7 @@ sysora [--config <PATH>] <COMMAND>
 | `0` | Success. |
 | `1` | Failure: a failed check, an unhealthy agent, an invalid configuration, an unreadable status file, a setup that could not write its file, an agent that could not be started or stopped, an incident that does not exist, a model pack that could not be installed. |
 | `2` | Usage error: an unknown flag, a bad value, or no command. |
+| `3` | `predict` only: at least one forecast series reaches its limit within the horizon, by its median. A script can stop on it. |
 | `130` | Interrupted: the setup of `init`, or the welcome menu, was cancelled with Esc or Ctrl-C or ended by SIGINT, SIGTERM or SIGHUP. Nothing was written. [`diagnose`](#diagnose) also exits with 130 when SIGINT or SIGTERM stops it early, after it has printed the report of the rounds that ran. |
 
 ## Commands
@@ -56,6 +59,7 @@ sysora [--config <PATH>] <COMMAND>
 | [`redact`](#redact) | Mask secrets in text from standard input. |
 | [`replay`](#replay-and-trace) | Run the analysis again over a recorded trace. |
 | [`trace`](#replay-and-trace) | Summarise a recorded trace. |
+| [`predict`](#predict) | Forecast when a series reaches its limit, from a recorded trace. |
 | [`hub`](#hub) | Run the Hub, operate it, or enroll this host with one. |
 
 | [`code`](#code) | Read a repository: search, symbols, outline, blame, log, discovery. Needs the `code` feature. |
@@ -1167,6 +1171,196 @@ $ sysora trace TRACE [--format text|json]
 `trace` prints the header of a trace and counts its rounds, series, values and interruptions. With `--format json` it prints the same as one JSON object.
 
 Both exit 1 with `error: <message>`. The message names the file only when it cannot be read, as in `cannot read <path>: <cause>`. A damaged record, a second header and a reference to a series that the trace never declared are reported with their line number, as in `line 3 is not a valid trace line: <cause>`. An empty trace, a first line that is not a header and a schema that this build does not read are reported without the file name or a line. A last line cut short, which is what a crash leaves, is not an error: the rounds before it are used and the output says so.
+
+## `predict`
+
+```console
+$ sysora predict [--trace <PATH>] [--records <PATH>]... [--series <PATTERN>]... [--mount <MOUNT>]...
+                 [--horizon <DURATION>] [--lookback <DURATION>] [--limit <VALUE>]
+                 [--method auto|robust|damped] [--format text|json]
+```
+
+`predict` answers one question about a recorded history: when will each series reach its limit, and how sure is that? It reads a trace written by the [recorder](recording.md), fits the recent history of each selected series with [the forecasting core](observers.md#the-forecasting-core) that the `forecast` observer of the agent uses, and prints the time to the limit with a range and a confidence label, or the reason it has no answer. A refusal is a named state. It is never a zero or a guess.
+
+It starts no collector, needs no running agent and writes nothing. It reads the trace, the records files you name and, only to explain a missing series, the status file. Its notion of now is the time of the last round in the trace, not the clock, so the same trace always gives the same answer, and a trace that ended last week is read as of last week. [ADR 0054](adr/0054-sysora-predict-reads-a-recorded-trace-and-never-starts-a-collector.md) records why.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--trace <PATH>` | the recorder path of the configuration | A trace file, or a directory that holds `trace.jsonl`. The rotated files next to it, `trace.jsonl.1` and the like, are read too, oldest first. With no option and the recorder off in the configuration, it exits 1 and says so. |
+| `--records <PATH>` | none | A records file of a file sink. It can be given more than once. It adds what the `forecast` rules of the agent said about each series, see [what the agent said](#what-the-agent-said). |
+| `--series <PATTERN>` | the series that can run out, see below | A metric name. `*` matches any run of characters, so `fs.*` is every metric that starts with `fs.`. It can be given more than once, up to 32 patterns of up to 128 bytes, with letters, digits, `_`, `.` and `*`. |
+| `--mount <MOUNT>` | every mount | Keep only the file system series of this mount. It can be given more than once, up to 32. A series that has no mount label, such as `mem.available_bytes`, is kept. |
+| `--horizon <DURATION>` | `24h` | How far past the end of the history to look, from `1m` to `30d`. |
+| `--lookback <DURATION>` | four times the horizon, between `1h` and `7d` | How much history to fit, from `10m` to `7d`. |
+| `--limit <VALUE>` | the built-in limit of each metric | The limit to forecast against, for one metric. A number in the unit of the metric, or with a unit that fits it: `0`, `5GiB`, `500 MB` or `90%`. Bytes take `B`, `KB`, `MB`, `GB`, `TB` and `KiB`, `MiB`, `GiB`, `TiB`, and a percentage takes `%`. It is an error to give it when the selection holds more than one metric. |
+| `--method <METHOD>` | `auto` | The trend model: `auto`, `robust` or `damped`. `auto` fits the robust trend, removes a daily pattern when the history has two full days to learn it from and the pattern takes out enough noise, and switches to the damped trend only when the series is clearly slowing down. |
+| `--format <FORMAT>` | `text` | `text` or `json`. |
+| `--json` | off | The same as `--format json`. It conflicts with `--format`. |
+
+A value out of range is a usage error with exit 2, as in `invalid value '10s' for '--horizon <DURATION>': 10s is not in 1m..=30d`.
+
+Without `--series` it takes the five series that can run out: `fs.avail_bytes`, `fs.inodes_used_percent`, `mem.available_bytes`, `swap.used_percent` and `cgroup.memory_used_percent`. Any other metric can be named. A metric that has no built-in limit needs `--limit`, and without it the state is `limit_unknown`. The built-in limits are:
+
+| Metric | Limit | Heading |
+| --- | --- | --- |
+| `fs.avail_bytes`, `mem.available_bytes` | 0 | falling |
+| `fs.used_percent`, `fs.inodes_used_percent`, `mem.used_percent`, `swap.used_percent`, `cgroup.memory_used_percent`, `cgroup.pids_used_percent`, `kernel.tasks_percent`, `kernel.conntrack_percent`, `kernel.file_handles_percent` | 100 | rising |
+
+### How it reads the history
+
+It rebuilds each series in the same kind of bounded store the agent keeps, raw samples plus the one minute and ten minute [retention tiers](configuration.md#storetiers), with a raw ring of 4,320 samples where the default of the agent is 360. A series that is shorter than the raw ring is read in raw samples whatever the lookback is. When the raw ring has dropped samples and the lookback is longer than what it still holds, the finest tier that covers the lookback is read instead, which is how a seven day lookback stays cheap, as [ADR 0053](adr/0053-forecasts-read-the-retention-tiers-after-the-raw-ring-drops-a-point.md) decides. The `BASIS` column of the report says which one was used.
+
+The reading is bounded. It reads at most 1 GiB of trace files, 256 series, 4,320 raw samples per series, and remembers at most 64 mounts. A trace over the byte limit is an error, and series past the limit are counted in a note and left out.
+
+### Reading the report
+
+The values here are from a synthetic trace of 12 hours at one round a minute, where available memory falls steadily, the file system fills slowly, inode use is flat, swap is unused and no cgroup memory series was recorded. The records file is the output of `sysora replay` over the same trace.
+
+```console
+$ sysora predict --trace trace.jsonl --records records.jsonl
+```
+
+```text
+history   1 file, 720 rounds, 2026-12-20 06:00:00Z to 2026-12-20 17:59:00Z, sampled every 1m
+forecast  up to 1d ahead of the end of the history, fitting the last 4d, method auto
+
+SERIES                                                                  STATE                          NOW        LIMIT   TIME TO LIMIT  RANGE                        CONFIDENCE                                     BASIS
+fs.avail_bytes{device="/dev/vdb1",fstype="ext4",mount="/data"}          not_exhausting_within_horizon  60.8 GiB   0 B     1d 14h 1m 35s  1d 14h 30s to 1d 14h 2m 38s  medium, far beyond the window that was fitted  theil_sen over 11h 59m (720 points, raw samples)
+fs.inodes_used_percent{device="/dev/vdb1",fstype="ext4",mount="/data"}  no_trend                       12.0%      100.0%  -              -                            -                                              theil_sen over 11h 59m (720 points, raw samples)
+mem.available_bytes                                                     forecast                       461.4 MiB  0 B     42m 54s        42m 16s to 43m 32s           high                                           theil_sen over 11h 59m (720 points, raw samples)
+swap.used_percent                                                       no_trend                       0.0%       100.0%  -              -                            -                                              theil_sen over 11h 59m (720 points, raw samples)
+cgroup.memory_used_percent                                              series_missing                 -          -       -              -                            -                                              -
+
+why
+  fs.avail_bytes{device="/dev/vdb1",fstype="ext4",mount="/data"}: reaches the limit in about 1d 14h 1m 35s, range 1d 14h 30s to 1d 14h 2m 38s, which is after the horizon
+  fs.inodes_used_percent{device="/dev/vdb1",fstype="ext4",mount="/data"}: the slope is between -0.00013% per hour and 0.00052% per hour, a range that includes zero, so there is no trend to extrapolate
+  swap.used_percent: the series is constant over the window
+  cgroup.memory_used_percent: the trace holds no samples named cgroup.memory_used_percent and there is no status file to say why
+
+what the agent said, from the records
+  mem.available_bytes: memory.exhaustion_forecast raised warning at 2026-12-20 17:47:00Z: Available memory will run out: mem.available_bytes will reach 0 in about 54m
+
+1 of 5 series forecast to reach their limit within the horizon
+```
+
+The machine that ran this has no status file, so the command also printed a note on stderr:
+
+```text
+note: the status file cannot explain the missing series: cannot read /run/sysora/status.json: No such file or directory (os error 2)
+```
+
+- **history.** The files read, the rounds in them, the first and the last time, and the interval between rounds. It adds `the last line was cut short and ignored` when a crash left a partial last line.
+- **forecast.** The horizon, how much history was fitted, and the method.
+- **SERIES.** The metric with its labels, as in the trace, sorted by name. A pattern that matched nothing is listed as typed.
+- **STATE.** What the core could say, see [the states](#the-states). `forecast (possible)` marks a series whose median time is after the horizon but whose earliest end of the range is inside it.
+- **NOW.** The value of the fitted trend at the end of the history. It is close to the last sample but is not the last sample.
+- **LIMIT.** The limit that was used.
+- **TIME TO LIMIT.** The median time until the series reaches the limit, counted from the end of the history.
+- **RANGE.** The range of that time. It is meant to hold the truth about 80% of the time and is not a calibrated probability: on a clean straight line it is wider than needed, and on series with steps, cycles or growth it can be wrong, see [the backtest](evaluation.md#forecast-backtest). `or later` means the slow end of the range does not reach the limit.
+- **CONFIDENCE.** `high`, `medium` or `low`, with the reasons when the label was lowered: `accelerating`, the series is speeding up so a straight line is optimistic; `level off the line`, the newest values sit away from the fitted line; `far beyond the window that was fitted`, the time to the limit is more than three times the history that was fitted. `wide range` explains a `low` with no other reason. The label orders the quality of the estimate. It is not a probability.
+- **BASIS.** The model, `theil_sen` for the robust trend or `damped_trend`, the span of history fitted, the points in it, and where they came from: `raw samples`, `1m tier` or `10m tier`.
+- **why.** One line for each series that needs it: a trend that is not exhausting, a range that includes zero, the reason a series has no answer, or the daily pattern that was removed.
+- **what the agent said, from the records.** Only with `--records`, see below.
+- **Last line.** The number of series whose median time is inside the horizon, which is what the exit code reports.
+
+A shorter horizon changes the answer, because the question changes. The same memory series, asked about the next 30 minutes:
+
+```console
+$ sysora predict --trace trace.jsonl --series 'mem.*' --horizon 30m
+```
+
+```text
+history   1 file, 720 rounds, 2026-12-20 06:00:00Z to 2026-12-20 17:59:00Z, sampled every 1m
+forecast  up to 30m ahead of the end of the history, fitting the last 2h, method auto
+
+SERIES               STATE                          NOW        LIMIT  TIME TO LIMIT  RANGE              CONFIDENCE  BASIS
+mem.available_bytes  not_exhausting_within_horizon  461.4 MiB  0 B    42m 54s        42m 42s to 43m 6s  high        theil_sen over 2h (121 points, raw samples)
+
+why
+  mem.available_bytes: reaches the limit in about 42m 54s, range 42m 42s to 43m 6s, which is after the horizon
+
+0 of 1 series forecast to reach their limit within the horizon
+```
+
+`--limit` replaces the built-in limit of one metric. Here the question is when the file system would have less than 10 GiB free, with the robust model and two days of horizon:
+
+```console
+$ sysora predict --trace trace.jsonl --series fs.avail_bytes --mount /data --limit 10GiB --horizon 2d --method robust
+```
+
+```text
+history   1 file, 720 rounds, 2026-12-20 06:00:00Z to 2026-12-20 17:59:00Z, sampled every 1m
+forecast  up to 2d ahead of the end of the history, fitting the last 7d, method robust
+
+SERIES                                                          STATE     NOW       LIMIT     TIME TO LIMIT  RANGE                           CONFIDENCE  BASIS
+fs.avail_bytes{device="/dev/vdb1",fstype="ext4",mount="/data"}  forecast  60.8 GiB  10.0 GiB  1d 7h 46m 31s  1d 7h 45m 30s to 1d 7h 47m 29s  high        theil_sen over 11h 59m (720 points, raw samples)
+
+1 of 1 series forecast to reach their limit within the horizon
+```
+
+### The states
+
+| State | Meaning |
+| --- | --- |
+| `forecast` | The series is heading for its limit and the median time is inside the horizon. This is the state that makes the exit code 3. |
+| `not_exhausting_within_horizon` | The series does not reach its limit inside the horizon. The `why` line says whether it is moving away from the limit, levelling off short of it at an asymptote, or reaches it only after the horizon, and when. |
+| `no_trend` | The series is constant over the window, or the range of its slope includes zero, so nothing is extrapolated. A slope that cannot be told from zero is not a trend, and the value at the end of the horizon is the level, not a line. |
+| `limit_reached` | The series is already past its limit, and says by how much. |
+| `limit_unknown` | The metric has no built-in limit and `--limit` was not given. The slope is shown, with its range. |
+| `insufficient_history` | The history after the last interruption holds fewer than 30 points or less than 30 minutes. The line says how many points and how much time were found and needed. |
+| `series_reset` | A counter reset or a clock step interrupted the series, and what follows it is too short. Only the history after the interruption is ever used. |
+| `gap_too_large` | A gap of more than six times the usual step splits the history and what follows it is too short, or the newest sample is older than that before the end of the history, so the series stopped and a line through it would be a guess. |
+| `not_finite` | A value in the history is not a finite number. |
+| `series_missing` | No series in the trace matches the pattern. The `missing.cause` says why, see below. |
+
+A forecast that crosses the limit does not stop there: `at_horizon` in the JSON is the straight projection to the end of the horizon, past the limit if the series crosses it.
+
+### Why a series is missing
+
+A pattern that matches no series is listed with the state `series_missing`, and `predict` reads the status file of the agent, the one in the configuration, to say why. The cause is one of:
+
+| Cause | Meaning |
+| --- | --- |
+| `collector_unsupported`, `collector_denied`, `collector_disabled`, `collector_stuck` | The status file reports that the collector, or the signal, that produces the metric is in that state, with its reason and since when. |
+| `not_recorded` | The collector is degraded or available, but this trace has no samples named so: the recording may predate it, or this host does not produce it. |
+| `not_in_trace` | The trace holds no samples with that name and the status file does not explain it, or there is no status file. |
+| `no_series_on_mounts` | The trace has the metric, but only for mounts that `--mount` left out. The line lists the mounts it has. |
+
+When the status file cannot be read, a note on stderr says so, and the cause is `not_in_trace`. The status file describes the host where `predict` runs. For a trace that was recorded on another host, a cause that comes from it may not apply to the host of the trace.
+
+### What the agent said
+
+`--records` points at a records file of a file sink. For each series, `predict` then shows the latest finding of each rule of the `forecast` observer: the rule, its phase, its severity, when it happened and its summary. The agent raises a finding only inside the warning and critical times of its rule, and the shipped memory rule warns at one hour, so a forecast that looks further ahead can be earlier than the agent. It reads at most 4,096 findings and says so when there are more. A records file that does not exist, or one that holds no finding of the `forecast` observer, is a note on stderr.
+
+### The JSON report
+
+`--format json` prints one object: `history` (`files`, `rounds`, `from` and `to` in Unix milliseconds, `interval_seconds`, `truncated`), `horizon_seconds`, `lookback_seconds`, `method`, `series`, `exhausting_within_horizon` and `notes`. Each entry of `series` has `series`, `metric`, `labels`, `unit`, `state`, `detail`, `limit` (`value`, `source` as `built_in` or `option`, `heading`), `as_of`, `prediction`, `unfitted`, `missing` and, for a series that has findings in a `--records` file, `agent`.
+
+`prediction` is null when there is no fit. When there is one it holds `model`, `window` (`from`, `to`, `span_seconds`, `points`, `fitted_points`, `source` as `raw` or `tier`, `resolution_seconds`, `bounded_by`, `gap`), `samples`, `effective_samples`, `level`, `slope` (`per_second`, `low`, `high`), `residual_scale`, `limit`, `at_horizon` (`median`, `low`, `high`), `verdict`, `curvature`, `seasonality` and `assurance` (`confidence`, `relative_width`, `effective_samples`, `downgrades`). The `verdict` has the same `state` as the report, and for a forecast `time` (`median_seconds`, `earliest_seconds`, `latest_seconds`, which is null when the range is open) and `reach` as `within` or `possible`. For a series with no fit, `unfitted` holds the state and the counts that were found and needed, and for a missing series `missing` holds the `cause`, the `collector`, the `capability`, the `reason` and `since`.
+
+A series that is constant, and one that is missing, as the command prints them:
+
+```json
+{"series":"swap.used_percent","metric":"swap.used_percent","labels":{},"unit":"percent","state":"no_trend","detail":"the series is constant over the window","limit":{"value":100.0,"source":"built_in","heading":"rising"},"as_of":1797789540000,"prediction":{"model":"theil_sen","window":{"from":1797746400000,"to":1797789540000,"span_seconds":43140.0,"points":720,"fitted_points":128,"source":"raw","resolution_seconds":0,"bounded_by":null,"gap":null},"samples":720,"effective_samples":128.0,"level":0.0,"slope":{"per_second":0.0,"low":0.0,"high":0.0},"residual_scale":0.0,"limit":100.0,"at_horizon":{"median":0.0,"low":0.0,"high":0.0},"verdict":{"state":"no_trend","reason":"constant"},"curvature":"none","seasonality":{"state":"fewer_than_two_periods","span_seconds":43140.0},"assurance":null},"unfitted":null,"missing":null}
+{"series":"cgroup.memory_used_percent","metric":"cgroup.memory_used_percent","labels":{},"unit":null,"state":"series_missing","detail":"the trace holds no samples named cgroup.memory_used_percent and there is no status file to say why","limit":null,"as_of":null,"prediction":null,"unfitted":null,"missing":{"cause":"not_in_trace","collector":"cgroup","capability":null,"reason":null,"since":null}}
+```
+
+### Exit codes and errors
+
+`predict` exits 0 when it ran and no series has its median time inside the horizon, 3 when at least one has, and 1 when it could not run: no trace to read, a trace over the byte limit or one that cannot be read or is not a trace, a `--limit` that is given with more than one metric or whose unit does not fit the metric, or a pattern or mount that is not valid. Whatever the findings, a series with no answer does not change the code. It exits 2 for a usage error. It installs no signal handler, so Ctrl-C ends it as it ends any process.
+
+```text
+error: there is no trace at nothere.jsonl
+error: --limit gives one number but the selection holds 4 metrics (fs.avail_bytes, fs.inodes_used_percent, mem.available_bytes, swap.used_percent), name one with --series
+```
+
+### What it does not do
+
+- It does not read the live host. It forecasts a recorded history, so a trace that is short, interrupted or flat says so with a state and not with a number.
+- It does not know the future. A forecast is a line through the recent past. A step, a clean-up or a growth that speeds up is not in the past, and the [backtest](evaluation.md#forecast-backtest) shows where that fails.
+- It does not run a model of the pack. No trained model forecasts a series in this release, see [models.md](models.md#predictor), and `--method` only chooses among the statistical trend models.
+- It does not change the rules of the agent. The shipped `forecast` rules keep their estimator and their window.
+- It writes no file, opens no port and runs no command.
 
 ## `hub`
 

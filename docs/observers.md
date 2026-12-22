@@ -152,12 +152,15 @@ The pipeline sums the outcomes per observer, and `sysora status` shows them as `
 
 ## Exhaustion forecasts
 
-A forecast rule estimates when a series reaches its `limit`. The rule chooses an estimator with `estimator`, and the default is the one of every earlier release, so a rule that says nothing behaves as before.
+A forecast rule estimates when a series reaches its `limit`. The rule chooses an estimator with `estimator`, and the default is the one of every earlier release, so a rule that says nothing behaves as before. `sysora predict` asks the same question of a recorded trace, with the same code, see [The forecasting core](#the-forecasting-core).
 
 | Estimator | What it fits | What it answers besides the time | When it stays quiet |
 | --- | --- | --- | --- |
 | `least_squares` | A line through the newest `window` points by least squares | Nothing | The fit is below `min_r_squared`, or the line does not head for the limit |
-| `robust` | The Theil–Sen line: the median of the slopes between all pairs of points, over at most 128 points, a longer window being thinned to the median of equal buckets | An earliest and a latest time, from the 80% range of that slope (the rank interval of Sen, widened for the lag-one autocorrelation of the residuals) | The 80% range of the slope reaches zero or the wrong side of it, or the median slope does not head for the limit |
+| `robust` | The Theil–Sen line: the median of the slopes between all pairs of points, over at most 128 points, a longer window being thinned to the median of equal buckets | An earliest and a latest time, from the 80% range of that slope (the rank interval of Sen, widened for the lag-one autocorrelation of the residuals) and the uncertainty of the current level | The 80% range of the slope reaches zero or the wrong side of it, or the median slope does not head for the limit |
+| `damped` | A damped trend (Holt), fitted by a search over its three parameters on at most 128 cells: a trend that slows down, so a series that levels off is not read as one that fills | The same range, and the level the series levels off at when it will not reach the limit | The series levels off short of the limit, or the range of the slope reaches zero |
+
+A rule reads the newest `window` raw points of the store. With `history = "tiered"` it reads the last `lookback` from the retention tiers once the raw ring has dropped a point, as [Configuration](configuration.md#forecast-rules) describes and [ADR 0053](adr/0053-forecasts-read-the-retention-tiers-after-the-raw-ring-drops-a-point.md) decides. The shipped rules keep `least_squares` on raw points.
 
 A forecast ends in one of five states, and the rule never turns a missing answer into a number.
 
@@ -178,38 +181,79 @@ The experiment E5 of the [research plan](research-plan.md#e5-exhaustion-forecast
 | Candidate | History it reads |
 | --- | --- |
 | v0.1 | `least_squares` on 30 minutes at 10 seconds, with the shipped storage rule: `min_points` 60, `min_r_squared` 0.9 |
-| robust on the store | `robust` on one hour at 10 seconds, the longest history the store keeps today |
-| robust on a tier | `robust` on 6 hours of one-minute means, which the test computes and the agent does not keep yet |
+| robust on the store | `robust` on one hour at 10 seconds, the raw ring of a series at the default of 360 points |
+| robust on a tier | `robust` on 6 hours of one-minute means, which the test computes from the raw samples and which the one-minute [retention tier](configuration.md#storetiers) of the agent keeps |
 
 Median relative error of the predicted time, and how many of the 160 cases per lead got a time:
 
 | Noise | Candidate | 1 h lead | 6 h lead | 24 h lead |
 | --- | --- | --- | --- | --- |
 | Quiet | v0.1 | 9% (93) | 44% (94) | 44% (95) |
-| Quiet | robust on the store | 4% (115) | 35% (114) | 32% (111) |
+| Quiet | robust on the store | 4% (119) | 35% (117) | 31% (116) |
 | Quiet | robust on a tier | 3% (148) | 1% (159) | 1% (158) |
 | Noisy | v0.1 | 100% (3) | 100% (2) | 100% (1) |
-| Noisy | robust on the store | 17% (110) | 38% (111) | 41% (105) |
+| Noisy | robust on the store | 17% (118) | 37% (117) | 40% (110) |
 | Noisy | robust on a tier | 11% (153) | 3% (158) | 2% (158) |
 
-Coverage of the range, in percent of the cases that got one, at the 1, 6 and 24 hour leads: robust on the store 93, 69 and 68 (quiet) and 94, 70 and 72 (noisy), robust on a tier 51, 89 and 94 (quiet) and 48, 92 and 96 (noisy).
+Coverage of the range, in percent of the cases that got one, at the 1, 6 and 24 hour leads: robust on the store 90, 60 and 59 (quiet) and 90, 61 and 57 (noisy), robust on a tier 100, 91 and 92 (quiet) and 100, 92 and 94 (noisy). The range is built to hold the truth 80% of the time, so a tier that covers 91% to 100% is wider than it needs to be, and the raw ring that covers 57% to 61% at the longer leads is narrower than it claims.
 
-False alarm episodes per fixture host-month, averaged over the five families that never fill the resource, with an episode raised after two evaluations two minutes apart: 40, 39 and 30 for v0.1, robust on the store and robust on a tier at the quiet noise, and 95, 49 and 30 at the noisy one. In every case the bounded rotation sawtooth gives most of them, 134 per month for each candidate at the quiet noise, because a ramp that resets before the disk fills looks like a fill to any trend over six hours or less.
+False alarm episodes per fixture host-month, averaged over the five families that never fill the resource, with an episode raised after two evaluations two minutes apart: 40, 39 and 30 for v0.1, robust on the store and robust on a tier at the quiet noise, and 95, 49 and 30 at the noisy one. In every case the bounded rotation sawtooth gives most of them, 134 or 135 per month for each candidate at the quiet noise, because a ramp that resets before the disk fills looks like a fill to any trend over six hours or less.
 
 Read against the acceptance criterion of E5, and only on these fixtures:
 
 - **Error.** Robust on a tier has at least 25% lower median error than v0.1 at every lead, at both noise levels. Robust on the store has it at the noisy level and not at the quiet one, where its error at the 6 hour lead is 22% lower. At the noisy level v0.1 answers 1 to 3 cases of 160, because its fit gate of 0.9 over 30 minutes of noisy data is rarely met, so that margin says more about the gate than about the estimator.
 - **False alarms.** At least half fewer than v0.1 only for robust on a tier at the noisy level (30 against 95). At the quiet level it is 26% fewer.
-- **Coverage.** No candidate covers between 75% and 85% of the cases at every lead, so the range keeps its label uncalibrated, whatever the fixture says for a single lead.
+- **Coverage.** No candidate covers between 75% and 85% of the cases at every lead: the tier is above it and the raw ring is below it at the 6 and 24 hour leads. The range keeps its label uncalibrated, whatever the fixture says for a single lead.
 - **Where it fails.** The sawtooth and steps families remain the hard cases. On the sawtooth, robust on a tier has a median error of 26% to 100%, depending on the lead and the noise, and on steps the one-hour history of the store holds too few of them to give a time in most cases.
 
-None of this is a measurement on a real host. The fixtures are written for this test, the noise level is an assumption that decides whether v0.1 answers at all, no recorded trace and no public trace was used, and the one-minute tier does not exist in the agent. The default of every forecast rule stays `least_squares`. The damped trend and the quantile network that E5 lists as candidates were not built. To repeat the run, which takes about four minutes in release mode:
+None of this is a measurement on a real host. The fixtures are written for this test, the noise level is an assumption that decides whether v0.1 answers at all, and no recorded trace and no public trace was used. The test computes the one-minute means itself, so it does not exercise the tier of the agent. The [forecast backtest](evaluation.md#forecast-backtest) runs the shipped code through the real store and the tiers, on synthetic series and on recordings. The default of every forecast rule stays `least_squares`. The damped trend is built and is measured in the backtest. The quantile network that E5 lists as a candidate was not built. To repeat the run, which takes about four minutes in release mode:
 
 ```sh
 cargo test --release -p sysora-observers --test exhaustion_e5 -- --ignored --nocapture
 ```
 
 A smaller run of the same code is part of the normal test suite and checks that the experiment is reproducible, that the criterion is applied as the plan states it, and that every candidate finds the exact time on a noise-free line.
+
+## The forecasting core
+
+The `trend` module of the `sysora-observers` crate is the one piece of code that answers "when does this series reach its limit, and how sure is that?". A forecast rule calls it to decide whether to raise a finding, and [`sysora predict`](cli.md#predict) calls it to print the answer for a recorded trace. Because both call the same functions, they agree on the same history, and a randomized test of 300 series compares the projection of a rule with the forecast of the core to one part in a billion. [ADR 0052](adr/0052-one-forecasting-core-serves-the-detectors-and-predict.md) records the decision.
+
+### What it answers
+
+The core returns one of nine answers and never a number it cannot back. Five come with a fit: `forecast`, `not_exhausting_within_horizon`, `no_trend`, `limit_reached` and `limit_unknown`. Four are refusals that carry the counts behind them: `insufficient_history`, `series_reset`, `gap_too_large` and `not_finite`. `sysora predict` adds a tenth, `series_missing`, for a pattern that matches no series. [The command reference](cli.md#the-states) describes each one.
+
+A forecast that crosses the limit is `forecast`, with the median time to the limit, an earliest and a latest time, and a `reach` of `within` the horizon or `possible`, when the median is after the horizon but the earliest end of the range is inside it. A series whose slope cannot be told from zero is `no_trend`, and the value it has at the end of the horizon is its level, not a line through noise.
+
+### How it fits
+
+- **The window.** The history is cut at the last interruption of the series, a counter reset or a clock step, because what came before it is not the same quantity. It is cut again at a gap of more than six times the usual step, and a newest point that is older than that before the moment of the forecast is a gap too, so a series that stopped is not extrapolated. What remains needs at least `min_points` points, 30 by default and never fewer than 5, over at least `min_span`, 30 minutes by default.
+- **The robust trend.** The line of Theil and Sen over at most 128 points. A longer window is first thinned to the median of equal buckets. The residuals, in the order of time, give the lag-one autocorrelation, which lowers the effective number of samples, and the 80% range of the slope is the rank interval of Sen widened for it.
+- **The daily pattern.** With at least two full days of history, a profile of 24 hourly bins in UTC is estimated in two passes, with at least three points in each bin, and removed when it takes the noise of the residuals down to 70% or less of what it was. Without it, the swing of a daily cycle reads as a slope.
+- **The time to the limit.** Its median is where the fitted line crosses the limit. Its range combines the two ends of the slope range with a margin of 1.28 standard deviations, the 80% level, for the uncertainty of the current level and the scatter of the observations, so it errs wide: on a clean straight line it holds the truth 95% of the time.
+- **The damped trend.** A Holt trend with a damping factor, fitted by a search over its three parameters on at most 128 cells. It levels off by construction, so it answers `not_exhausting_within_horizon` with the level the series levels off at, and it is quiet on a series that saturates. `estimator = "damped"` and `--method damped` force it. `auto` uses it only when no daily pattern was removed and the two halves of the window show a clear slowdown: at least 16 points in each half, ranges of the two slopes that do not overlap, and a later slope under 70% of the earlier one. A series that speeds up by the same test, with a later slope above 140% of the earlier one, is flagged as accelerating.
+- **The confidence label.** `high`, `medium` or `low`, from the weaker of two grades. One is the relative width of the range, its length over its median, which is high at 0.5 or less and medium at 1.5 or less. The other is the effective number of samples, high at 30 and medium at 12. Each reason then lowers the label by one step: the series is accelerating, the level of the newest values sits off the fitted line, or the median time is more than three times the span of history that was fitted. The label orders the quality of an estimate. It is not a probability, and the [backtest](evaluation.md#forecast-backtest) shows it ordering the error of the time but not the coverage of the range.
+
+### Where the history comes from
+
+The core reads a history of points and says where they came from. For a rule with `history = "raw"`, and for a rule that asks for no more than the raw ring holds, they are the newest raw points of the store. For a `tiered` rule, and for `sysora predict`, the choice is made by [ADR 0053](adr/0053-forecasts-read-the-retention-tiers-after-the-raw-ring-drops-a-point.md): the raw points while the ring has dropped none, which is the whole history; and, once it has dropped one and the lookback is longer than what it still holds, the finest tier that covers the lookback, the one minute tier up to 24 hours and the ten minute tier up to 7 days. The answer carries `resolution_seconds`, and a finding that was judged on a tier has it in its evidence. On a clean line the two readings of the same history agree on the time to the limit within 0.5%, measured at 0.03% over a day and 0.004% over a week.
+
+### Bounds
+
+| What | Bound |
+| --- | --- |
+| Points fitted | 128, after thinning. |
+| History of a rule | `lookback` above 0 and at most 30 days. |
+| History of `predict` | `--lookback` from 10 minutes to 7 days. |
+| Horizon | At most 30 days, and `--horizon` from 1 minute. |
+| Series read by `predict` | 256, and 4,320 raw samples each. |
+| Window | `min_points` at least 5, `min_span` as the rule says. |
+
+### What it does not do
+
+- **It extrapolates a line.** A series that grows faster and faster is read as a line: on synthetic exponential growth the range holds the truth in none of 400 cases. A step inside the window is read as a slope when the step is followed by a climb. See [the backtest](evaluation.md#forecast-backtest) for the numbers.
+- **It does not calibrate its range.** The range is built to hold the truth 80% of the time, is wider than that on clean lines and narrower on steps, cycles and growth, and carries no probability.
+- **It does not use a model of the pack.** No Predictor exists, see [models.md](models.md#predictor).
+- **It does not change a shipped rule.** The default rules keep `least_squares` on raw points, and which of them should read the tiers is to be decided on a recording that holds a real exhaustion, which the 27 hour recording of a real server does not.
 
 ## Incidents and cooldown
 

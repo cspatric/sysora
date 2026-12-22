@@ -24,12 +24,12 @@ mod testing;
 pub use args::{
     AgentCommand, Cli, Command, CompletionsArgs, ConfigCommand, DiagnoseArgs, Format, FormatArgs,
     HubCaseArgs, HubClientArgs, HubCommand, HubEnrollArgs, HubIncidentsArgs, HubJoinArgs,
-    HubRevokeArgs, HubStartArgs, HubTenantArgs, IncidentsArgs, InitArgs, InstallArgs,
-    ModelsCommand, RedactArgs, ReloadArgs, SinkChoice, SnapshotArgs, StopArgs,
+    HubRevokeArgs, HubStartArgs, HubTenantArgs, IncidentsArgs, InitArgs, InstallArgs, MethodChoice,
+    ModelsCommand, PredictArgs, RedactArgs, ReloadArgs, SinkChoice, SnapshotArgs, StopArgs,
 };
 #[cfg(feature = "sign")]
 pub use commands::SignError;
-pub use commands::{InstallError, execute};
+pub use commands::{InstallError, PredictError, SelectError, SourceError, execute};
 pub use context::{ConfigSource, Context, DEFAULT_CONFIG_PATH};
 pub use control::ControlError;
 pub use error::{CliError, report};

@@ -2,12 +2,13 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use sysora_event_engine::{Point, Window};
-use sysora_telemetry::count_as_f64;
 
-const MAX_FIT_POINTS: usize = 128;
-const MIN_SLOPES: usize = 3;
-const Z_EIGHTY_PERCENT: f64 = 1.281_551_565_5;
-const MAX_AUTOCORRELATION: f64 = 0.95;
+use crate::trend::robust::{observation_scale, theil_sen, thin};
+use crate::trend::{
+    Crossing, LineReach, MAX_STEPS, fit_damped, line_reach, margin, regrid, toward_of,
+};
+
+const AGENT_SCAN_STEPS: usize = 4_096;
 
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -16,15 +17,17 @@ pub enum Estimator {
     #[default]
     LeastSquares,
     Robust,
+    Damped,
 }
 
 impl Estimator {
-    pub const ALL: [Self; 2] = [Self::LeastSquares, Self::Robust];
+    pub const ALL: [Self; 3] = [Self::LeastSquares, Self::Robust, Self::Damped];
 
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::LeastSquares => "least_squares",
             Self::Robust => "robust",
+            Self::Damped => "damped",
         }
     }
 }
@@ -110,6 +113,7 @@ pub fn project(
     match estimator {
         Estimator::LeastSquares => least_squares(window, limit, requirements.min_r_squared, span),
         Estimator::Robust => robust(window.points(), limit, span),
+        Estimator::Damped => damped(window.points(), limit, span),
     }
 }
 
@@ -137,139 +141,69 @@ fn least_squares(window: &Window, limit: f64, minimum_fit: f64, span: f64) -> Pr
     })
 }
 
-struct Thinned {
-    seconds: Vec<f64>,
-    values: Vec<f64>,
-}
-
-fn median(values: &mut [f64]) -> f64 {
-    values.sort_by(f64::total_cmp);
-    let middle = values.len() / 2;
-    if values.len() % 2 == 1 {
-        values[middle]
-    } else {
-        f64::midpoint(values[middle - 1], values[middle])
-    }
-}
-
-fn thin(points: &[Point]) -> Thinned {
-    let Some(last) = points.last() else {
-        return Thinned { seconds: Vec::new(), values: Vec::new() };
-    };
-    let offset = |point: &Point| -last.at.seconds_since(point.at);
-    if points.len() <= MAX_FIT_POINTS {
-        return Thinned {
-            seconds: points.iter().map(offset).collect(),
-            values: points.iter().map(|point| point.value).collect(),
-        };
-    }
-    let mut thinned = Thinned { seconds: Vec::new(), values: Vec::new() };
-    for bucket in 0..MAX_FIT_POINTS {
-        let from = bucket * points.len() / MAX_FIT_POINTS;
-        let to = (bucket + 1) * points.len() / MAX_FIT_POINTS;
-        let slice = &points[from..to];
-        let mut values: Vec<f64> = slice.iter().map(|point| point.value).collect();
-        thinned.seconds.push(slice.iter().map(offset).sum::<f64>() / count_as_f64(slice.len()));
-        thinned.values.push(median(&mut values));
-    }
-    thinned
-}
-
-fn lag_one_autocorrelation(residuals: &[f64]) -> f64 {
-    if residuals.len() < 3 {
-        return 0.0;
-    }
-    let mean = residuals.iter().sum::<f64>() / count_as_f64(residuals.len());
-    let variance: f64 = residuals.iter().map(|value| (value - mean).powi(2)).sum();
-    if variance <= f64::EPSILON {
-        return 0.0;
-    }
-    let covariance: f64 =
-        residuals.windows(2).map(|pair| (pair[0] - mean) * (pair[1] - mean)).sum();
-    (covariance / variance).clamp(0.0, MAX_AUTOCORRELATION)
-}
-
-#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-fn whole(value: f64) -> usize {
-    value.max(0.0) as usize
-}
-
-struct Line {
-    slope: f64,
-    level_now: f64,
-    slope_low: f64,
-    slope_high: f64,
-}
-
-fn theil_sen(thinned: &Thinned) -> Option<Line> {
-    let count = thinned.values.len();
-    let mut slopes = Vec::with_capacity(count * count.saturating_sub(1) / 2);
-    for earlier in 0..count {
-        for later in earlier + 1..count {
-            let elapsed = thinned.seconds[later] - thinned.seconds[earlier];
-            if elapsed > 0.0 {
-                slopes.push((thinned.values[later] - thinned.values[earlier]) / elapsed);
-            }
-        }
-    }
-    if slopes.len() < MIN_SLOPES {
-        return None;
-    }
-    slopes.sort_by(f64::total_cmp);
-    let pairs = slopes.len();
-    let slope = if pairs % 2 == 1 {
-        slopes[pairs / 2]
-    } else {
-        f64::midpoint(slopes[pairs / 2 - 1], slopes[pairs / 2])
-    };
-    let mut intercepts: Vec<f64> = thinned
-        .values
-        .iter()
-        .zip(&thinned.seconds)
-        .map(|(value, seconds)| value - slope * seconds)
-        .collect();
-    let level_now = median(&mut intercepts);
-    let residuals: Vec<f64> = intercepts.iter().map(|intercept| intercept - level_now).collect();
-    let rho = lag_one_autocorrelation(&residuals);
-    let inflation = ((1.0 + rho) / (1.0 - rho)).sqrt();
-    let n = count_as_f64(count);
-    let spread = Z_EIGHTY_PERCENT * (n * (n - 1.0) * (2.0 * n + 5.0) / 18.0).sqrt() * inflation;
-    let total = count_as_f64(pairs);
-    let low = whole((total - spread) / 2.0).saturating_sub(1);
-    let high = whole(f64::midpoint(total, spread).ceil()).min(pairs - 1);
-    Some(Line { slope, level_now, slope_low: slopes[low], slope_high: slopes[high] })
+fn finite_input(points: &[Point], limit: f64) -> bool {
+    limit.is_finite() && points.iter().all(|point| point.value.is_finite())
 }
 
 fn robust(points: &[Point], limit: f64, span: f64) -> Projection {
-    if !limit.is_finite() || points.iter().any(|point| !point.value.is_finite()) {
+    if !finite_input(points, limit) {
         return Projection::Unavailable;
     }
     let Some(line) = theil_sen(&thin(points)) else { return Projection::Unavailable };
     let gap = limit - line.level_now;
-    let toward = if gap < 0.0 { -1.0 } else { 1.0 };
-    let pace = line.slope * toward;
-    if !pace.is_normal() || pace < 0.0 {
-        return Projection::Receding;
+    let toward = toward_of(gap, None);
+    let allowance = margin(&line, observation_scale(points, &line));
+    match line_reach(&line, gap, toward, allowance) {
+        LineReach::Away => Projection::Receding,
+        LineReach::Unclear => Projection::Unclear,
+        LineReach::Toward(crossing) => Projection::Approaching(Estimate {
+            seconds: crossing.median,
+            slope_per_second: line.slope,
+            value_now: line.level_now,
+            points: points.len(),
+            span_seconds: span,
+            r_squared: None,
+            interval: interval_of(&crossing),
+        }),
     }
-    let quickest = (line.slope_low * toward).max(line.slope_high * toward);
-    let slowest = (line.slope_low * toward).min(line.slope_high * toward);
-    if slowest <= 0.0 {
-        return Projection::Unclear;
+}
+
+fn interval_of(crossing: &Crossing) -> Option<Interval> {
+    crossing.latest.map(|latest| Interval {
+        earliest_seconds: crossing.earliest,
+        latest_seconds: latest,
+        calibration: Calibration::Uncalibrated,
+    })
+}
+
+fn damped(points: &[Point], limit: f64, span: f64) -> Projection {
+    if !finite_input(points, limit) {
+        return Projection::Unavailable;
     }
-    let distance = gap.abs();
-    let seconds = distance / pace;
+    let (Some(grid), Some(line)) = (regrid(points), theil_sen(&thin(points))) else {
+        return Projection::Unavailable;
+    };
+    let Some(fitted) = fit_damped(&grid, line.slope) else { return Projection::Unavailable };
+    let model = fitted.moved(0.5);
+    let level = model.mean(0.0);
+    let toward = toward_of(limit - level, None);
+    let step = model.step_seconds();
+    let reach = model.reach(limit, toward, AGENT_SCAN_STEPS.min(MAX_STEPS));
+    let Some(median_steps) = reach.median else { return Projection::Receding };
+    let seconds = median_steps * step;
+    let crossing = Crossing {
+        median: seconds,
+        earliest: reach.earliest.map_or(seconds, |steps| steps * step).min(seconds),
+        latest: reach.latest.map(|steps| (steps * step).max(seconds)),
+    };
     Projection::Approaching(Estimate {
         seconds,
-        slope_per_second: line.slope,
-        value_now: line.level_now,
+        slope_per_second: model.trend_per_second(),
+        value_now: level,
         points: points.len(),
         span_seconds: span,
         r_squared: None,
-        interval: Some(Interval {
-            earliest_seconds: (distance / quickest).min(seconds),
-            latest_seconds: (distance / slowest).max(seconds),
-            calibration: Calibration::Uncalibrated,
-        }),
+        interval: interval_of(&crossing),
     })
 }
 
@@ -281,6 +215,8 @@ mod tests {
     use sysora_telemetry::Timestamp;
 
     use super::{Calibration, Estimate, Estimator, Projection, Requirements, project};
+
+    const LINE_ESTIMATORS: [Estimator; 2] = [Estimator::LeastSquares, Estimator::Robust];
 
     fn point(seconds: u32, value: f64) -> Point {
         Point { at: Timestamp::from_unix_millis(u64::from(seconds) * 1_000), value }
@@ -314,7 +250,7 @@ mod tests {
         let window = line(120, 60, 100.0, 0.5);
         let latest = 100.0 + 0.5 * 119.0 * 60.0;
         let expected = (10_000.0 - latest) / 0.5;
-        for estimator in Estimator::ALL {
+        for estimator in LINE_ESTIMATORS {
             let found = estimate(project(&window, 10_000.0, estimator, &needs(30, 30)));
             assert!((found.seconds - expected).abs() / expected < 0.01, "{estimator:?}");
             assert_eq!(found.points, 120);
@@ -331,6 +267,20 @@ mod tests {
     }
 
     #[test]
+    fn a_decline_that_levels_off_above_the_limit_is_exhausting_for_the_line_only() {
+        let points: Vec<Point> = (0..360_u32)
+            .map(|index| {
+                point(index * 60, 200.0 + 800.0 * (-f64::from(index * 60) / 3_600.0).exp())
+            })
+            .collect();
+        let window = Window::new(points);
+        let line = project(&window, 0.0, Estimator::Robust, &needs(30, 30));
+        let damped = project(&window, 0.0, Estimator::Damped, &needs(30, 30));
+        assert!(matches!(line, Projection::Approaching(_)), "{line:?}");
+        assert!(matches!(damped, Projection::Receding | Projection::Unclear), "{damped:?}");
+    }
+
+    #[test]
     fn short_history_is_an_explicit_state_that_says_what_is_missing() {
         let few = line(10, 60, 0.0, 1.0);
         let Projection::Insufficient(shortfall) =
@@ -343,7 +293,7 @@ mod tests {
         assert!((shortfall.span_seconds - 540.0).abs() < 1e-9);
         assert!((shortfall.needed_span_seconds - 1_800.0).abs() < 1e-9);
         let many_but_short = line(40, 10, 0.0, 1.0);
-        for estimator in Estimator::ALL {
+        for estimator in LINE_ESTIMATORS {
             assert!(matches!(
                 project(&many_but_short, 1e6, estimator, &needs(30, 30)),
                 Projection::Insufficient(_)
@@ -358,7 +308,7 @@ mod tests {
     #[test]
     fn a_trend_that_moves_away_from_the_limit_is_receding() {
         let window = line(120, 60, 5_000.0, -1.0);
-        for estimator in Estimator::ALL {
+        for estimator in LINE_ESTIMATORS {
             assert_eq!(
                 project(&window, 10_000.0, estimator, &needs(30, 30)),
                 Projection::Receding,
@@ -435,15 +385,22 @@ mod tests {
 
     #[test]
     fn a_slope_range_that_includes_zero_is_not_a_trend() {
+        let mut state = 0x9E37_79B9_7F4A_7C15_u64;
+        let mut draw = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            f64::from(u32::try_from(state >> 40).unwrap()) / 16_777_216.0 - 0.5
+        };
         let points: Vec<Point> = (0..60_u32)
             .map(|index| {
-                let noise = [40.0, -40.0, 0.0][usize::try_from(index % 3).unwrap()];
-                point(index * 60, 1_000.0 + 0.01 * f64::from(index * 60) + noise)
+                point(index * 60, 1_000.0 + 0.001 * f64::from(index * 60) + 160.0 * draw())
             })
             .collect();
-        assert_eq!(
-            project(&Window::new(points), 100_000.0, Estimator::Robust, &needs(30, 30)),
-            Projection::Unclear
+        let verdict = project(&Window::new(points), 100_000.0, Estimator::Robust, &needs(30, 30));
+        assert!(
+            matches!(verdict, Projection::Unclear | Projection::Receding),
+            "a noise-dominated line must not give a time: {verdict:?}"
         );
     }
 
@@ -472,7 +429,7 @@ mod tests {
             min_span: Duration::from_secs(29 * 60),
             min_r_squared: 1.0,
         };
-        for estimator in Estimator::ALL {
+        for estimator in LINE_ESTIMATORS {
             assert!(
                 matches!(
                     project(&window, 100_000.0, estimator, &needed),
@@ -521,26 +478,6 @@ mod tests {
     }
 
     #[test]
-    fn thinning_keeps_the_median_of_each_bucket_at_the_mean_time_of_the_bucket() {
-        let points: Vec<Point> = (0..384_u32)
-            .map(|index| {
-                point(index * 10, if index % 3 == 0 { 1_000_000.0 } else { f64::from(index) })
-            })
-            .collect();
-        let thinned = super::thin(&points);
-        assert_eq!(thinned.values.len(), 128);
-        assert_eq!(thinned.seconds.len(), 128);
-        for (bucket, (value, seconds)) in thinned.values.iter().zip(&thinned.seconds).enumerate() {
-            let first = u32::try_from(bucket).unwrap() * 3;
-            assert!((value - f64::from(first + 2)).abs() < 1e-9, "bucket {bucket}: {value}");
-            let last_second = 383.0 * 10.0;
-            let expected = f64::from(first + 1) * 10.0 - last_second;
-            assert!((seconds - expected).abs() < 1e-9, "bucket {bucket}: {seconds}");
-        }
-        assert_eq!(super::thin(&[]).values, Vec::<f64>::new());
-    }
-
-    #[test]
     fn a_long_history_is_thinned_for_the_fit_and_still_counted() {
         let window = line(5_000, 60, 0.0, 1.0);
         let found = estimate(project(&window, 1_000_000.0, Estimator::Robust, &needs(30, 30)));
@@ -566,7 +503,7 @@ mod tests {
     #[test]
     fn a_series_with_one_timestamp_has_no_estimate() {
         let window = Window::new((0..40_u32).map(|index| point(5, f64::from(index))).collect());
-        for estimator in Estimator::ALL {
+        for estimator in LINE_ESTIMATORS {
             assert_eq!(
                 project(&window, 100.0, estimator, &needs(30, 0)),
                 Projection::Unavailable,

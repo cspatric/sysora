@@ -2,18 +2,22 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use sysora_event_engine::{Freshness, Series};
+use sysora_event_engine::{Freshness, Series, SeriesStore, Window};
+use sysora_telemetry::SeriesKey;
 
 use crate::episodes::{Episodes, Hysteresis};
 use crate::exhaustion::{Estimate, Estimator, Interval, Projection, Requirements, project};
 use crate::format::{duration, number};
+use crate::history::{HistoryMode, select};
 use crate::rule::{
     Evaluation, Origin, Rule, RuleProblem, Selector, Skip, Span, check_finite, check_hysteresis,
-    check_identity, default_clear_after, default_raise_after, observe_window, run_rule,
+    check_identity, default_clear_after, default_raise_after, observe_window, run_keyed_rule,
 };
 use crate::{Domain, Observer, Output, Severity, Update};
 
 const HOUR: Duration = Duration::from_secs(3_600);
+
+pub const MAX_LOOKBACK: Duration = Duration::from_secs(30 * 24 * 3_600);
 
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -32,6 +36,10 @@ pub struct ForecastRule {
     #[cfg_attr(feature = "schema", schemars(with = "String"))]
     pub min_span: Duration,
     pub estimator: Estimator,
+    pub history: HistoryMode,
+    #[serde(with = "sysora_telemetry::duration::text")]
+    #[cfg_attr(feature = "schema", schemars(with = "String"))]
+    pub lookback: Duration,
     #[serde(with = "sysora_telemetry::duration::text")]
     #[cfg_attr(feature = "schema", schemars(with = "String"))]
     pub warning_within: Duration,
@@ -56,6 +64,8 @@ impl Default for ForecastRule {
             min_r_squared: 0.8,
             min_span: Duration::ZERO,
             estimator: Estimator::LeastSquares,
+            history: HistoryMode::Raw,
+            lookback: HOUR * 6,
             warning_within: HOUR * 24,
             critical_within: HOUR,
             raise_after: default_raise_after(),
@@ -114,6 +124,13 @@ impl ForecastRule {
         self
     }
 
+    #[must_use]
+    pub fn reading_tiers(mut self, lookback: Duration) -> Self {
+        self.history = HistoryMode::Tiered;
+        self.lookback = lookback;
+        self
+    }
+
     fn severity_for(&self, seconds: f64) -> Option<Severity> {
         if seconds <= self.critical_within.as_secs_f64() {
             Some(Severity::Critical)
@@ -124,31 +141,74 @@ impl ForecastRule {
         }
     }
 
-    fn evaluate(&self, series: &Series, freshness: Freshness) -> Evaluation {
+    fn requirements(&self) -> Requirements {
+        Requirements {
+            min_points: self.min_points,
+            min_span: self.min_span,
+            min_r_squared: self.min_r_squared,
+        }
+    }
+
+    fn evaluate(&self, key: &SeriesKey, series: &Series, update: &Update<'_>) -> Evaluation {
+        match self.history {
+            HistoryMode::Raw => self.evaluate_raw(series, update.freshness()),
+            HistoryMode::Tiered => {
+                self.evaluate_tiered(key, series, update.freshness(), update.store)
+            }
+        }
+    }
+
+    fn evaluate_raw(&self, series: &Series, freshness: Freshness) -> Evaluation {
         let window = match observe_window(series, self.window, self.min_points, freshness) {
             Ok(window) => window,
             Err(skip) => return Evaluation::skipped(skip),
         };
         let span = Span::observed(series, &window);
-        let requirements = Requirements {
-            min_points: self.min_points,
-            min_span: self.min_span,
-            min_r_squared: self.min_r_squared,
+        self.judge(&window, span, None)
+    }
+
+    fn evaluate_tiered(
+        &self,
+        key: &SeriesKey,
+        series: &Series,
+        freshness: Freshness,
+        store: &SeriesStore,
+    ) -> Evaluation {
+        let Some(latest) = series.latest() else {
+            return Evaluation::skipped(Skip::Insufficient);
         };
-        match project(&window, self.limit, self.estimator, &requirements) {
+        if freshness.is_stale(latest.at) {
+            return Evaluation::skipped(Skip::Unavailable);
+        }
+        let Some(history) = select(store, key, latest.at, self.lookback, HistoryMode::Tiered)
+        else {
+            return Evaluation::skipped(Skip::Unavailable);
+        };
+        let span = Span::of_history(&history);
+        let resolution = (history.resolution_seconds > 0).then_some(history.resolution_seconds);
+        self.judge(&Window::new(history.points), span, resolution)
+    }
+
+    fn judge(&self, window: &Window, span: Option<Span>, resolution: Option<u32>) -> Evaluation {
+        match project(window, self.limit, self.estimator, &self.requirements()) {
             Projection::Insufficient(_) => Evaluation::skipped(Skip::Insufficient),
             Projection::Unavailable => Evaluation::skipped(Skip::Unavailable),
             Projection::Unclear | Projection::Receding => Evaluation::quiet().within(span),
-            Projection::Approaching(estimate) => self.approaching(&estimate).within(span),
+            Projection::Approaching(estimate) => {
+                self.approaching(&estimate, resolution).within(span)
+            }
         }
     }
 
-    fn approaching(&self, estimate: &Estimate) -> Evaluation {
+    fn approaching(&self, estimate: &Estimate, resolution: Option<u32>) -> Evaluation {
         let mut evidence = vec![
             ("seconds_remaining", estimate.seconds),
             ("slope_per_second", estimate.slope_per_second),
             ("value_now", estimate.value_now),
         ];
+        if let Some(seconds) = resolution {
+            evidence.push(("resolution_seconds", f64::from(seconds)));
+        }
         let mut summary =
             format!("will reach {} in about {}", number(self.limit), duration(estimate.seconds));
         if let Some(r_squared) = estimate.r_squared {
@@ -194,6 +254,12 @@ impl Rule for ForecastRule {
         }
         if self.warning_within < self.critical_within {
             return Err(RuleProblem::Smaller { field: "warning_within", other: "critical_within" });
+        }
+        if self.lookback.is_zero() {
+            return Err(RuleProblem::NotPositive { field: "lookback" });
+        }
+        if self.lookback > MAX_LOOKBACK {
+            return Err(RuleProblem::TooLarge { field: "lookback", maximum: "30 days" });
         }
         Ok(())
     }
@@ -242,9 +308,14 @@ impl Observer for ForecastObserver {
                 domain: rule.domain,
             };
             let selector = Selector { metric: &rule.metric, labels: &rule.labels };
-            run_rule(&mut state.episodes, &origin, &selector, update, output, |series, _| {
-                rule.evaluate(series, update.freshness())
-            });
+            run_keyed_rule(
+                &mut state.episodes,
+                &origin,
+                &selector,
+                update,
+                output,
+                |key, series, _| rule.evaluate(key, series, update),
+            );
         }
     }
 }
@@ -253,11 +324,12 @@ impl Observer for ForecastObserver {
 mod tests {
     use std::time::Duration;
 
-    use super::{ForecastObserver, ForecastRule, describe_interval};
+    use super::{ForecastObserver, ForecastRule, MAX_LOOKBACK, describe_interval};
     use crate::exhaustion::{Calibration, Estimate, Interval};
+    use crate::history::HistoryMode;
     use crate::rule::{Rule, RuleProblem};
     use crate::testing::{Harness, STEP_MILLIS};
-    use crate::{Domain, Estimator, Phase, Severity};
+    use crate::{Domain, Estimator, Finding, Phase, Severity};
 
     fn rule() -> ForecastRule {
         ForecastRule::new(
@@ -427,10 +499,16 @@ mod tests {
             }),
         };
         let rule = rule();
-        assert_eq!(rule.approaching(&estimate(7_200.0, 300.0)).severity, None);
-        assert_eq!(rule.approaching(&estimate(3_000.0, 300.0)).severity, Some(Severity::Warning));
-        assert_eq!(rule.approaching(&estimate(500.0, 100.0)).severity, Some(Severity::Critical));
-        let reading = rule.approaching(&estimate(3_000.0, 300.0)).reading.unwrap();
+        assert_eq!(rule.approaching(&estimate(7_200.0, 300.0), None).severity, None);
+        assert_eq!(
+            rule.approaching(&estimate(3_000.0, 300.0), None).severity,
+            Some(Severity::Warning)
+        );
+        assert_eq!(
+            rule.approaching(&estimate(500.0, 100.0), None).severity,
+            Some(Severity::Critical)
+        );
+        let reading = rule.approaching(&estimate(3_000.0, 300.0), None).reading.unwrap();
         assert_eq!(reading.evidence["earliest_seconds"], 300.0);
         assert_eq!(reading.evidence["latest_seconds"], 6_000.0);
         assert!(reading.detail.starts_with("will reach 0 in about 50m (range 5m to 1h 40m"));
@@ -527,5 +605,127 @@ critical_within = "30m"
         assert_eq!(rule.warning_within, Duration::from_secs(12 * 3_600));
         assert_eq!(rule.critical_within, Duration::from_secs(1_800));
         assert!(rule.validate().is_ok());
+    }
+
+    fn tiered_rule(lookback: Duration) -> ForecastRule {
+        let mut rule = ForecastRule::new(
+            "storage.fs_full_forecast",
+            "Disk will fill up",
+            "fs.avail_bytes",
+            Domain::Storage,
+            0.0,
+        )
+        .horizons(Duration::from_secs(11 * 3_600), Duration::from_secs(3_600))
+        .sustain(1, 1)
+        .reading_tiers(lookback)
+        .estimated_by(Estimator::Robust);
+        rule.min_points = 30;
+        rule
+    }
+
+    fn filling() -> Vec<f64> {
+        declining(5.0e7, 10_000.0, 1_080)
+    }
+
+    fn truth_at(finding: &Finding) -> f64 {
+        let round = (finding.at.as_unix_millis() - 1_000_000) / 10_000;
+        (5.0e7 - 10_000.0 * f64::from(u32::try_from(round).unwrap())) / 1_000.0
+    }
+
+    #[test]
+    fn a_tiered_rule_reads_the_minute_tier_when_the_raw_ring_is_too_short() {
+        let mut harness = Harness::tiered(&["fs.avail_bytes"]);
+        let mut observer = ForecastObserver::new(vec![tiered_rule(Duration::from_secs(7_200))]);
+        let findings = harness.series(&mut observer, "fs.avail_bytes", &filling());
+        assert_eq!(findings.len(), 1);
+        let finding = &findings[0];
+        assert_eq!(finding.phase, Phase::Raised);
+        assert_eq!(finding.evidence["resolution_seconds"], 60.0);
+        let truth = truth_at(finding);
+        let remaining = finding.evidence["seconds_remaining"];
+        assert!((remaining - truth).abs() / truth < 0.02, "{remaining} against {truth}");
+        let window = &finding.windows[0];
+        assert!((115..=122).contains(&window.points), "{} points", window.points);
+    }
+
+    #[test]
+    fn a_tiered_rule_with_a_lookback_the_raw_ring_covers_reads_the_raw_points() {
+        let mut harness = Harness::tiered(&["fs.avail_bytes"]);
+        let mut observer = ForecastObserver::new(vec![tiered_rule(Duration::from_secs(600))]);
+        let findings = harness.series(&mut observer, "fs.avail_bytes", &filling());
+        assert_eq!(findings.len(), 1);
+        assert!(!findings[0].evidence.contains_key("resolution_seconds"));
+        assert!((59..=62).contains(&findings[0].windows[0].points));
+        let truth = truth_at(&findings[0]);
+        let remaining = findings[0].evidence["seconds_remaining"];
+        assert!((remaining - truth).abs() / truth < 0.01, "{remaining} against {truth}");
+    }
+
+    #[test]
+    fn a_tiered_rule_without_tiers_falls_back_to_the_raw_points() {
+        let mut harness = Harness::new();
+        let mut observer = ForecastObserver::new(vec![tiered_rule(Duration::from_secs(7_200))]);
+        let findings = harness.series(&mut observer, "fs.avail_bytes", &filling());
+        assert_eq!(findings.len(), 1);
+        assert!(!findings[0].evidence.contains_key("resolution_seconds"));
+        assert_eq!(findings[0].windows[0].points, 512);
+    }
+
+    #[test]
+    fn a_tiered_rule_is_quiet_on_a_flat_day() {
+        let mut harness = Harness::tiered(&["fs.avail_bytes"]);
+        let mut observer = ForecastObserver::new(vec![tiered_rule(Duration::from_secs(7_200))]);
+        let findings = harness.series(&mut observer, "fs.avail_bytes", &[2.0e9; 1_080]);
+        assert_eq!(findings, Vec::new());
+    }
+
+    #[test]
+    fn a_damped_rule_reads_the_tier_like_the_other_estimators() {
+        let rule = || tiered_rule(Duration::from_secs(7_200)).estimated_by(Estimator::Damped);
+        let mut harness = Harness::tiered(&["fs.avail_bytes"]);
+        let mut observer = ForecastObserver::new(vec![rule()]);
+        let steep = declining(1.319e7, 10_000.0, 1_080);
+        let findings = harness.series(&mut observer, "fs.avail_bytes", &steep);
+        let raised: Vec<_> =
+            findings.iter().filter(|finding| finding.phase == Phase::Raised).collect();
+        assert_ne!(raised.len(), 0);
+        for finding in raised {
+            assert_eq!(finding.evidence["resolution_seconds"], 60.0);
+        }
+        let mut calm = Harness::tiered(&["fs.avail_bytes"]);
+        let mut observer = ForecastObserver::new(vec![rule()]);
+        assert_eq!(calm.series(&mut observer, "fs.avail_bytes", &[2.0e9; 1_080]), Vec::new());
+    }
+
+    #[test]
+    fn the_history_and_lookback_parse_and_are_validated() {
+        let rule: ForecastRule = toml::from_str(
+            r#"
+id = "storage.fs"
+metric = "fs.avail_bytes"
+limit = 0.0
+history = "tiered"
+lookback = "12h"
+estimator = "damped"
+"#,
+        )
+        .unwrap();
+        assert_eq!(rule.history, HistoryMode::Tiered);
+        assert_eq!(rule.lookback, Duration::from_secs(12 * 3_600));
+        assert_eq!(rule.estimator, Estimator::Damped);
+        assert!(rule.validate().is_ok());
+        assert_eq!(ForecastRule::default().history, HistoryMode::Raw);
+        assert_eq!(ForecastRule::default().lookback, Duration::from_secs(6 * 3_600));
+
+        let mut empty = rule.clone();
+        empty.lookback = Duration::ZERO;
+        assert_eq!(empty.validate(), Err(RuleProblem::NotPositive { field: "lookback" }));
+        let mut long = rule;
+        long.lookback = MAX_LOOKBACK + Duration::from_secs(1);
+        assert_eq!(
+            long.validate(),
+            Err(RuleProblem::TooLarge { field: "lookback", maximum: "30 days" })
+        );
+        assert!(toml::from_str::<ForecastRule>("history = \"hourly\"").is_err());
     }
 }

@@ -106,6 +106,11 @@ pub enum Command {
     Replay(TraceArgs),
     #[command(about = "Summarise a recorded trace")]
     Trace(TraceArgs),
+    #[command(
+        about = "Forecast when a series reaches its limit, from a recorded trace",
+        after_help = "Exit codes: 0 when no series is forecast to reach its limit within the horizon, 3 when at least one is, 1 on an error, 2 on a usage error."
+    )]
+    Predict(PredictArgs),
     #[command(about = "Mask secrets in text read from standard input")]
     Redact(RedactArgs),
     #[cfg(feature = "code")]
@@ -495,6 +500,108 @@ fn parse_interval(text: &str) -> Result<Duration, String> {
         return Err("the interval must be at least 1s".to_owned());
     }
     Ok(interval)
+}
+
+const MIN_HORIZON: Duration = Duration::from_secs(60);
+const MAX_HORIZON: Duration = Duration::from_secs(30 * 24 * 3_600);
+const MIN_LOOKBACK: Duration = Duration::from_secs(600);
+const MAX_LOOKBACK: Duration = Duration::from_secs(7 * 24 * 3_600);
+
+fn parse_within(
+    text: &str,
+    minimum: Duration,
+    maximum: Duration,
+    range: &str,
+) -> Result<Duration, String> {
+    let value = sysora_telemetry::duration::parse(text).map_err(|error| error.to_string())?;
+    if value < minimum || value > maximum {
+        return Err(format!("{text} is not in {range}"));
+    }
+    Ok(value)
+}
+
+fn parse_horizon(text: &str) -> Result<Duration, String> {
+    parse_within(text, MIN_HORIZON, MAX_HORIZON, "1m..=30d")
+}
+
+fn parse_lookback(text: &str) -> Result<Duration, String> {
+    parse_within(text, MIN_LOOKBACK, MAX_LOOKBACK, "10m..=7d")
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+pub enum MethodChoice {
+    #[default]
+    Auto,
+    Robust,
+    Damped,
+}
+
+impl MethodChoice {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Robust => "robust",
+            Self::Damped => "damped",
+        }
+    }
+}
+
+#[derive(Clone, Debug, Args)]
+pub struct PredictArgs {
+    #[arg(
+        long,
+        value_name = "PATH",
+        value_hint = ValueHint::AnyPath,
+        help = "Trace file, or directory with trace.jsonl, written by the recorder (default: the recorder path of the configuration)"
+    )]
+    pub trace: Option<PathBuf>,
+    #[arg(
+        long,
+        value_name = "PATH",
+        value_hint = ValueHint::FilePath,
+        help = "Records file of a file sink, repeatable: also show what the forecast rules of the agent said about each series"
+    )]
+    pub records: Vec<PathBuf>,
+    #[arg(
+        long,
+        value_name = "PATTERN",
+        help = "Metric name, with * as a wildcard, repeatable (default: the series that can run out)"
+    )]
+    pub series: Vec<String>,
+    #[arg(
+        long,
+        value_name = "MOUNT",
+        help = "Keep only the filesystem series of this mount, repeatable"
+    )]
+    pub mount: Vec<String>,
+    #[arg(
+        long,
+        value_parser = parse_horizon,
+        default_value = "24h",
+        value_name = "DURATION",
+        help = "How far ahead to look, from 1m to 30d"
+    )]
+    pub horizon: Duration,
+    #[arg(
+        long,
+        value_parser = parse_lookback,
+        value_name = "DURATION",
+        help = "How much history to fit, from 10m to 7d (default: four times the horizon, between 1h and 7d)"
+    )]
+    pub lookback: Option<Duration>,
+    #[arg(
+        long,
+        allow_hyphen_values = true,
+        value_name = "VALUE",
+        help = "Limit to forecast against, with a unit such as 5GiB or 90% (default: the built-in limit of each metric), for one metric"
+    )]
+    pub limit: Option<String>,
+    #[arg(long, value_enum, default_value_t = MethodChoice::Auto, help = "Trend model")]
+    pub method: MethodChoice,
+    #[arg(long, value_enum, default_value_t = Format::Text, conflicts_with = "json", help = "Output format")]
+    pub format: Format,
+    #[arg(long, help = "Print JSON, the same as --format json")]
+    pub json: bool,
 }
 
 #[derive(Clone, Debug, Args)]

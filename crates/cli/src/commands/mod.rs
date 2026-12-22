@@ -16,6 +16,7 @@ mod health;
 mod hub;
 mod incidents;
 mod models;
+mod predict;
 mod redact;
 mod replay;
 mod run;
@@ -27,6 +28,7 @@ mod version;
 pub use models::InstallError;
 #[cfg(feature = "sign")]
 pub use models::SignError;
+pub use predict::{PredictError, SelectError, SourceError};
 
 pub fn execute(cli: Cli, out: &mut dyn Write, err: &mut dyn Write) -> Result<Outcome, CliError> {
     let Cli {
@@ -113,6 +115,7 @@ pub fn execute(cli: Cli, out: &mut dyn Write, err: &mut dyn Write) -> Result<Out
         #[cfg(feature = "mcp")]
         Command::Mcp { command } => crate::tooling::mcp::execute(command, config.as_deref(), out),
         Command::Replay(args) => replay::execute(&load()?.config, &args, out, err),
+        Command::Predict(args) => predict::execute(&load()?.config, &args, out, err),
         #[cfg(feature = "harness")]
         Command::Audit { command } => harness::audit(&command, &Locations::from_process(), out),
         #[cfg(feature = "harness")]
