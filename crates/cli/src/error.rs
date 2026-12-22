@@ -27,6 +27,9 @@ pub enum CliError {
     #[cfg(feature = "harness")]
     #[error("{0}")]
     Harness(String),
+    #[cfg(feature = "coder")]
+    #[error("{0}")]
+    Coder(String),
     #[error("cannot write the output")]
     Output(#[from] io::Error),
     #[error("cannot encode the output")]

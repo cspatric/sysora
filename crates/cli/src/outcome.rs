@@ -5,9 +5,13 @@ pub enum Outcome {
     Success,
     Failure,
     Interrupted,
+    Unverified,
+    NoFix,
 }
 
 const INTERRUPTED_EXIT_CODE: u8 = 130;
+const UNVERIFIED_EXIT_CODE: u8 = 4;
+const NO_FIX_EXIT_CODE: u8 = 5;
 
 impl Outcome {
     pub fn from_success(success: bool) -> Self {
@@ -19,6 +23,8 @@ impl Outcome {
             Self::Success => ExitCode::SUCCESS,
             Self::Failure => ExitCode::FAILURE,
             Self::Interrupted => ExitCode::from(INTERRUPTED_EXIT_CODE),
+            Self::Unverified => ExitCode::from(UNVERIFIED_EXIT_CODE),
+            Self::NoFix => ExitCode::from(NO_FIX_EXIT_CODE),
         }
     }
 }
@@ -44,6 +50,15 @@ mod tests {
             format!("{:?}", Outcome::Interrupted.exit_code()),
             format!("{:?}", ExitCode::from(130))
         );
+    }
+
+    #[test]
+    fn a_patch_that_is_not_verified_and_a_missing_patch_have_exit_codes_of_their_own() {
+        assert_eq!(
+            format!("{:?}", Outcome::Unverified.exit_code()),
+            format!("{:?}", ExitCode::from(4))
+        );
+        assert_eq!(format!("{:?}", Outcome::NoFix.exit_code()), format!("{:?}", ExitCode::from(5)));
     }
 
     #[test]

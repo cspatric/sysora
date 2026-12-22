@@ -1310,6 +1310,8 @@ dependencies = [
  "sysora-cli",
  "sysora-cloud",
  "sysora-code",
+ "sysora-coder",
+ "sysora-cognition",
  "sysora-collectors",
  "sysora-event-engine",
  "sysora-evidence",
