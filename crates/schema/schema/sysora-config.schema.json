@@ -117,6 +117,22 @@
         "http_checks": {
           "endpoints": []
         },
+        "journal": {
+          "capture_max_priority": 3,
+          "capture_messages": false,
+          "directory": null,
+          "executables": [
+            "/usr/bin/journalctl",
+            "/bin/journalctl"
+          ],
+          "max_entries_per_round": 2000,
+          "max_messages_per_round": 8,
+          "max_output_bytes": 4194304,
+          "max_units": 16,
+          "message_bytes": 256,
+          "timeout": "3s",
+          "unit_labels": false
+        },
         "kernel_log": {
           "max_events_per_round": 64,
           "max_records_per_round": 4096
@@ -738,6 +754,25 @@
           "$ref": "#/$defs/HttpChecksSettings",
           "default": {
             "endpoints": []
+          }
+        },
+        "journal": {
+          "$ref": "#/$defs/JournalSettings",
+          "default": {
+            "capture_max_priority": 3,
+            "capture_messages": false,
+            "directory": null,
+            "executables": [
+              "/usr/bin/journalctl",
+              "/bin/journalctl"
+            ],
+            "max_entries_per_round": 2000,
+            "max_messages_per_round": 8,
+            "max_output_bytes": 4194304,
+            "max_units": 16,
+            "message_bytes": 256,
+            "timeout": "3s",
+            "unit_labels": false
           }
         },
         "kernel_log": {
@@ -1414,6 +1449,78 @@
       },
       "additionalProperties": false
     },
+    "JournalSettings": {
+      "type": "object",
+      "properties": {
+        "capture_max_priority": {
+          "type": "integer",
+          "format": "uint8",
+          "default": 3,
+          "maximum": 255,
+          "minimum": 0
+        },
+        "capture_messages": {
+          "type": "boolean",
+          "default": false
+        },
+        "directory": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "executables": {
+          "type": "array",
+          "default": [
+            "/usr/bin/journalctl",
+            "/bin/journalctl"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "max_entries_per_round": {
+          "type": "integer",
+          "format": "uint",
+          "default": 2000,
+          "minimum": 0
+        },
+        "max_messages_per_round": {
+          "type": "integer",
+          "format": "uint",
+          "default": 8,
+          "minimum": 0
+        },
+        "max_output_bytes": {
+          "type": "integer",
+          "format": "uint",
+          "default": 4194304,
+          "minimum": 0
+        },
+        "max_units": {
+          "type": "integer",
+          "format": "uint",
+          "default": 16,
+          "minimum": 0
+        },
+        "message_bytes": {
+          "type": "integer",
+          "format": "uint",
+          "default": 256,
+          "minimum": 0
+        },
+        "timeout": {
+          "type": "string",
+          "default": "3s"
+        },
+        "unit_labels": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": false
+    },
     "KernelLogSettings": {
       "type": "object",
       "properties": {
@@ -1689,7 +1796,8 @@
         "hardware",
         "http-checks",
         "git-changes",
-        "systemd-units"
+        "systemd-units",
+        "journal"
       ]
     },
     "PeerAddresses": {

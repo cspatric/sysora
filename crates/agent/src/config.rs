@@ -336,6 +336,11 @@ impl Config {
                 ConfigProblem::CollectorSetting(format!("collectors.systemd_units.{message}"))
             })?;
         }
+        if collectors.optional.contains(&OptionalKind::Journal) {
+            collectors.journal.validate().map_err(|message| {
+                ConfigProblem::CollectorSetting(format!("collectors.journal.{message}"))
+            })?;
+        }
         Ok(())
     }
 }
@@ -359,6 +364,21 @@ mod tests {
                 if message.contains("collectors.systemd_units.max_units")
         ));
         let good = "[collectors]\noptional = [\"systemd-units\"]\n[collectors.systemd_units]\nunit_names = true\n";
+        assert!(Config::from_toml(good).is_ok());
+    }
+
+    #[test]
+    fn listed_journal_settings_are_validated_and_unlisted_ones_are_not() {
+        let bad = "[collectors.journal]\nexecutables = [\"journalctl\"]\n";
+        assert!(Config::from_toml(bad).is_ok());
+        let listed = format!("[collectors]\noptional = [\"journal\"]\n{bad}");
+        assert!(matches!(
+            Config::from_toml(&listed),
+            Err(ConfigError::Invalid(ConfigProblem::CollectorSetting(message)))
+                if message.contains("collectors.journal.executables")
+        ));
+        let good =
+            "[collectors]\noptional = [\"journal\"]\n[collectors.journal]\nunit_labels = true\n";
         assert!(Config::from_toml(good).is_ok());
     }
 
