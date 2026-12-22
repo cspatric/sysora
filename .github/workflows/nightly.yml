@@ -55,3 +55,4 @@ jobs:
           echo "SYSORA_ROBUSTNESS_FIRST_SEED=$first" >> "$GITHUB_ENV"
           echo "seeds: $seeds, first seed: $first"
       - run: cargo test --release --locked -p sysora-collectors --test robustness
+      - run: cargo test --release --locked -p sysora-lab --test chaos --test snapshots
