@@ -8,6 +8,17 @@ pub fn hex(bytes: &[u8]) -> String {
     text
 }
 
+pub fn clip(text: &str, limit: usize) -> String {
+    if text.len() <= limit {
+        return text.to_owned();
+    }
+    let mut end = limit;
+    while end > 0 && !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}...", &text[..end])
+}
+
 pub fn clean(text: &str, limit: usize) -> String {
     let mut cleaned = String::with_capacity(text.len().min(limit + 4));
     for character in text.chars() {
@@ -27,11 +38,18 @@ pub fn clean(text: &str, limit: usize) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{clean, hex};
+    use super::{clean, clip, hex};
 
     #[test]
     fn hex_prints_two_digits_per_byte() {
         assert_eq!(hex(&[0, 15, 255]), "000fff");
+    }
+
+    #[test]
+    fn clip_never_splits_a_character() {
+        assert_eq!(clip("abc", 10), "abc");
+        assert_eq!(clip("héllo", 2), "h...");
+        assert!(clip(&"x".repeat(50), 8).ends_with("..."));
     }
 
     #[test]

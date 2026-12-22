@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
@@ -169,14 +170,14 @@ impl GitStore {
     ) -> Result<ObjectId, CoderError> {
         let mut text = format!("tree {tree}\n");
         for parent in parents {
-            text.push_str(&format!("parent {parent}\n"));
+            let _ = writeln!(text, "parent {parent}");
         }
         let who = format!(
             "{} <{}> {time} +0000",
             clean_line(&identity.name),
             clean_line(&identity.email)
         );
-        text.push_str(&format!("author {who}\ncommitter {who}\n\n{}\n", message.trim_end()));
+        let _ = write!(text, "author {who}\ncommitter {who}\n\n{}\n", message.trim_end());
         self.write_object(ObjectKind::Commit, text.as_bytes())
     }
 

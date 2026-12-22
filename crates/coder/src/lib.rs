@@ -6,6 +6,7 @@ mod error;
 mod fingerprint;
 mod gitwrite;
 mod incident;
+mod locate;
 mod source;
 mod util;
 mod workspace;
@@ -16,5 +17,9 @@ pub use error::CoderError;
 pub use fingerprint::{TreeDigest, digest_tree};
 pub use gitwrite::{GitStore, Identity};
 pub use incident::{Incident, IncidentOrigin, MAX_INCIDENT_BYTES};
+pub use locate::{
+    Candidate, CommitNote, LocateOptions, LocateStatus, Location, Signal, SignalKind, Strength,
+    locate,
+};
 pub use source::{Source, SourceKind, SourceSummary};
 pub use workspace::{RunTree, Workspace};
