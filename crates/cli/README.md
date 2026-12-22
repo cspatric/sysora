@@ -15,6 +15,7 @@ assert!(matches!(cli.command, Command::Config { command: ConfigCommand::Check })
 | --- | --- |
 | `init` | Create a configuration file with a guided setup, or with `--non-interactive` from the defaults and the options. It asks only for settings that the agent reads today, and it does not load the current configuration. |
 | `agent start` | Start the agent in the background, with its output in a log file in the state directory, and wait until it reports its status. It needs `[status] enabled = true`. |
+| `reload` | Ask the running agent to read its configuration again with SIGHUP and print what it applied, what needs a restart, or why it rejected the file. The agent is found as `stop` finds it. |
 | `agent stop`, `stop` | Ask the agent to stop with SIGTERM and wait until it has. The agent is found through the process id in the status file, and a process that is not the agent is never signalled. `stop` is the short name of `agent stop`. It needs `[status] enabled = true`. |
 | `run` | Run the agent until SIGINT or SIGTERM. Records go to the configured sinks, logs go to stderr. |
 | `snapshot` | Collect twice and print what the collectors see right now, as text or JSON lines. |

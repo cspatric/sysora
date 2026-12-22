@@ -5,12 +5,15 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use sysora_cloud::Environment;
-use sysora_collectors::{CollectorHealth, CollectorStatus};
+use sysora_collectors::{CollectorHealth, CollectorStatus, CostClass, Pause};
 use sysora_event_engine::SeriesStore;
 use sysora_observers::{Incident, ObserverStats};
 use sysora_telemetry::{CapabilityReport, CapabilityState, Reason, Timestamp};
 
-use crate::{ModelsStatus, RecorderStatus, SinkStatus, StatusError, TickReport};
+use crate::{
+    Change, GovernorReport, HistoryStatus, ModelsStatus, RecorderStatus, ReloadStatus, SinkFlow,
+    SinkStatus, StageReport, StatusError, TickReport,
+};
 
 const STALE_AFTER_INTERVALS: u32 = 3;
 
@@ -63,6 +66,60 @@ impl From<&CollectorStatus> for CollectorReport {
             last_samples: status.last_samples,
         }
     }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SourceSchedule {
+    pub name: String,
+    pub class: CostClass,
+    pub every: u32,
+    #[serde(with = "sysora_telemetry::duration::text")]
+    pub period: Duration,
+    pub pause: Option<Pause>,
+}
+
+impl SourceSchedule {
+    pub(crate) fn of(status: &CollectorStatus, interval: Duration) -> Self {
+        Self {
+            name: status.name.to_owned(),
+            class: status.class,
+            every: status.every,
+            period: interval.saturating_mul(status.every),
+            pause: status.pause.clone(),
+        }
+    }
+
+    pub fn is_paused(&self) -> bool {
+        self.pause.is_some()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Measured {
+    pub cpu: bool,
+    pub memory: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Shed {
+    pub models: bool,
+    pub tiers: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GovernorStatus {
+    #[serde(flatten)]
+    pub report: GovernorReport,
+    pub measured: Measured,
+    pub shed: Shed,
+    pub recent: Vec<Change>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CapReport {
+    pub cap: String,
+    pub limit: u64,
+    pub hits: u64,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -122,6 +179,22 @@ pub struct StatusReport {
     pub recorder: Option<RecorderStatus>,
     pub store: StoreReport,
     pub incidents: Vec<Incident>,
+    #[serde(default)]
+    pub governor: Option<GovernorStatus>,
+    #[serde(default)]
+    pub schedule: Vec<SourceSchedule>,
+    #[serde(default)]
+    pub flow: Vec<SinkFlow>,
+    #[serde(default)]
+    pub stages: Vec<StageReport>,
+    #[serde(default)]
+    pub caps: Vec<CapReport>,
+    #[serde(default)]
+    pub stopped_reason: Option<String>,
+    #[serde(default)]
+    pub reload: Option<ReloadStatus>,
+    #[serde(default)]
+    pub history: Option<HistoryStatus>,
 }
 
 impl StatusReport {
@@ -234,6 +307,14 @@ mod tests {
             recorder: None,
             store: StoreReport { series: 80, ..StoreReport::default() },
             incidents: Vec::new(),
+            governor: None,
+            schedule: Vec::new(),
+            flow: Vec::new(),
+            stages: Vec::new(),
+            caps: Vec::new(),
+            stopped_reason: None,
+            reload: None,
+            history: None,
         }
     }
 
@@ -259,8 +340,11 @@ mod tests {
         let mut value = serde_json::to_value(&current).unwrap();
         let object = |value: &mut serde_json::Value| value.as_object_mut().unwrap().clone();
         let mut root = object(&mut value);
-        root.remove("capabilities");
-        root.remove("pid");
+        for key in ["capabilities", "pid", "governor", "schedule", "flow", "stages", "caps"] {
+            root.remove(key);
+        }
+        root.remove("stopped_reason");
+        root.remove("reload");
         let mut collectors = root["collectors"].clone();
         for key in ["capability", "reason"] {
             collectors[0].as_object_mut().unwrap().remove(key);
@@ -277,6 +361,12 @@ mod tests {
         let parsed: StatusReport = serde_json::from_value(serde_json::Value::Object(root)).unwrap();
         assert_eq!(parsed.capabilities, []);
         assert_eq!(parsed.pid, None);
+        assert_eq!(parsed.governor, None);
+        assert_eq!(parsed.schedule, []);
+        assert_eq!(parsed.flow, []);
+        assert_eq!(parsed.stages, []);
+        assert_eq!(parsed.caps, []);
+        assert_eq!(parsed.stopped_reason, None);
         assert_eq!(parsed.collectors[0].capability, None);
         assert_eq!(parsed.collectors[0].reason, None);
         assert_eq!(parsed.last_tick.map(|tick| tick.discontinuities), Some(0));

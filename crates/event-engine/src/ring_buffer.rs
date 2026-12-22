@@ -13,6 +13,14 @@ impl<T> RingBuffer<T> {
         Self { items: VecDeque::new(), capacity: capacity.get(), dropped: 0 }
     }
 
+    pub fn reserved(capacity: NonZeroUsize) -> Self {
+        Self {
+            items: VecDeque::with_capacity(capacity.get()),
+            capacity: capacity.get(),
+            dropped: 0,
+        }
+    }
+
     pub fn push(&mut self, item: T) -> Option<T> {
         let evicted = if self.items.len() >= self.capacity {
             self.dropped += 1;
@@ -42,6 +50,10 @@ impl<T> RingBuffer<T> {
 
     pub fn latest(&self) -> Option<&T> {
         self.items.back()
+    }
+
+    pub fn latest_mut(&mut self) -> Option<&mut T> {
+        self.items.back_mut()
     }
 
     pub fn oldest(&self) -> Option<&T> {
@@ -76,6 +88,29 @@ mod tests {
         assert_eq!(ring.iter().copied().collect::<Vec<_>>(), [1, 2, 3]);
         assert_eq!(ring.oldest(), Some(&1));
         assert_eq!(ring.latest(), Some(&3));
+    }
+
+    #[test]
+    fn a_reserved_ring_behaves_like_any_other_and_never_outgrows_its_capacity() {
+        let mut ring = RingBuffer::reserved(NonZeroUsize::new(3).unwrap());
+        for value in 1..=10_u32 {
+            ring.push(value);
+        }
+        assert_eq!(ring.iter().copied().collect::<Vec<_>>(), [8, 9, 10]);
+        assert_eq!(ring.dropped(), 7);
+        assert_eq!(ring.capacity(), 3);
+    }
+
+    #[test]
+    fn the_newest_item_can_be_updated_in_place() {
+        let mut ring = buffer(2);
+        assert!(ring.latest_mut().is_none());
+        ring.push(1);
+        ring.push(2);
+        if let Some(latest) = ring.latest_mut() {
+            *latest = 20;
+        }
+        assert_eq!(ring.iter().copied().collect::<Vec<_>>(), [1, 20]);
     }
 
     #[test]

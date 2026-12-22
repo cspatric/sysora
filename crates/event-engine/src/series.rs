@@ -41,6 +41,7 @@ pub struct Series {
     segment: usize,
     interruptions: u64,
     last_interruption: Option<Interruption>,
+    period: Duration,
 }
 
 impl Series {
@@ -50,7 +51,16 @@ impl Series {
             segment: 0,
             interruptions: 0,
             last_interruption: None,
+            period: Duration::ZERO,
         }
+    }
+
+    pub fn period(&self) -> Duration {
+        self.period
+    }
+
+    pub fn set_period(&mut self, period: Duration) {
+        self.period = period;
     }
 
     pub fn push(&mut self, point: Point) -> PushOutcome {
@@ -119,7 +129,7 @@ impl Series {
         let Some(latest) = self.latest() else {
             return SeriesState::Warming { have: 0, need };
         };
-        if freshness.is_stale(latest.at) {
+        if freshness.allowing(self.period).is_stale(latest.at) {
             return SeriesState::Stale { since: latest.at };
         }
         if self.segment >= need {
@@ -140,7 +150,7 @@ impl Series {
         let Some(latest) = self.latest() else {
             return Observed::Insufficient { have: 0, need: min_points };
         };
-        if freshness.is_stale(latest.at) {
+        if freshness.allowing(self.period).is_stale(latest.at) {
             return Observed::Unavailable(Unavailable::Stale { since: latest.at });
         }
         let usable = count.min(self.segment);

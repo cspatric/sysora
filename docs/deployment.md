@@ -354,7 +354,7 @@ The release ships one pack, `sysora-trained`, with three Nano models and Lab evi
 
 1. Put the directory where `models.dir` points, `/usr/share/sysora/models` by default. `sysora models install <dir>` does it: it verifies the pack, copies the manifest and the files it lists, and checks the copy. It needs a `models.dir` that the user can write, so a regular user sets `models.dir` to a directory of their own. With `--force` it replaces a pack that is there and keeps the old directory as `<models.dir>.bak-YYYYMMDD-HHMMSS`.
 2. Check it: `sysora models verify` compares every digest, and `sysora models list` shows which models load within `models.memory_budget_mb`. `models install` prints the same table.
-3. Restart the agent. The configuration and the pack are read once at start, and reloading is Conceptual. Do not send `SIGHUP` to ask for a reload: the agent does not handle it, and the signal ends the process.
+3. Run `sysora reload`, or restart the agent. A reload reads the pack again and verifies every digest, and it keeps the models that run when the new pack does not verify. See [Reloading the configuration](configuration.md#reloading-the-configuration).
 
 `sysora doctor` and the `models` line of `sysora status` show the result. A pack that fails a check is rejected and the agent keeps running.
 
@@ -448,6 +448,16 @@ Read the [changelog](../CHANGELOG.md) before you upgrade.
 - **systemd.** Install the new binary over `/usr/bin/sysora`, replace the pack with `sudo sysora models install --force --config /etc/sysora/sysora.toml share/sysora/models` from the new tarball, and run `sudo systemctl restart sysora`. `--force` keeps the pack it replaces as `/usr/share/sysora/models.bak-YYYYMMDD-HHMMSS`, which you can remove once the new one loads. Check with `sysora doctor`.
 - **Docker.** Build or pull the new image, then `docker rm -f sysora` and run it again with the same options.
 - **Kubernetes.** Set the new tag in `deploy/kubernetes/kustomization.yaml` and run `kubectl apply -k deploy/kubernetes`. The DaemonSet rolls one node at a time. Follow it with `kubectl -n sysora rollout status daemonset/sysora-agent`.
+
+## Reloading the configuration
+
+The agent reads its configuration again on `SIGHUP`. Which tables a reload applies, and which ones need a restart, is in [Reloading the configuration](configuration.md#reloading-the-configuration). Check the file first with `sysora config check`: a file that does not validate is not applied, and the agent keeps running on the previous one.
+
+- **systemd.** The unit has `ExecReload=/bin/kill -HUP $MAINPID`, so `sudo systemctl reload sysora` reloads. `sudo sysora reload --config /etc/sysora/sysora.toml` does the same and prints what was applied. The unit runs with `DynamicUser`, so a user other than root cannot signal the agent. **Verify** `systemctl reload` on your systemd version: it was not run against a real systemd in this repository.
+- **Docker.** `docker kill --signal=HUP sysora` sends the signal, and `docker exec sysora sysora reload` runs the command inside the container. **Verify** both on your runtime.
+- **Kubernetes.** The supported way to change the configuration is the rollout above, because the hash in the ConfigMap name replaces the pods. To reload a running pod, `kubectl -n sysora exec <pod> -- /usr/local/bin/sysora reload` signals the agent after the mounted file has changed. A ConfigMap volume is refreshed by the kubelet after a delay, and the rollout makes this unnecessary. **Verify** on your cluster.
+
+`sysora reload` waits for the agent to answer and exits 0 when the reload was applied or held nothing to change, and 1 when it was rejected, with the reason. Every attempt is also in the log, in the `reload` section of the status file and in `agent.reloads_total`.
 
 ## Uninstalling
 

@@ -13,13 +13,13 @@ error: invalid configuration: TOML parse error at line 1, column 2
   |
 1 | [agnet]
   |  ^^^^^
-unknown field `agnet`, expected one of `agent`, `paths`, `store`, `collectors`, `observers`, `models`, `sinks`, `status`, `recorder`, `logging`
+unknown field `agnet`, expected one of `agent`, `paths`, `store`, `collectors`, `observers`, `models`, `sinks`, `status`, `recorder`, `logging`, `schedule`, `budget`, `flow`
 ```
 
-- The agent validates the whole configuration before it starts: an interval under 1 second, a `store.stale_after` under three intervals, `store.max_series = 0`, a file sink with an empty path or a zero `max_bytes`, an empty status path while the status file is enabled, an empty recorder path or a zero recorder `max_bytes` while the recorder is on, a zero model budget while models are enabled, an unknown log level and any invalid observer rule are all refused.
+- The agent validates the whole configuration before it starts: an interval under 1 second, a `store.stale_after` under three intervals, `store.max_series = 0`, a file sink with an empty path or a zero `max_bytes`, an empty status path while the status file is enabled, an empty recorder path or a zero recorder `max_bytes` while the recorder is on, a zero model budget while models are enabled, an unknown log level, any invalid observer rule, a schedule whose floor, multiple and ceiling are not in order or that names a collector that does not exist, budget thresholds that are not in order, and flow limits out of range are all refused.
 - Durations are strings such as `"500ms"`, `"10s"`, `"1m 30s"` or `"2h"`. The units are `ns`, `us`, `ms`, `s`, `m`, `h`, `d` and `w`, the numbers are whole, and a bare number is rejected. The same form is used by `--wait` on the command line.
 - A list that you set replaces the built-in list. This holds for `collectors.enabled`, for the filter lists of each collector, and for `sinks`. Rules are the exception: custom rules are added to the default rules, as described in [Writing custom rules](#writing-custom-rules).
-- The file is read once, at start. Change it and restart the agent. Reloading on SIGHUP is Conceptual: the agent handles only SIGINT and SIGTERM, so SIGHUP ends it at once, like any signal without a handler, and the status file keeps `running` set to true. The systemd unit has no `ExecReload`.
+- The file is read at start and again when the agent receives `SIGHUP`, or when you run [`sysora reload`](cli.md#reload), which sends it. A reload applies the sections that can change while the agent runs and reports the others, which need a restart. A file that does not validate is not applied and the agent keeps the last good configuration. See [Reloading the configuration](#reloading-the-configuration).
 
 `sysora config check` validates a file and exits 1 when it is invalid. `sysora config show` prints the effective configuration, the file merged over the defaults, as TOML. Both are described in [cli.md](cli.md).
 
@@ -35,6 +35,24 @@ unknown field `agnet`, expected one of `agent`, `paths`, `store`, `collectors`, 
 | [`status`](#status) | the status file that `sysora status`, `sysora health`, `sysora agent start` and `sysora stop` use |
 | [`recorder`](#recorder) | the trace of each round's input, for replay |
 | [`logging`](#logging) | the level and the format of the agent's own logs |
+| [`schedule`](#schedule) | how often each source runs, by cost class and by collector |
+| [`budget`](#budget) | the CPU, memory, round and queue budgets that the governor holds the agent to |
+| [`flow`](#flow) | the bounded queue of each sink, what a full queue drops, and the limits of delivery |
+
+## Reloading the configuration
+
+`kill -HUP <pid>` and `sysora reload` make the agent read the file again. The agent validates the whole file first and builds the observers, the model pack and the sinks next to the running ones. Only when all of it is valid does it swap them, so a reload is applied as a whole or not at all. If the file does not parse or validate, if the model pack cannot be used, if a model that runs would no longer verify, or if a sink cannot be opened, the agent keeps running on the previous configuration, counts the failure in `agent.reload_failures_total`, writes the reason to the log and to the `reload` section of the status file, and raises the finding `agent.reload_failed`. The next reload that is not rejected clears that finding.
+
+| Table | After a reload |
+| --- | --- |
+| `schedule` | Applied. The plan is made again for the current governor level. |
+| `budget` | Applied. The governor takes the new limits and starts a new window. The level stays. |
+| `flow` and `sinks` | Applied. The sinks that come from the file are replaced and the ones that an embedding program added are kept. What was queued for a replaced sink is delivered before it is closed, up to `flow.flush_timeout`. |
+| `observers` | Applied. The statistical observers are built again, so a finding that one held open is cleared once, with the reason `the configuration was reloaded`, and they learn again. The history in the store stays. |
+| `models` | Applied. The pack is read and every digest checked at every reload, even when the table did not change, so a pack that you replaced on disk is picked up by a reload. If only the pack changed, only the model observers are replaced. A pack that fails its checks, or a model that stops verifying, is not swapped in while models run. |
+| `agent`, `paths`, `store`, `collectors`, `status`, `recorder`, `logging` | Not applied. They are read at start, so change them and restart. A reload lists them as needing a restart, and the running values stay. |
+
+The result of the last reload is in the `reload` section of the status file and in the output of `sysora reload`. A reload is refused while the agent replays a trace. The series `agent.reloads_total` and `agent.reload_failures_total` count the attempts ([observability.md](observability.md#configuration-reloads)).
 
 ## What the file does not control
 
@@ -57,6 +75,27 @@ sys = "/sys"
 capacity_per_series = 360
 max_series = 4096
 stale_after = "10m"
+owner_quota = 0
+
+[store.tiers]
+enabled = true
+metrics = [
+    "mem.available_bytes",
+    "mem.used_percent",
+    "swap.used_percent",
+    "fs.avail_bytes",
+    "fs.used_percent",
+    "fs.inodes_used_percent",
+    "cpu.usage_percent",
+    "load.per_core_1m",
+    "agent.memory_rss_bytes",
+]
+max_series = 64
+
+[store.baselines]
+enabled = false
+path = "/var/lib/sysora/baselines.bin"
+save_every = "10m"
 
 [collectors]
 enabled = [
@@ -202,6 +241,48 @@ keep = 3
 [logging]
 level = "info"
 format = "text"
+
+[schedule.classes.C0]
+every = 1
+floor = 1
+ceiling = 1
+
+[schedule.classes.C1]
+every = 1
+floor = 1
+ceiling = 2
+
+[schedule.classes.C2]
+every = 1
+floor = 1
+ceiling = 4
+
+[schedule.classes.C3]
+every = 1
+floor = 1
+ceiling = 8
+
+[schedule.collectors]
+
+[budget]
+governor = true
+cpu_percent = 1.0
+memory_mb = 100
+round_share = 0.5
+queue_fill = 0.5
+window = "1m"
+windows_to_degrade = 3
+windows_to_recover = 3
+degrade_above = 0.8
+recover_below = 0.6
+hard_cap = 1.5
+windows_to_exit = 3
+
+[flow]
+sink_queue_records = 1024
+drop = "oldest"
+settle = "250ms"
+flush_timeout = "2s"
 ```
 
 ## `agent`
@@ -230,7 +311,33 @@ The store keeps recent points of every series in bounded ring buffers. Observers
 | `max_series` | integer, above 0 | `4096` | Series kept. A sample for a new series over the limit is rejected and counted in `agent.samples_rejected_total`. |
 | `stale_after` | duration | `"10m"` | A series with no new point for this long is dropped. A finding on a series that stops reporting is cleared with the summary "stopped reporting" when the series leaves the store. At least three times `agent.interval`. |
 
+| `owner_quota` | integer, 0 or more | `0` | Series that one source may hold. Each collector, the observers and the agent itself are owners. A sample for a new series over the quota is rejected and counted in `agent.caps_hit_total` with the cap `store.owner_quota`, and the other owners are not affected. `0` sets no quota. |
+
 At the defaults the points of all series take at most 360 × 4096 × 16 bytes, about 22.5 MiB, because a point is 16 bytes. That is an upper bound computed from the type, not a measurement of the agent's resident memory.
+
+### `store.tiers`
+
+Coarser history for a short list of series, kept next to the raw ring buffers. Each bucket holds the minimum, the maximum, the sum and the count of the points in it, so a mean is exact and a short spike is not averaged away. There are two resolutions: 1 minute buckets for 24 hours, and 10 minute buckets for 7 days.
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `enabled` | boolean | `true` | Keep the tiers. Their memory is reserved only as buckets fill. |
+| `metrics` | list of metric names | the nine in the block above | Metrics that get tiers. Every series of a listed metric is tracked, up to `max_series`. |
+| `max_series` | integer, above 0 | `64` | Tier series kept. A series over the limit is not tiered and is counted in `agent.caps_hit_total` with the cap `store.tiers.max_series`. |
+
+A bucket takes 32 bytes, so the most that 64 series can hold is 64 × (1440 + 1008) × 32 bytes, 4.78 MiB, which is checked when the file is loaded and shown in the status file. The governor suspends the tiers at the Minimal and Safe levels: nothing is recorded and nothing is saved while they are suspended, and the status file says so. The [budgets page](budgets.md) explains why the layout is not the one of the first plan.
+
+### `store.baselines`
+
+Saves the tiers to a file so that the history survives a restart, and loads it at start. It is off by default because the agent of a regular user cannot write `/var/lib/sysora`.
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `enabled` | boolean | `false` | Load the file at start and save it while running and when the agent stops. It needs `store.tiers.enabled`. |
+| `path` | path | `"/var/lib/sysora/baselines.bin"` | The file. It is written to `<path>.tmp` and renamed, so a crash never leaves half a file. The unit of the repository has this directory as its `StateDirectory`. |
+| `save_every` | duration, at least `"1m"` | `"10m"` | How often to save. |
+
+The file has a header with its schema and a SHA-256 of its content, and the agent reads at most 32 MiB of it. A file that is missing, damaged, written by another schema, or kept for other resolutions is not used: the agent starts with empty tiers and the status file says which of the four it was and why. The agent does not delete it, and the next save replaces it. A baseline file is a copy of values of the host, so it should be as private as the records are. It is not a trace and `sysora replay` does not read it.
 
 ## `collectors`
 
@@ -447,6 +554,68 @@ The agent's own logs go to stderr and never to stdout, where the records are.
 | --- | --- | --- | --- |
 | `level` | string | `"info"` | One of `"error"`, `"warn"`, `"info"`, `"debug"`, `"trace"`. Anything else is refused. |
 | `format` | string | `"text"` | `"text"` or `"json"`. |
+
+## `schedule`
+
+The schedule says how often each source runs. Every collector belongs to a [cost class](budgets.md#cost-classes-of-a-source), C0 to C3, and a source runs every `n` rounds, where `n` is its multiple of `agent.interval`. With no `[schedule]` table every source runs in every round, as in v0.1. A source that waits for its period leaves its series without a new point until it runs. The governor widens or pauses sources at its levels and never takes a multiple outside the floor and the ceiling of the source, see [The governor](budgets.md#the-governor).
+
+A class has the keys below in `[schedule.classes.C0]` to `[schedule.classes.C3]`, and a collector can override any of them for itself in `[schedule.collectors.<name>]`, where the name is one of the collectors that [`collectors.enabled`](#collectors) lists. A table names only the keys it changes: the rest comes from the class, and the class from the defaults.
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `every` | integer | The multiple of `agent.interval` at which the source runs. |
+| `floor` | integer | The smallest multiple that the source may have. |
+| `ceiling` | integer | The largest multiple that the source may have. The governor stretches a source up to this value and never beyond. |
+
+| Class | `every` | `floor` | `ceiling` |
+| --- | --- | --- | --- |
+| `C0` | 1 | 1 | 1 |
+| `C1` | 1 | 1 | 2 |
+| `C2` | 1 | 1 | 4 |
+| `C3` | 1 | 1 | 8 |
+
+The values must satisfy `1 <= floor <= every <= ceiling <= 360`, and a collector name that does not exist is refused with the list of valid names. A C0 source has a ceiling of 1 by default, so the governor cannot slow the essential signals, and raising it is an explicit choice. A collector that you raise to a multiple of 6 at the default interval is measured once a minute, and the store treats its series as fresh for that long.
+
+```toml
+[schedule.classes.C2]
+every = 3
+
+[schedule.collectors.filesystem]
+every = 6
+ceiling = 12
+```
+
+## `budget`
+
+The budget is what the governor holds the agent to. It is the envelope of the [budgets page](budgets.md#the-envelope), measured on the agent process itself. The governor groups rounds into windows, gives each window a verdict, and moves the agent between four levels, see [The governor](budgets.md#the-governor).
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `governor` | boolean | `true` | Turn the governor on. With `false` the agent never changes level, still measures itself and still reports the series, and the budgets only describe it. |
+| `cpu_percent` | number, above 0 | `1.0` | The CPU budget of the whole process, as a percentage of one core. |
+| `memory_mb` | integer, above 0 | `100` | The memory budget in MiB, without models. The memory that the loaded models report is added to it. |
+| `round_share` | number, above 0, at most 1 | `0.5` | The share of `agent.interval` that a round may take. |
+| `queue_fill` | number, above 0, below 1 | `0.5` | The fill of the fullest sink queue that counts as pressure. |
+| `window` | duration | `"1m"` | The length of a window. A window has at least 3 rounds, so a short window with a long interval is rounded up to 3 rounds. |
+| `windows_to_degrade` | integer, at least 1 | `3` | Windows in a row above `degrade_above` that move the agent from normal to conserve, and windows in a row above 1.0 that move it from conserve to minimal. |
+| `windows_to_recover` | integer, at least 1 | `3` | Calm windows in a row that move the agent one level back. A recent relapse multiplies it. |
+| `degrade_above` | number | `0.8` | The share of a budget above which a window is warm. |
+| `recover_below` | number | `0.6` | The share of every budget below which a window is calm. |
+| `hard_cap` | number | `1.5` | The share of a budget at which one window moves the agent to the safe level. |
+| `windows_to_exit` | integer, at least 1 | `3` | Windows in a row at the hard cap of the memory in the safe level after which the agent exits so that its supervisor restarts it. |
+
+The thresholds must satisfy `0 < recover_below < degrade_above < 1 < hard_cap`. The agent exits with the status of a failure when the governor asks it to, and the reason is in `stopped_reason` of the status file, see [Status file](../crates/agent/README.md#status-file).
+
+## `flow`
+
+Every sink has a bounded queue and a thread of its own, so a slow or stuck sink cannot hold back a round. A full queue drops records and counts them, see [Bounded flow](budgets.md#bounded-flow).
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `sink_queue_records` | integer, 1 to 16384 | `1024` | The records that the queue of each sink holds. A record is estimated at 4 KiB for the memory budget. |
+| `drop` | string | `"oldest"` | What a full queue drops: `"oldest"` makes room by dropping the oldest record, `"newest"` drops the new one. |
+| `settle` | duration, at most `"5s"` | `"250ms"` | How long a round waits, at most, for a sink that was idle to take its records, so that they are delivered when the round returns. A sink that is still busy is not waited for. `"0s"` never waits. |
+| `flush_timeout` | duration, above zero, at most `"60s"` | `"2s"` | How long stopping the agent waits for the queues to drain. A sink that does not finish is given up, and its records are counted as abandoned. |
 
 ## Writing custom rules
 

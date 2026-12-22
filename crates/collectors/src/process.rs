@@ -11,7 +11,7 @@ use crate::metric::{AGENT_CPU_PERCENT, AGENT_MEMORY_RSS_BYTES, AGENT_OPEN_FILES,
 use crate::parse::{colon_pairs, parse_number, read_noted, read_text};
 use crate::{CollectContext, CollectError, Collector, RateTracker};
 
-fn resident_bytes(path: &Path, text: &str) -> Result<u64, CollectError> {
+pub(crate) fn resident_bytes(path: &Path, text: &str) -> Result<u64, CollectError> {
     let resident = text
         .split_whitespace()
         .nth(1)
@@ -21,7 +21,7 @@ fn resident_bytes(path: &Path, text: &str) -> Result<u64, CollectError> {
     Ok(pages.saturating_mul(page_bytes))
 }
 
-fn cpu_ticks(path: &Path, text: &str) -> Result<u64, CollectError> {
+pub(crate) fn cpu_ticks(path: &Path, text: &str) -> Result<u64, CollectError> {
     let (_, after_command) = text
         .rsplit_once(')')
         .ok_or_else(|| CollectError::parse(path, "the command name is not closed"))?;

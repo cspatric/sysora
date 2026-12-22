@@ -44,14 +44,18 @@ fn weights() -> Vec<u8> {
 }
 
 pub fn write_pack(dir: &Path, tamper: bool) {
-    write_pack_for(dir, tamper, None);
+    write_pack_for(dir, "nano-memory", tamper, None, 0.7);
 }
 
 pub fn write_paced_pack(dir: &Path, interval_ms: u64) {
-    write_pack_for(dir, false, Some(interval_ms));
+    write_pack_for(dir, "nano-memory", false, Some(interval_ms), 0.7);
 }
 
-fn write_pack_for(dir: &Path, tamper: bool, interval_ms: Option<u64>) {
+pub fn write_pack_variant(dir: &Path, id: &str, warning: f64, tamper: bool) {
+    write_pack_for(dir, id, tamper, None, warning);
+}
+
+fn write_pack_for(dir: &Path, id: &str, tamper: bool, interval_ms: Option<u64>, warning: f64) {
     let interval = interval_ms.map_or_else(String::new, |ms| format!("interval_ms = {ms}\n"));
     let bytes = weights();
     let digest = sha256_hex(&bytes);
@@ -63,7 +67,7 @@ fn write_pack_for(dir: &Path, tamper: bool, interval_ms: Option<u64>) {
     } else {
         bytes
     };
-    fs::write(dir.join("nano-memory.safetensors"), stored).unwrap();
+    fs::write(dir.join(format!("{id}.safetensors")), stored).unwrap();
     fs::write(
         dir.join("manifest.toml"),
         format!(
@@ -72,15 +76,15 @@ name = "test-pack"
 version = "0.0.1"
 
 [[model]]
-id = "nano-memory"
+id = "{id}"
 tier = "nano"
 domain = "memory"
-file = "nano-memory.safetensors"
+file = "{id}.safetensors"
 sha256 = "{digest}"
 architecture = "mlp"
 activations = ["sigmoid"]
 license = "Apache-2.0"
-thresholds = {{ warning = 0.7, critical = 0.9 }}
+thresholds = {{ warning = {warning}, critical = 0.9 }}
 
 [model.input]
 window = 2

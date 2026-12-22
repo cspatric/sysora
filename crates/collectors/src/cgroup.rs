@@ -117,6 +117,7 @@ impl Findings {
 struct Selection {
     scopes: Vec<Scope>,
     findings: Findings,
+    not_measured: usize,
 }
 
 fn cpu_limit_cores(text: &str) -> Option<f64> {
@@ -274,6 +275,7 @@ impl CgroupCollector {
         let kept = found.len().min(self.settings.max_cgroups);
         let dropped: Vec<String> =
             found.split_off(kept).into_iter().map(|scope| scope.label).collect();
+        let not_measured = dropped.len();
         let mut listed = HashSet::new();
         missing.retain(|path| listed.insert(path.clone()));
         let mut findings = Findings::default();
@@ -322,7 +324,7 @@ impl CgroupCollector {
             );
             findings.add(ReasonCode::Limited, detail);
         }
-        Ok(Selection { scopes: found, findings })
+        Ok(Selection { scopes: found, findings, not_measured })
     }
 
     fn key(scope: &Scope, field: &str) -> String {
@@ -410,7 +412,8 @@ impl Collector for CgroupCollector {
     }
 
     fn collect(&mut self, context: &CollectContext<'_>) -> Result<Vec<Sample>, CollectError> {
-        let Selection { scopes, findings: selection } = self.select(context.paths)?;
+        let Selection { scopes, findings: selection, not_measured } = self.select(context.paths)?;
+        context.notes().capped(not_measured);
         let names_reason = self.names.as_mut().and_then(|names| {
             names.refresh(context.elapsed, scopes.iter().map(|scope| scope.label.as_str()))
         });
@@ -998,6 +1001,7 @@ mod tests {
             notes_of(&context),
             [(ReasonCode::Limited, "max_cgroups is 1: 1 cgroup not measured: other".to_owned())]
         );
+        assert_eq!(context.notes().take_capped(), 1);
     }
 
     #[test]
@@ -1016,6 +1020,7 @@ mod tests {
                     .to_owned()
             )]
         );
+        assert_eq!(context.notes().take_capped(), 2);
     }
 
     #[test]

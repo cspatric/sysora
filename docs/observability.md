@@ -170,6 +170,56 @@ The agent publishes numbers about itself as series, so the same rules that watch
 
 The process collector adds `agent.memory_rss_bytes`, `agent.cpu_percent`, `agent.open_files` and `agent.threads`, which are in the table above.
 
+#### Governor and budgets
+
+The governor reads the agent's own CPU, resident memory, round duration and queue depth, and moves the agent between four levels, see [Resource budgets](budgets.md#the-governor). Its state is published as series, so the rules that watch the host can watch the budgets too.
+
+| Metric | Kind | Unit | Meaning |
+| --- | --- | --- | --- |
+| `agent.governor_level` | gauge | `count` | The level at the end of the previous round: 0 normal, 1 conserve, 2 minimal, 3 safe. |
+| `agent.governor_transitions_total` | counter | `count` | Level changes since the agent started. Every change is also a finding, see [Level changes](budgets.md#level-changes). |
+| `agent.budget_ratio` | gauge | `ratio` | Use over budget in the last completed window, with the label `resource`: `cpu`, `memory`, `round` or `queue`. 1.0 is the budget. It is absent until the first window ends, and `cpu` and `memory` are absent while the agent cannot read its own `/proc/self` files. A missing value is never reported as 0. |
+| `agent.sources_paused` | gauge | `count` | Sources the governor has paused. |
+
+#### Stages and sinks
+
+A round has five stages: `collect` (the collectors), `store` (ingest and eviction), `evaluate` (the observers and the incident tracker), `deliver` (handing records to the sinks) and `status` (writing the status file). The agent measures each one with the thread CPU clock, and the sink threads with their own.
+
+| Metric | Kind | Unit | Meaning |
+| --- | --- | --- | --- |
+| `agent.stage_duration_seconds` | gauge | `seconds` | Wall time of a stage in the previous round, with the label `stage`. A stage that has not run yet has no value. |
+| `agent.component_cpu_percent` | gauge | `percent` | Exponential average of the thread CPU time of a stage as a share of one core, with the label `component` (the stage names above). The weight of the newest round is 0.2. The `deliver` value includes the CPU of the sink threads. It is absent where the platform has no thread CPU clock. |
+| `agent.sink_queue_depth` | gauge | `count` | Records that wait for a sink or are being delivered, with the label `sink`. The label is the sink name, and a second sink of the same name is `name#2`. |
+| `agent.sink_dropped_total` | counter | `count` | Records a sink queue dropped because it was full or already closed, with the label `sink`. |
+| `agent.sink_latency_seconds` | gauge | `seconds` | How long the sink took for its last batch, with the label `sink`. It is absent until the first delivery. |
+
+#### Models and caps
+
+| Metric | Kind | Unit | Meaning |
+| --- | --- | --- | --- |
+| `agent.model_inferences_total` | counter | `count` | Inferences of a model that produced a score, with the label `model`. |
+| `agent.model_latency_seconds` | gauge | `seconds` | How long the model observer took in the last round in which it ran an inference, with the label `model`. It covers reading the window and the inference. A round without an inference gives no value. |
+| `agent.caps_hit_total` | counter | `count` | Items that a cap refused or left out, counted in every round, with the label `cap`: `store.max_series`, `flow.sink_queue_records`, `collectors.filesystem.max_mounts`, `collectors.cgroup.max_cgroups`, `collectors.disk.max_devices`, `collectors.network.max_interfaces`, `store.owner_quota` when a quota is set and `store.tiers.max_series` when tiers are on. The status file lists each cap with its limit. |
+
+#### History tiers and baselines
+
+| Metric | Kind | Unit | Meaning |
+| --- | --- | --- | --- |
+| `agent.tier_series` | gauge | `count` | Series that have tier buckets. Absent when `store.tiers.enabled` is false. |
+| `agent.tier_bytes` | gauge | `bytes` | Bytes held by the tier buckets that exist now, at 32 bytes a bucket. The most it can reach is in the status file as `tiers_declared_bytes`. |
+| `agent.baseline_saves_total` | counter | `count` | Times the baselines were written to disk. Absent when `store.baselines.enabled` is false. |
+
+The `history` section of the status file also has the state of the baseline file: `disabled`, `missing`, `loaded` with its series, buckets and time, or `ignored` with the reason, and the last error of a save.
+
+#### Configuration reloads
+
+| Metric | Kind | Unit | Meaning |
+| --- | --- | --- | --- |
+| `agent.reloads_total` | counter | `count` | Reload attempts since the agent started, applied, unchanged or rejected. |
+| `agent.reload_failures_total` | counter | `count` | Reload attempts that were rejected, so the agent kept running on the previous configuration. The reason is in the finding `agent.reload_failed` and in the `reload` section of the status file. |
+
+A reload leaves these counters and the counters of observers and sinks that were replaced going forward: the totals of retired observers and sinks are carried over, so a counter never goes back after a reload. See [Reloading the configuration](configuration.md#reloading-the-configuration).
+
 ### Model scores
 
 A loaded model publishes one series, `model.score`, with the label `model=<id>`. It is a gauge with the unit `ratio`, between 0 and 1. It is not produced by a collector: the model observer adds it after the detectors have run, so rules see it in the next round. See [The `model.score` series](observers.md#the-modelscore-series).

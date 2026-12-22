@@ -62,6 +62,32 @@ A collector reports a signal it cannot provide through `CollectContext::notes`, 
 
 `CollectorHealth` remains as a summary of the capability state: `Healthy` for `available`, `Degraded` for `degraded` and `stuck`, and `Unavailable` for `unsupported`, `denied` and `disabled`.
 
+## Cost classes and cadence
+
+Every collector kind declares a cost class, `CollectorKind::cost`, in the four classes of the [budgets page](../../docs/budgets.md#cost-classes-of-a-source). `memory`, `vmstat`, `pressure`, `load`, `uptime` and `cpu` are `C0`, the essential signals. `disk`, `network`, `tcp`, `limits` and `process` are `C1`. `filesystem` and `cgroup` are `C2`, the optional sources. No built-in collector is `C3` yet. A collector that is not a built-in kind is `C1` unless it is added with `CollectorSet::push_classified`.
+
+Each source has a `SourcePlan`: a period, counted in rounds, and an optional pause. By default every source runs in every round, which is the schedule of v0.1. `CollectorSet::schedule` sets the plan of one source. A source with a period of `n` runs in the rounds that are multiples of `n`, so every source runs in the first round. A paused source never runs, and `CollectionReport::paused` names it, and who paused it and why, in every round, so a paused source is never mistaken for a source that measured nothing. When a pause ends the source runs in the next round. `CollectorSet::request` makes a source run in the next round whatever its period, once, and it overrides neither a pause nor the back-off of a failing source.
+
+The back-off of a failing source counts rounds, not runs, so a source with a long period is retried at its next due round if the back-off ended before it. `CollectionReport::runs` lists the sources that ran, with their sample count, their duration and whether they failed, and `not_due` counts the sources that waited for their period. `CollectorStatus` carries the class, the period and the pause of each source.
+
+```rust
+use sysora_collectors::{CollectorKind, CollectorsSettings, CostClass, Pause, SourcePlan};
+
+let mut collectors = CollectorsSettings::default().build();
+assert_eq!(CollectorKind::Cgroup.cost(), CostClass::C2);
+
+assert!(collectors.schedule("cgroup", SourcePlan::every(6)));
+let pause = Pause::new("governor", "the agent is over its CPU budget");
+assert!(collectors.schedule("filesystem", SourcePlan::paused(pause)));
+assert!(!collectors.schedule("gpu", SourcePlan::every(2)));
+```
+
+## Caps and the agent's own usage
+
+A collector that leaves things out because of a cap says so. `CollectContext::notes` has `capped`, the number of items a round did not measure, and `CollectionReport::capped` lists the collectors that did it, with the count: mounts beyond `filesystem.max_mounts`, cgroups beyond `cgroup.max_cgroups`, devices beyond `disk.max_devices` and interfaces beyond `network.max_interfaces`. Nothing is dropped silently, and the count is how a cap that is too small shows up.
+
+`sysora_collectors::own` reads the resident memory (`self/statm`) and the CPU time (`self/stat`) of the process itself through `HostPaths`, so the self-measurement of the agent is as testable as any other source. `own::resident_memory` and `own::cpu_seconds` return an error when the file is missing, cannot be read or does not parse, and never a zero.
+
 ## Custom collectors
 
 ```rust

@@ -1,4 +1,5 @@
 mod lookup;
+mod reload;
 mod start;
 mod stop;
 
@@ -7,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use thiserror::Error;
 
+pub(crate) use reload::reload;
 pub(crate) use start::start;
 pub(crate) use stop::stop;
 
@@ -20,6 +22,24 @@ pub enum ControlError {
         "not allowed to stop process {pid}: it belongs to another user, run this command as that user or as root"
     )]
     NotPermitted { pid: u32 },
+    #[error(
+        "not allowed to signal process {pid}: it belongs to another user, run this command as that user or as root"
+    )]
+    ReloadNotPermitted { pid: u32 },
+    #[error(
+        "the status file is turned off in the configuration, so a running agent cannot be found: send the agent SIGHUP with its service manager or with kill"
+    )]
+    ReloadNeedsStatus,
+    #[error(
+        "the agent (pid {pid}) was asked to reload and did not report a result within {waited}"
+    )]
+    ReloadUnanswered { pid: u32, waited: String },
+    #[error("the agent (pid {pid}) exited before it reported the result of the reload")]
+    ExitedDuringReload { pid: u32 },
+    #[error(
+        "the agent (pid {pid}) did not apply the new configuration and keeps running on the previous one: {reason}"
+    )]
+    ReloadRejected { pid: u32, reason: String },
     #[error(
         "the agent (pid {pid}) was asked to stop and still runs after {waited}, it was not killed"
     )]

@@ -12,6 +12,14 @@ pub enum ConfigProblem {
     NoSeries,
     #[error("store.stale_after must be at least three times agent.interval")]
     StaleTooShort,
+    #[error("store.tiers is not valid: {0}")]
+    Tiers(String),
+    #[error("store.baselines.path is empty")]
+    EmptyBaselinePath,
+    #[error("store.baselines.save_every must be at least one minute")]
+    BaselineSaveTooOften,
+    #[error("store.baselines keeps the history of the tiers, so it needs store.tiers.enabled")]
+    BaselinesNeedTiers,
     #[error("a file sink has an empty path")]
     EmptySinkPath,
     #[error("a file sink has max_bytes set to zero")]
@@ -32,6 +40,12 @@ pub enum ConfigProblem {
     LogLevel(String),
     #[error(transparent)]
     Observers(#[from] sysora_observers::ConfigError),
+    #[error(transparent)]
+    Schedule(#[from] crate::ScheduleProblem),
+    #[error(transparent)]
+    Budget(#[from] crate::BudgetProblem),
+    #[error(transparent)]
+    Flow(#[from] crate::FlowProblem),
 }
 
 #[derive(Debug, Error)]
@@ -134,4 +148,6 @@ pub enum AgentError {
     Trace(#[from] TraceError),
     #[error("cannot install the signal handlers: {0}")]
     Signals(#[source] io::Error),
+    #[error("cannot start a sink thread: {0}")]
+    Workers(#[source] io::Error),
 }

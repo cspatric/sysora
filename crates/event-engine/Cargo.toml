@@ -14,6 +14,7 @@ readme = "README.md"
 [dependencies]
 serde.workspace = true
 sysora-telemetry.workspace = true
+thiserror.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true

@@ -112,12 +112,13 @@ impl Collector for NetworkCollector {
     fn collect(&mut self, context: &CollectContext<'_>) -> Result<Vec<Sample>, CollectError> {
         let path = context.paths.proc_path("net/dev");
         let text = read_text(&path)?;
-        let interfaces: Vec<(&str, InterfaceCounters)> = text
+        let mut interfaces: Vec<(&str, InterfaceCounters)> = text
             .lines()
             .filter_map(parse_line)
             .filter(|(name, _)| !self.is_excluded(name))
-            .take(self.settings.max_interfaces)
             .collect();
+        context.notes().capped(interfaces.len().saturating_sub(self.settings.max_interfaces));
+        interfaces.truncate(self.settings.max_interfaces);
         let mut buffer = SampleBuffer::new(context.at);
         for (name, counters) in &interfaces {
             let labels = Labels::single("interface", (*name).to_owned());
@@ -293,6 +294,19 @@ mod tests {
         collector.collect(&host.context(0)).unwrap();
         let samples = collector.collect(&host.context(10)).unwrap();
         assert_eq!(count(&samples, "net.rx_bytes_per_second"), 1);
+    }
+
+    #[test]
+    fn the_interfaces_the_cap_leaves_out_are_counted() {
+        let host = FakeHost::new();
+        host.proc("net/dev", &net_dev(&[("eth0", [0; 8]), ("eth1", [0; 8]), ("eth2", [0; 8])]));
+        let settings = NetworkSettings { max_interfaces: 1, ..NetworkSettings::default() };
+        let context = host.context(0);
+        NetworkCollector::new(settings).collect(&context).unwrap();
+        assert_eq!(context.notes().take_capped(), 2);
+        let roomy = host.context(10);
+        NetworkCollector::default().collect(&roomy).unwrap();
+        assert_eq!(roomy.notes().take_capped(), 0);
     }
 
     #[test]

@@ -119,10 +119,18 @@ impl Proc {
 }
 
 pub(crate) fn terminate(pid: u32) -> io::Result<Delivery> {
+    deliver(pid, Signal::TERM)
+}
+
+pub(crate) fn hang_up(pid: u32) -> io::Result<Delivery> {
+    deliver(pid, Signal::HUP)
+}
+
+fn deliver(pid: u32, signal: Signal) -> io::Result<Delivery> {
     let Some(target) = i32::try_from(pid).ok().and_then(Pid::from_raw) else {
         return Ok(Delivery::Gone);
     };
-    match kill_process(target, Signal::TERM) {
+    match kill_process(target, signal) {
         Ok(()) => Ok(Delivery::Sent),
         Err(Errno::SRCH) => Ok(Delivery::Gone),
         Err(Errno::PERM) => Ok(Delivery::Denied),
