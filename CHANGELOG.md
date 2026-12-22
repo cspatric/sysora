@@ -21,7 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - SIGHUP reloads the configuration instead of ending the agent, and `sysora run` exits 1 when the governor stops the agent so that its supervisor restarts it.
 - `fs.read_only` treats `emergency_ro` as read-only. An agent reads model pack schemas 1 and 2. `Record` has a `Shadow` variant, so exhaustive matches over it need an arm.
-- The minimum supported Rust version is 1.89, and the Hub store uses `rusqlite` 0.44 with the bundled SQLite 3.55.0. That fixes RUSTSEC-2026-0459, so `deny.toml` carries no advisory exceptions.
+- The minimum supported Rust version is 1.89, and the Hub store uses `rusqlite` 0.44 with the bundled SQLite 3.55.0. That fixes RUSTSEC-2026-0459, so `deny.toml` carries no advisory exceptions. The two image builds use Rust 1.89 as well.
 - `sysora config check`, `sysora models list` and `sysora doctor` report the new tables, the model mode, architecture and version, and the shadow models. The budgets page was rewritten around what is built. ADR 0014 and ADR 0018 are Accepted.
 - `deny.toml` allows the ISC, BSD-3-Clause and CDLA-Permissive-2.0 licenses. Every action in `release.yml` is pinned to a commit.
 
