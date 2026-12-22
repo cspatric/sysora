@@ -49,6 +49,48 @@ limits, replies are bounded, cutoffs, refusals and fallbacks are counted, and a
 provider that is missing, unreachable or refusing ends in a typed escalation
 instead of an empty answer. With no provider configured nothing is sent.
 
+## Command line
+
+`sysora reason CASE` runs one session, where `CASE` is a case file or an incident
+id, whose newest case file is read from the case directory of the investigation
+configuration, or from the Hub when the CLI has that feature. `--dry-run` prints
+the context, the role and the limits and sends nothing. The exit code is 0 for a verified diagnosis,
+3 for an escalation, 130 for a cancelled session, 1 for an error and 2 for a
+usage error. The step, tool call, token, wall time, context and probe limits are
+options of the command, each with a ceiling, and the role is bound to a
+provider in the `[agents.reasoner]` table of the providers file. The full
+reference is in `docs/cli.md`.
+
+## Evaluation
+
+`eval` scores diagnoses against the faults that the Lab injected, on recorded
+runs, and `sysora reason eval RUNS...` is its command. For each run it replays
+the host at the first finding that the timeline attributes to a fault, builds
+the case file with the investigation of the agent and scores two arms that need
+no model, the case file as it stands and the same with a cheapest-first
+investigation, against a human-written answer key
+(`eval/answer-key.toml`, provisional). The model arm runs only with
+`--provider`, and without it the report says `not run`. The method and the
+numbers of the baselines on the recorded runs are in `docs/evaluation.md`.
+
+## Trajectories
+
+`trajectory` writes one redacted record of a session in the format that
+`ml/src/sysora_ml/trajectories` reads: the identity of the role and the model,
+the messages, calls and observations, the outputs, the verdict of the checks,
+the cost and the provenance. Observations are cut and hashed, secrets are
+replaced and counted, and the terms of the model decide whether a record can
+ever be used for training. `--export-trajectory FILE` appends a record to a
+file that is created private and never follows a link. A golden file written by
+Rust and read by the Python validator keeps the two sides in agreement.
+
+## Mutation checks
+
+`scripts/reasoner-mutations.sh` applies the 22 changes of `mutations.tsv` one at
+a time to a copy of the source, runs the tests and reports whether the test
+that the table names failed. It restores the file after each one. It needs a
+test run per change, so it is not part of the quality gate.
+
 ## Bounds
 
 | What | Default |
@@ -65,5 +107,8 @@ instead of an empty answer. With no provider configured nothing is sent.
 
 ## Not in this crate
 
-Probing other hosts from the Hub is not implemented. The scripted provider used
-by the tests lives under `tests/` and is not part of any build that ships.
+Probing other hosts from the Hub is not implemented: the probes of a session run
+on the host where the command runs. No language model was run against this
+crate, so how often a real model passes the checks is not known. The scripted
+provider used by the tests lives under `tests/` and is not part of any build
+that ships.

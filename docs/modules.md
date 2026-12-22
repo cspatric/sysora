@@ -68,6 +68,7 @@ Every crate below is in the workspace. The dependencies are the Sysora crates in
 | `sysora-policy` | Operator policy for agents: a strict file the agent cannot write and a pure decision function over typed tool calls. | audit, telemetry, tool | 6,653 |
 | `sysora-evidence` | Read-only evidence tools for agents: series from a trace, the status file and the open incidents. | agent, observers, telemetry, tool | 909 |
 | `sysora-harness` | A persistent, budgeted, policy-gated tool-calling loop for language models, with no provider dependency. | audit, policy, telemetry, tool | 3,732 |
+| `sysora-reasoner` | The Reasoner role: a bounded context from a case file, a harness session with read-only local probes, a diagnosis whose claims are checked in code or an escalation record, the adapter from the provider layer to the harness, the scoring of diagnoses on recorded Lab runs and the export of a session as a training trajectory. Linked only behind the `reasoner` feature of the command line. | audit, cognition, graph, harness, host, policy, probes, provider, redact, telemetry, tool | 9,389 |
 | `sysora-executor` | Typed, policy-gated remediation actions with dry run, verification and rollback. | audit, policy, telemetry, tool | 2,918 |
 | `sysora-code` | Read-only repository access, search, discovery and confined patches for Sysora, with no code execution. | none | 12,541 |
 | `sysora-sandbox` | Confined execution of untrusted commands for Sysora with honest isolation tiers. | none | 3,286 |
