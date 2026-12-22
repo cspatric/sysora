@@ -9,6 +9,7 @@ mod exhaustion;
 mod finding;
 mod forecast;
 mod format;
+mod history;
 mod incident;
 mod model;
 mod observer;
@@ -16,6 +17,7 @@ mod pipeline;
 mod rule;
 mod shift;
 mod threshold;
+pub mod trend;
 
 #[cfg(test)]
 mod testing;
@@ -30,6 +32,7 @@ pub use exhaustion::{
 };
 pub use finding::{Domain, EvidenceWindow, Finding, Phase, Severity, Subject};
 pub use forecast::{ForecastObserver, ForecastRule};
+pub use history::{History, Reading, Source, select as select_history};
 pub use incident::{
     Incident, IncidentChange, IncidentConfig, IncidentEvent, IncidentTracker, Member,
 };
