@@ -174,6 +174,11 @@ impl Pty {
                 }
             }
         }
+        #[cfg(feature = "intelligence")]
+        {
+            self.expect("Set up a model provider now?");
+            self.send(ENTER);
+        }
     }
 
     fn finish(&mut self) -> ExitStatus {

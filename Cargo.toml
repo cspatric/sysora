@@ -18,24 +18,39 @@ sysora-cloud = { path = "crates/cloud" }
 sysora-collectors = { path = "crates/collectors" }
 sysora-event-engine = { path = "crates/event-engine" }
 sysora-host = { path = "crates/host" }
+sysora-intelligence = { path = "crates/intelligence" }
 sysora-models = { path = "crates/models" }
 sysora-observers = { path = "crates/observers" }
 sysora-prompt = { path = "crates/prompt" }
+sysora-provider = { path = "crates/provider" }
+sysora-provider-anthropic = { path = "crates/provider-anthropic" }
+sysora-provider-bedrock = { path = "crates/provider-bedrock" }
+sysora-provider-contract = { path = "crates/provider-contract" }
+sysora-provider-gguf = { path = "crates/provider-gguf" }
+sysora-provider-http = { path = "crates/provider-http" }
+sysora-provider-ollama = { path = "crates/provider-ollama" }
+sysora-provider-openai = { path = "crates/provider-openai" }
+sysora-secret = { path = "crates/secret" }
 sysora-telemetry = { path = "crates/telemetry" }
 
 clap = { version = "4.6", features = ["derive", "env"] }
 clap_complete = "4.6"
+hmac = "0.13"
 rustix = { version = "1.1", default-features = false, features = ["fs", "param", "std"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 safetensors = "0.8"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 sha2 = "0.11"
 signal-hook = "0.4"
+subtle = "2.6"
 tempfile = "3.27"
 thiserror = "2.0"
 toml = "1.2"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "json", "std"] }
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+zeroize = "1.9"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

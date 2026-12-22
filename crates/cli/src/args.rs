@@ -44,6 +44,16 @@ pub struct Cli {
         help = "Configuration file (default: the user file, then /etc/sysora/sysora.toml, when one exists)"
     )]
     pub config: Option<PathBuf>,
+    #[cfg(feature = "intelligence")]
+    #[arg(
+        long,
+        global = true,
+        env = "SYSORA_PROVIDERS",
+        value_name = "PATH",
+        value_hint = ValueHint::FilePath,
+        help = "Providers file (default: the user file, then /etc/sysora/providers.toml, when one exists)"
+    )]
+    pub providers: Option<PathBuf>,
     #[command(subcommand)]
     pub command: Command,
 }
@@ -93,6 +103,12 @@ pub enum Command {
     Trace(TraceArgs),
     #[command(about = "Print the completion script of a shell")]
     Completions(CompletionsArgs),
+    #[cfg(feature = "intelligence")]
+    #[command(about = "Test a configured model provider")]
+    Provider {
+        #[command(subcommand)]
+        command: crate::providers::TestCommand,
+    },
     #[command(about = "Print the version")]
     Version,
 }
@@ -347,6 +363,18 @@ pub enum ConfigCommand {
     Check,
     #[command(about = "Print the effective configuration as TOML")]
     Show,
+    #[cfg(feature = "intelligence")]
+    #[command(about = "Add, list, show, remove or test model providers")]
+    Provider {
+        #[command(subcommand)]
+        command: crate::providers::ProviderCommand,
+    },
+    #[cfg(feature = "intelligence")]
+    #[command(about = "Choose which provider each agent role uses")]
+    Agent {
+        #[command(subcommand)]
+        command: crate::providers::AgentRoleCommand,
+    },
 }
 
 #[derive(Debug, Subcommand)]

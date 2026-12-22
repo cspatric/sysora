@@ -1,0 +1,388 @@
+{
+  "chat": {
+    "exchanges": [
+      {
+        "expect": {
+          "method": "POST",
+          "path": "/model/${MODEL}/converse",
+          "headers": {
+            "content-type": "application/json"
+          },
+          "headers_present": [
+            "authorization",
+            "x-amz-date",
+            "host"
+          ],
+          "json": {
+            "system": [
+              {
+                "text": "You observe hosts."
+              }
+            ],
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "text": "How full is the disk?"
+                  }
+                ]
+              }
+            ],
+            "inferenceConfig": {
+              "maxTokens": "$any"
+            }
+          }
+        },
+        "reply": {
+          "json": {
+            "output": {
+              "message": {
+                "role": "assistant",
+                "content": [
+                  {
+                    "text": "The disk is 91% full."
+                  }
+                ]
+              }
+            },
+            "stopReason": "end_turn",
+            "usage": {
+              "inputTokens": 11,
+              "outputTokens": 7,
+              "totalTokens": 18
+            },
+            "metrics": {
+              "latencyMs": 412
+            }
+          }
+        }
+      }
+    ]
+  },
+  "tool_call": {
+    "exchanges": [
+      {
+        "expect": {
+          "method": "POST",
+          "path": "/model/${MODEL}/converse",
+          "headers": {
+            "content-type": "application/json"
+          },
+          "headers_present": [
+            "authorization",
+            "x-amz-date",
+            "host"
+          ],
+          "json": {
+            "system": [
+              {
+                "text": "You observe hosts."
+              }
+            ],
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "text": "How full is the disk?"
+                  }
+                ]
+              }
+            ],
+            "inferenceConfig": {
+              "maxTokens": "$any"
+            },
+            "toolConfig": {
+              "tools": [
+                {
+                  "toolSpec": {
+                    "name": "lookup_usage",
+                    "description": "Return the disk usage of a path",
+                    "inputSchema": {
+                      "json": {
+                        "type": "object",
+                        "properties": {
+                          "path": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "path"
+                        ]
+                      }
+                    }
+                  }
+                }
+              ],
+              "toolChoice": {
+                "auto": {}
+              }
+            }
+          }
+        },
+        "reply": {
+          "json": {
+            "output": {
+              "message": {
+                "role": "assistant",
+                "content": [
+                  {
+                    "text": "I will check."
+                  },
+                  {
+                    "toolUse": {
+                      "toolUseId": "tooluse_01",
+                      "name": "lookup_usage",
+                      "input": {
+                        "path": "/var"
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            "stopReason": "tool_use",
+            "usage": {
+              "inputTokens": 20,
+              "outputTokens": 15,
+              "totalTokens": 35
+            }
+          }
+        }
+      }
+    ]
+  },
+  "tool_result": {
+    "exchanges": [
+      {
+        "expect": {
+          "method": "POST",
+          "path": "/model/${MODEL}/converse",
+          "headers": {
+            "content-type": "application/json"
+          },
+          "headers_present": [
+            "authorization",
+            "x-amz-date",
+            "host"
+          ],
+          "json": {
+            "system": [
+              {
+                "text": "You observe hosts."
+              }
+            ],
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "text": "How full is the disk?"
+                  }
+                ]
+              },
+              {
+                "role": "assistant",
+                "content": [
+                  {
+                    "text": "I will check."
+                  },
+                  {
+                    "toolUse": {
+                      "toolUseId": "tooluse_01",
+                      "name": "lookup_usage",
+                      "input": {
+                        "path": "/var"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "toolResult": {
+                      "toolUseId": "tooluse_01",
+                      "content": [
+                        {
+                          "text": "91% used"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            ],
+            "inferenceConfig": {
+              "maxTokens": "$any"
+            },
+            "toolConfig": {
+              "tools": [
+                {
+                  "toolSpec": {
+                    "name": "lookup_usage",
+                    "description": "Return the disk usage of a path",
+                    "inputSchema": {
+                      "json": {
+                        "type": "object",
+                        "properties": {
+                          "path": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "path"
+                        ]
+                      }
+                    }
+                  }
+                }
+              ],
+              "toolChoice": {
+                "auto": {}
+              }
+            }
+          }
+        },
+        "reply": {
+          "json": {
+            "output": {
+              "message": {
+                "role": "assistant",
+                "content": [
+                  {
+                    "text": "The disk is 91% full."
+                  }
+                ]
+              }
+            },
+            "stopReason": "end_turn",
+            "usage": {
+              "inputTokens": 11,
+              "outputTokens": 7,
+              "totalTokens": 18
+            }
+          }
+        }
+      }
+    ]
+  },
+  "err_401": {
+    "exchanges": [
+      {
+        "expect": {
+          "method": "POST"
+        },
+        "reply": {
+          "status": 403,
+          "json": {
+            "message": "The security token included in the request is invalid."
+          }
+        }
+      }
+    ]
+  },
+  "err_404": {
+    "exchanges": [
+      {
+        "expect": {
+          "method": "POST"
+        },
+        "reply": {
+          "status": 404,
+          "json": {
+            "message": "Could not resolve the foundation model from the provided model identifier."
+          }
+        }
+      }
+    ]
+  },
+  "err_429": {
+    "exchanges": [
+      {
+        "expect": {
+          "method": "POST"
+        },
+        "reply": {
+          "status": 429,
+          "json": {
+            "message": "Too many requests, please wait before trying again."
+          },
+          "headers": {
+            "retry-after": "2"
+          }
+        }
+      }
+    ]
+  },
+  "err_400_context": {
+    "exchanges": [
+      {
+        "expect": {
+          "method": "POST"
+        },
+        "reply": {
+          "status": 400,
+          "json": {
+            "message": "Input is too long for requested model."
+          }
+        }
+      }
+    ]
+  },
+  "err_500": {
+    "exchanges": [
+      {
+        "expect": {
+          "method": "POST"
+        },
+        "reply": {
+          "status": 500,
+          "json": {
+            "message": "The system encountered an unexpected error during processing. Try your request again."
+          }
+        }
+      }
+    ]
+  },
+  "err_400_echo": {
+    "exchanges": [
+      {
+        "expect": {
+          "method": "POST"
+        },
+        "reply": {
+          "status": 400,
+          "json": {
+            "message": "The security token included in the request is invalid for the access key ${KEY_ID}"
+          }
+        }
+      }
+    ]
+  },
+  "health": {
+    "exchanges": [
+      {
+        "expect": {
+          "method": "POST",
+          "path": "/model/${MODEL}/converse",
+          "headers_present": [
+            "authorization",
+            "x-amz-date"
+          ],
+          "json": {
+            "messages": []
+          }
+        },
+        "reply": {
+          "status": 400,
+          "json": {
+            "message": "1 validation error detected: Value at 'messages' failed to satisfy constraint: Member must have length greater than or equal to 1"
+          }
+        }
+      }
+    ]
+  }
+}

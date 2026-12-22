@@ -52,6 +52,9 @@ pub enum CliError {
     },
     #[error("{} already exists, pass --force to replace it (a backup is kept)", .0.display())]
     Exists(PathBuf),
+    #[cfg(feature = "intelligence")]
+    #[error("{0}")]
+    Providers(String),
     #[error("the configuration did not read back as intended, so nothing was written")]
     Mismatch,
     #[error(

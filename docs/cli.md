@@ -43,6 +43,9 @@ sysora [--config <PATH>] <COMMAND>
 | [`doctor`](#doctor) | Check the configuration, the host and the model pack. |
 | [`config check`](#config-check-and-config-show) | Validate the configuration. |
 | [`config show`](#config-check-and-config-show) | Print the effective configuration as TOML. |
+| [`config provider`](#model-providers) | Add, list, show, remove or test model providers. Builds with the `intelligence` feature only. |
+| [`config agent`](#model-providers) | Bind an agent role to a provider, or show the roles. Builds with the `intelligence` feature only. |
+| [`provider test`](#model-providers) | Check one provider, or all of them. Builds with the `intelligence` feature only. |
 | [`models list`](#models-list-models-verify-and-models-install) | List the models of the installed pack. |
 | [`models verify`](#models-list-models-verify-and-models-install) | Verify the SHA-256 digest of every model file. |
 | [`models install`](#models-install) | Verify a pack and copy it to the model directory. |
@@ -864,6 +867,53 @@ $ sysora config show
 ```
 
 `config check` validates the configuration and names where it came from: a file, or `built-in defaults`. It exits 1 with the reason when the configuration is invalid. `config show` prints the effective configuration, the file merged over the defaults, as TOML. Feed the output back to `config check` and it is valid. See [How the file is loaded](configuration.md#how-the-file-is-loaded).
+
+## Model providers
+
+The commands of this section exist only in a build with the `intelligence` feature of `sysora-cli`. The default build, and so the binary that runs on a monitored host, does not contain them: `sysora --help` there lists no `provider` command and `sysora init` says so. They read and write `providers.toml`, described in [configuration.md](configuration.md#the-providers-file).
+
+```console
+$ sysora config provider add cloud --kind anthropic --class external --model claude-model \
+    --api-key env:ANTHROPIC_API_KEY --context-window 200000
+Added provider cloud (/home/me/.config/sysora/providers.toml)
+$ sysora config provider list
+$ sysora config provider show cloud
+$ sysora config agent set diagnosis --provider cloud --max-output-tokens 512
+$ sysora provider test cloud
+```
+
+| Option | Where | Meaning |
+| --- | --- | --- |
+| `--providers PATH` | every command, or `SYSORA_PROVIDERS` | The providers file. Without it the user file is used, then `/etc/sysora/providers.toml`. Root never reads the user file |
+| `--kind`, `--class`, `--model` | `config provider add` | `openai`, `ollama`, `anthropic`, `bedrock` or `gguf`; `local`, `private` or `external`; the model name, or the alias of a GGUF model. Asked for on a terminal when missing, required otherwise |
+| `--endpoint`, `--region`, `--context-window`, `--max-sensitivity`, `--timeout-seconds` | `config provider add` | Fields of the entry, as [configuration.md](configuration.md#the-providers-file) lists them |
+| `--api-key`, `--access-key-id`, `--secret-access-key`, `--session-token` | `config provider add` | A reference: `env:NAME`, `file:/path` or `credential:NAME`. A literal key is refused and never printed |
+| `--binary`, `--model-file`, `--model-sha256` | `config provider add` | The `llama-server` binary, the GGUF file and its digest, which is computed from the file when missing |
+| `--replace`, `--dry-run`, `--non-interactive` | `config provider add` | Replace an entry of the same name, print the file and write nothing, ask nothing |
+| `--provider`, `--model`, `--max-input-tokens`, `--max-output-tokens`, `--session-tokens`, `--fallback NAME`, `--dry-run` | `config agent set` | The provider of the role, a model that replaces the provider's, the budgets and an ordered, repeatable list of fallbacks |
+| `--json` | `list`, `show`, `config agent show`, `provider test` | Print JSON |
+| `--no-request` | `provider test` | Check health, discovery and the gate, and send no request |
+| `--dry-run` | `config provider remove` | Show the result and write nothing |
+
+Every write is atomic, keeps the previous file as a backup next to it and reads the result back before it replaces anything. An entry is validated, and the gateway for it is built, before the file is written, so a provider that the file would refuse is not saved. `remove` refuses a provider that a role uses.
+
+`add` without `--kind` on a terminal asks the questions of the setup: the kind, the data class, the model, the endpoint and where the credential comes from. A typed key is read without echo, written to a file that only its owner can read in a `credentials` directory next to the providers file and saved as a `file:` reference. With `--dry-run` nothing is stored.
+
+### `provider test`
+
+For each provider (all of them without a name) it prints the health and its latency, whether the model is offered, the context window and where that figure came from, the discovery error if there was one, what the egress gate would allow at each sensitivity, and the result and latency of a tiny request. It exits 0 when every health check passes and every request that was sent succeeds, and 1 otherwise. A provider whose health cannot prove that the model exists, such as Bedrock, says that the availability is unknown. The key is never printed, and an error that carries it is redacted first.
+
+### `init`
+
+After its own questions, and only when the setup succeeded and was not a dry run, `init` in a build with the feature asks whether to set up a model provider and runs the same questions as `config provider add`. The default answer is no. `init --non-interactive` writes `sysora.toml` only. A golden file test pins the output of `init --non-interactive --dry-run` ([`tests/golden`](../crates/cli/tests/golden)).
+
+### `config check`
+
+With the feature, `config check` also validates the providers file when one is found, and builds the gateway it describes without any network access and without reading a secret.
+
+### What it does not do
+
+It does not detect local servers, does not test a provider when it is added, does not offer the system keyring and does not ask for the role of the installation. See [agent-runtime.md](agent-runtime.md#the-command-line).
 
 ## `models list`, `models verify` and `models install`
 

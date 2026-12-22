@@ -1,0 +1,695 @@
+{
+  "chat": {
+    "exchanges": [
+      {
+        "expect": {
+          "method": "POST",
+          "path": "/v1/messages",
+          "headers": {
+            "content-type": "application/json",
+            "anthropic-version": "2023-06-01"
+          },
+          "headers_present": [
+            "x-api-key"
+          ],
+          "json": {
+            "model": "${MODEL}",
+            "max_tokens": "$any",
+            "system": "You observe hosts.",
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "How full is the disk?"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "reply": {
+          "json": {
+            "id": "msg_01XFDUDYJgAACzvnptvVoYEL",
+            "type": "message",
+            "role": "assistant",
+            "model": "${MODEL}",
+            "content": [
+              {
+                "type": "text",
+                "text": "The disk is 91% full."
+              }
+            ],
+            "stop_reason": "end_turn",
+            "stop_sequence": null,
+            "usage": {
+              "input_tokens": 11,
+              "output_tokens": 7
+            }
+          }
+        }
+      }
+    ]
+  },
+  "tool_call": {
+    "exchanges": [
+      {
+        "expect": {
+          "method": "POST",
+          "path": "/v1/messages",
+          "headers": {
+            "content-type": "application/json",
+            "anthropic-version": "2023-06-01"
+          },
+          "headers_present": [
+            "x-api-key"
+          ],
+          "json": {
+            "model": "${MODEL}",
+            "system": "You observe hosts.",
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "How full is the disk?"
+                  }
+                ]
+              }
+            ],
+            "tools": [
+              {
+                "name": "lookup_usage",
+                "description": "Return the disk usage of a path",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "path"
+                  ]
+                }
+              }
+            ],
+            "tool_choice": {
+              "type": "auto"
+            }
+          }
+        },
+        "reply": {
+          "json": {
+            "id": "msg_01XFDUDYJgAACzvnptvVoYEL",
+            "type": "message",
+            "role": "assistant",
+            "model": "${MODEL}",
+            "content": [
+              {
+                "type": "text",
+                "text": "I will look up the usage of /var."
+              },
+              {
+                "type": "tool_use",
+                "id": "toolu_01A09q90qw90lq917835lq9",
+                "name": "lookup_usage",
+                "input": {
+                  "path": "/var"
+                }
+              }
+            ],
+            "stop_reason": "tool_use",
+            "stop_sequence": null,
+            "usage": {
+              "input_tokens": 52,
+              "output_tokens": 14
+            }
+          }
+        }
+      }
+    ]
+  },
+  "tool_result": {
+    "exchanges": [
+      {
+        "expect": {
+          "method": "POST",
+          "path": "/v1/messages",
+          "headers": {
+            "content-type": "application/json",
+            "anthropic-version": "2023-06-01"
+          },
+          "headers_present": [
+            "x-api-key"
+          ],
+          "json": {
+            "model": "${MODEL}",
+            "system": "You observe hosts.",
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "How full is the disk?"
+                  }
+                ]
+              },
+              {
+                "role": "assistant",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "I will look up the usage of /var."
+                  },
+                  {
+                    "type": "tool_use",
+                    "id": "toolu_01A09q90qw90lq917835lq9",
+                    "name": "lookup_usage",
+                    "input": {
+                      "path": "/var"
+                    }
+                  }
+                ]
+              },
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "tool_result",
+                    "tool_use_id": "toolu_01A09q90qw90lq917835lq9",
+                    "content": "91% used",
+                    "is_error": false
+                  }
+                ]
+              }
+            ],
+            "tools": [
+              {
+                "name": "lookup_usage",
+                "description": "Return the disk usage of a path",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "path"
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        "reply": {
+          "json": {
+            "id": "msg_01XFDUDYJgAACzvnptvVoYEL",
+            "type": "message",
+            "role": "assistant",
+            "model": "${MODEL}",
+            "content": [
+              {
+                "type": "text",
+                "text": "The disk is 91% full."
+              }
+            ],
+            "stop_reason": "end_turn",
+            "stop_sequence": null,
+            "usage": {
+              "input_tokens": 80,
+              "output_tokens": 7
+            }
+          }
+        }
+      }
+    ]
+  },
+  "stream_text": {
+    "exchanges": [
+      {
+        "expect": {
+          "method": "POST",
+          "path": "/v1/messages",
+          "headers": {
+            "content-type": "application/json",
+            "anthropic-version": "2023-06-01",
+            "accept": "text/event-stream"
+          },
+          "headers_present": [
+            "x-api-key"
+          ],
+          "json": {
+            "model": "${MODEL}",
+            "stream": true,
+            "system": "You observe hosts.",
+            "messages": [
+              {
+                "role": "user",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "How full is the disk?"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "reply": {
+          "sse": [
+            {
+              "event": "message_start",
+              "data": {
+                "type": "message_start",
+                "message": {
+                  "id": "msg_1nZdL29xx5MUA1yADyHTEsnR8uuvGzszyY",
+                  "type": "message",
+                  "role": "assistant",
+                  "content": [],
+                  "model": "${MODEL}",
+                  "stop_reason": null,
+                  "stop_sequence": null,
+                  "usage": {
+                    "input_tokens": 11,
+                    "output_tokens": 1
+                  }
+                }
+              }
+            },
+            {
+              "event": "content_block_start",
+              "data": {
+                "type": "content_block_start",
+                "index": 0,
+                "content_block": {
+                  "type": "text",
+                  "text": ""
+                }
+              }
+            },
+            {
+              "event": "ping",
+              "data": {
+                "type": "ping"
+              }
+            },
+            {
+              "event": "content_block_delta",
+              "data": {
+                "type": "content_block_delta",
+                "index": 0,
+                "delta": {
+                  "type": "text_delta",
+                  "text": "The disk "
+                }
+              }
+            },
+            {
+              "event": "content_block_delta",
+              "data": {
+                "type": "content_block_delta",
+                "index": 0,
+                "delta": {
+                  "type": "text_delta",
+                  "text": "is 91% full."
+                }
+              }
+            },
+            {
+              "event": "content_block_stop",
+              "data": {
+                "type": "content_block_stop",
+                "index": 0
+              }
+            },
+            {
+              "event": "message_delta",
+              "data": {
+                "type": "message_delta",
+                "delta": {
+                  "stop_reason": "end_turn",
+                  "stop_sequence": null
+                },
+                "usage": {
+                  "output_tokens": 7
+                }
+              }
+            },
+            {
+              "event": "message_stop",
+              "data": {
+                "type": "message_stop"
+              }
+            }
+          ],
+          "chunk_bytes": 24,
+          "pause_millis": 1
+        }
+      }
+    ]
+  },
+  "stream_tool_call": {
+    "exchanges": [
+      {
+        "expect": {
+          "method": "POST",
+          "path": "/v1/messages",
+          "headers": {
+            "content-type": "application/json",
+            "anthropic-version": "2023-06-01"
+          },
+          "headers_present": [
+            "x-api-key"
+          ],
+          "json": {
+            "model": "${MODEL}",
+            "stream": true,
+            "tools": [
+              {
+                "name": "lookup_usage",
+                "description": "Return the disk usage of a path",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "path"
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        "reply": {
+          "sse": [
+            {
+              "event": "message_start",
+              "data": {
+                "type": "message_start",
+                "message": {
+                  "id": "msg_1nZdL29xx5MUA1yADyHTEsnR8uuvGzszyY",
+                  "type": "message",
+                  "role": "assistant",
+                  "content": [],
+                  "model": "${MODEL}",
+                  "stop_reason": null,
+                  "stop_sequence": null,
+                  "usage": {
+                    "input_tokens": 52,
+                    "output_tokens": 1
+                  }
+                }
+              }
+            },
+            {
+              "event": "content_block_start",
+              "data": {
+                "type": "content_block_start",
+                "index": 0,
+                "content_block": {
+                  "type": "text",
+                  "text": ""
+                }
+              }
+            },
+            {
+              "event": "content_block_delta",
+              "data": {
+                "type": "content_block_delta",
+                "index": 0,
+                "delta": {
+                  "type": "text_delta",
+                  "text": "I will look up the usage of /var."
+                }
+              }
+            },
+            {
+              "event": "content_block_stop",
+              "data": {
+                "type": "content_block_stop",
+                "index": 0
+              }
+            },
+            {
+              "event": "content_block_start",
+              "data": {
+                "type": "content_block_start",
+                "index": 1,
+                "content_block": {
+                  "type": "tool_use",
+                  "id": "toolu_01A09q90qw90lq917835lq9",
+                  "name": "lookup_usage",
+                  "input": {}
+                }
+              }
+            },
+            {
+              "event": "content_block_delta",
+              "data": {
+                "type": "content_block_delta",
+                "index": 1,
+                "delta": {
+                  "type": "input_json_delta",
+                  "partial_json": ""
+                }
+              }
+            },
+            {
+              "event": "content_block_delta",
+              "data": {
+                "type": "content_block_delta",
+                "index": 1,
+                "delta": {
+                  "type": "input_json_delta",
+                  "partial_json": "{\"pa"
+                }
+              }
+            },
+            {
+              "event": "content_block_delta",
+              "data": {
+                "type": "content_block_delta",
+                "index": 1,
+                "delta": {
+                  "type": "input_json_delta",
+                  "partial_json": "th\":\"/va"
+                }
+              }
+            },
+            {
+              "event": "content_block_delta",
+              "data": {
+                "type": "content_block_delta",
+                "index": 1,
+                "delta": {
+                  "type": "input_json_delta",
+                  "partial_json": "r\"}"
+                }
+              }
+            },
+            {
+              "event": "content_block_stop",
+              "data": {
+                "type": "content_block_stop",
+                "index": 1
+              }
+            },
+            {
+              "event": "message_delta",
+              "data": {
+                "type": "message_delta",
+                "delta": {
+                  "stop_reason": "tool_use",
+                  "stop_sequence": null
+                },
+                "usage": {
+                  "output_tokens": 14
+                }
+              }
+            },
+            {
+              "event": "message_stop",
+              "data": {
+                "type": "message_stop"
+              }
+            }
+          ],
+          "chunk_bytes": 40,
+          "pause_millis": 1
+        }
+      }
+    ]
+  },
+  "err_401": {
+    "exchanges": [
+      {
+        "expect": {
+          "method": "POST"
+        },
+        "reply": {
+          "status": 401,
+          "json": {
+            "type": "error",
+            "error": {
+              "type": "authentication_error",
+              "message": "invalid x-api-key"
+            }
+          }
+        }
+      }
+    ]
+  },
+  "err_404": {
+    "exchanges": [
+      {
+        "expect": {
+          "method": "POST"
+        },
+        "reply": {
+          "status": 404,
+          "json": {
+            "type": "error",
+            "error": {
+              "type": "not_found_error",
+              "message": "model: contract-model"
+            }
+          }
+        }
+      }
+    ]
+  },
+  "err_429": {
+    "exchanges": [
+      {
+        "expect": {
+          "method": "POST"
+        },
+        "reply": {
+          "status": 429,
+          "headers": {
+            "retry-after": "2"
+          },
+          "json": {
+            "type": "error",
+            "error": {
+              "type": "rate_limit_error",
+              "message": "Number of request tokens has exceeded your per-minute rate limit"
+            }
+          }
+        }
+      }
+    ]
+  },
+  "err_400_context": {
+    "exchanges": [
+      {
+        "expect": {
+          "method": "POST"
+        },
+        "reply": {
+          "status": 400,
+          "json": {
+            "type": "error",
+            "error": {
+              "type": "invalid_request_error",
+              "message": "prompt is too long: 210000 tokens > 200000 maximum"
+            }
+          }
+        }
+      }
+    ]
+  },
+  "err_500": {
+    "exchanges": [
+      {
+        "expect": {
+          "method": "POST"
+        },
+        "reply": {
+          "status": 500,
+          "json": {
+            "type": "error",
+            "error": {
+              "type": "api_error",
+              "message": "Internal server error"
+            }
+          }
+        }
+      }
+    ]
+  },
+  "err_400_echo": {
+    "exchanges": [
+      {
+        "expect": {
+          "method": "POST"
+        },
+        "reply": {
+          "status": 400,
+          "json": {
+            "type": "error",
+            "error": {
+              "type": "invalid_request_error",
+              "message": "invalid x-api-key header value: ${KEY}"
+            }
+          }
+        }
+      }
+    ]
+  },
+  "health": {
+    "exchanges": [
+      {
+        "expect": {
+          "method": "GET",
+          "path": "/v1/models/contract-model",
+          "headers": {
+            "anthropic-version": "2023-06-01"
+          },
+          "headers_present": [
+            "x-api-key"
+          ]
+        },
+        "reply": {
+          "json": {
+            "type": "model",
+            "id": "${MODEL}",
+            "display_name": "Contract Model",
+            "created_at": "2025-02-19T00:00:00Z"
+          }
+        }
+      }
+    ]
+  },
+  "discovery": {
+    "exchanges": [
+      {
+        "expect": {
+          "method": "GET",
+          "path": "/v1/models/contract-model",
+          "headers_present": [
+            "x-api-key"
+          ]
+        },
+        "reply": {
+          "json": {
+            "type": "model",
+            "id": "${MODEL}",
+            "display_name": "Contract Model",
+            "created_at": "2025-02-19T00:00:00Z",
+            "max_input_tokens": 8192,
+            "max_tokens": 4096
+          }
+        }
+      }
+    ]
+  }
+}

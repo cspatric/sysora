@@ -81,7 +81,16 @@ fn converse<T: Terminal>(prompter: &mut Prompter<T>, session: &Session) -> Resul
 fn follow(next: Next, out: &mut dyn Write, err: &mut dyn Write) -> Result<Outcome, CliError> {
     match next {
         Next::Finished(outcome) => Ok(outcome),
-        Next::Doctor => commands::execute(Cli { config: None, command: Command::Doctor }, out, err),
+        Next::Doctor => commands::execute(
+            Cli {
+                config: None,
+                #[cfg(feature = "intelligence")]
+                providers: None,
+                command: Command::Doctor,
+            },
+            out,
+            err,
+        ),
         Next::Commands => {
             out.write_all(Cli::command().render_help().to_string().as_bytes())?;
             Ok(Outcome::Success)

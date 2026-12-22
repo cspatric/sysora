@@ -140,6 +140,17 @@ Conceptual. The agent has no `[privacy]` table and rejects one. It uploads nothi
 - No request bodies or sensitive payloads are captured by default.
 - The Reasoner is configured on the Hub. An endpoint outside the user's own network is an explicit opt-in, and incident evidence is redacted before it is sent. An external LLM API is used only when explicitly configured.
 
+## Credentials and model providers
+
+This part is implemented in builds with the `intelligence` feature. The default build and the host agent contain none of it.
+
+- A credential is a reference (`env:`, `file:` or `credential:`), never a value in a file. A literal key in `providers.toml` or on a command line is refused, and the message names the key and never repeats the value.
+- A secret is a value that does not print: its `Debug` and `Display` are empty and its memory is zeroed on drop. A test lists the crates that may read the bytes, and fails when another crate does.
+- A command that resolves a secret first sets the core size to zero and makes the process not dumpable. A key that a provider echoes back in an error is removed from it in its plain, JSON-escaped, percent-encoded, base64 and hexadecimal forms before the error is shown.
+- A credential is not sent over `http://` to a host that is not a loopback address. The HTTP client does not follow redirects, so a key cannot be carried to another host, and it does not read a proxy from the environment.
+- A GGUF model runs in a supervised child with an empty environment, its own key file, no core dump and bounded resources. See [ADR 0033](adr/0033-gguf-through-a-supervised-llama-server.md).
+- Not built: scanning prompts for secrets by pattern or entropy, pseudonymization of identifiers, a private certificate authority, a proxy, the system keyring and the AWS credential chain. **Verify:** none of this was tried against a real cloud account.
+
 ## Distribution security
 
 - No heavy model download and no privileged service installation during `npm install`. The small models are files inside the packages, not the result of an install script.
