@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use sysora_protocol::ErrorCode;
 
 use crate::error::HubError;
+use crate::page::{HostFilter, IncidentFilter};
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS tenants(id TEXT PRIMARY KEY, bytes INTEGER NOT NULL DEFAULT 0, created_ms INTEGER NOT NULL) WITHOUT ROWID;
@@ -150,11 +151,11 @@ impl fmt::Debug for Store {
     }
 }
 
-fn signed(value: u64) -> i64 {
+pub(crate) fn signed(value: u64) -> i64 {
     i64::try_from(value).unwrap_or(i64::MAX)
 }
 
-fn unsigned(value: i64) -> u64 {
+pub(crate) fn unsigned(value: i64) -> u64 {
     u64::try_from(value).unwrap_or(0)
 }
 
@@ -182,7 +183,7 @@ impl Store {
         Ok(Self { connection: Mutex::new(connection) })
     }
 
-    fn lock(&self) -> MutexGuard<'_, Connection> {
+    pub(crate) fn lock(&self) -> MutexGuard<'_, Connection> {
         self.connection.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -564,40 +565,7 @@ impl Store {
     }
 
     pub fn hosts(&self, tenant: &TenantId, now_ms: u64) -> Result<Vec<Value>, HubError> {
-        let connection = self.lock();
-        let mut statement = connection.prepare(
-            "SELECT h.host_id, h.name, h.last_seen_ms, h.agent_version, h.boot_id, h.resource, h.spool, h.skew_ms, h.status_summary, \
-             (SELECT COUNT(*) FROM incidents i WHERE i.tenant = h.tenant AND i.host_id = h.host_id AND i.resolved_ms IS NULL), \
-             (SELECT COUNT(*) FROM credentials c WHERE c.tenant = h.tenant AND c.host_id = h.host_id AND c.state = 'active'), \
-             (SELECT COUNT(*) FROM credentials c WHERE c.tenant = h.tenant AND c.host_id = h.host_id AND c.state = 'revoked'), \
-             h.status_ms \
-             FROM hosts h WHERE h.tenant = ?1 ORDER BY h.host_id",
-        )?;
-        let rows = statement.query_map([tenant.as_str()], |row| {
-            let last_seen: i64 = row.get(2)?;
-            let active: i64 = row.get(10)?;
-            let revoked: i64 = row.get(11)?;
-            let resource: String = row.get(5)?;
-            let spool: String = row.get(6)?;
-            let status_summary: String = row.get(8)?;
-            let status_ms: i64 = row.get(12)?;
-            Ok(json!({
-                "host_id": row.get::<_, String>(0)?,
-                "name": row.get::<_, String>(1)?,
-                "last_seen_ms": last_seen,
-                "seconds_since_seen": if last_seen == 0 { Value::Null } else { json!(now_ms.saturating_sub(unsigned(last_seen)) / 1000) },
-                "agent_version": row.get::<_, String>(3)?,
-                "boot_id": row.get::<_, String>(4)?,
-                "resource": serde_json::from_str::<Value>(&resource).unwrap_or(Value::Null),
-                "spool": serde_json::from_str::<Value>(&spool).unwrap_or(Value::Null),
-                "clock_skew_ms": row.get::<_, i64>(7)?,
-                "status": serde_json::from_str::<Value>(&status_summary).unwrap_or(Value::Null),
-                "status_at_ms": if status_ms == 0 { Value::Null } else { json!(status_ms) },
-                "open_incidents": row.get::<_, i64>(9)?,
-                "credential": if revoked > 0 && active == 0 { "revoked" } else if active > 0 { "active" } else { "none" },
-            }))
-        })?;
-        Ok(rows.collect::<Result<_, _>>()?)
+        self.hosts_filtered(tenant, now_ms, HostFilter::default())
     }
 
     pub fn incidents(
@@ -607,41 +575,10 @@ impl Store {
         host: Option<&str>,
         limit: u32,
     ) -> Result<Vec<Value>, HubError> {
-        let connection = self.lock();
-        let mut statement = connection.prepare(
-            "SELECT i.host_id, i.id, i.boot_id, i.domain, i.severity, i.opened_ms, i.updated_ms, i.resolved_ms, h.boot_id, i.body \
-             FROM incidents i LEFT JOIN hosts h ON h.tenant = i.tenant AND h.host_id = i.host_id \
-             WHERE i.tenant = ?1 AND (?2 = 0 OR i.resolved_ms IS NULL) AND (?3 IS NULL OR i.host_id = ?3) \
-             ORDER BY i.updated_ms DESC LIMIT ?4",
-        )?;
-        let rows = statement.query_map(
-            params![tenant.as_str(), i64::from(open_only), host, i64::from(limit)],
-            |row| {
-                let resolved: Option<i64> = row.get(7)?;
-                let incident_boot: String = row.get(2)?;
-                let current_boot: Option<String> = row.get(8)?;
-                let state = if resolved.is_some() {
-                    "resolved"
-                } else if current_boot.is_some_and(|boot| boot != incident_boot) {
-                    "unresolved_at_restart"
-                } else {
-                    "open"
-                };
-                let body: Vec<u8> = row.get(9)?;
-                Ok(json!({
-                    "host_id": row.get::<_, String>(0)?,
-                    "id": row.get::<_, String>(1)?,
-                    "domain": row.get::<_, String>(3)?,
-                    "severity": row.get::<_, String>(4)?,
-                    "opened_ms": row.get::<_, i64>(5)?,
-                    "updated_ms": row.get::<_, i64>(6)?,
-                    "resolved_ms": resolved,
-                    "state": state,
-                    "detail": serde_json::from_slice::<Value>(&body).unwrap_or(Value::Null),
-                }))
-            },
-        )?;
-        Ok(rows.collect::<Result<_, _>>()?)
+        self.incidents_filtered(
+            tenant,
+            &IncidentFilter { open_only, host, limit, ..IncidentFilter::default() },
+        )
     }
 
     pub fn case_file(
