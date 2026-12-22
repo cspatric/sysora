@@ -1,6 +1,6 @@
 # Modules and boundaries
 
-> The crates in the first table exist. Everything after it is a proposal, and a crate in it is created when its milestone starts, not before. The rules are meant to be enforced by a test, and the test is described under [Enforcement](#enforcement) and does not exist yet.
+> The crates under [What exists](#what-exists) are in the workspace. The [target map](#the-target-map) after them keeps the rows of the crates that are still proposals, and a row of a crate that exists describes its role. A proposed crate is created when its milestone starts, not before. The rules are meant to be enforced by a test, and the test is described under [Enforcement](#enforcement) and does not exist yet.
 
 The [autonomy architecture](autonomy.md) and the [agent runtime](agent-runtime.md) add a lot of capability to a system whose agent measures about 6 MiB resident and 3.5 MB on disk. The way to keep that is to decide, before the code exists, which crates may know about which, and to make the build fail when the answer is wrong.
 
@@ -15,61 +15,88 @@ The [autonomy architecture](autonomy.md) and the [agent runtime](agent-runtime.m
 
 ## What exists
 
-| Crate | Role | Depends on (Sysora) | Rust lines, tests included |
+Every crate below is in the workspace. The dependencies are the Sysora crates in the `[dependencies]` of the crate, found with `cargo metadata`, and a name in parentheses is an optional dependency that a feature of the crate turns on. The line counts are `wc -l` over every `.rs` file in the directory of the crate, tests included, measured on 2026-12-22.
+
+### Host plane
+
+| Crate | Role | Depends on (Sysora) | Rust lines |
 |---|---|---|---|
-| `sysora-telemetry` | Metric, label, sample, series key, timestamp, unit and duration types | none | 1,399 |
-| `sysora-host` | The paths of the observed host, so that a pod can observe its node | none | 126 |
-| `sysora-models` | Model pack format, manifest, integrity, memory budget, dense network forward pass | none | 1,733 |
-| `sysora-event-engine` | Series store, ring buffers and windows | telemetry | 1,111 |
-| `sysora-collectors` | The 13 collectors, rate tracking and the collector set with health and backoff | host, telemetry | 9,335 |
-| `sysora-cloud` | Offline detection of provider, orchestrator, container runtime and virtualization | host, telemetry | 1,513 |
-| `sysora-observers` | Threshold, forecast, anomaly and shift evaluators, the model observer, hysteresis, findings and incidents | event-engine, models, telemetry | 5,315 |
-| `sysora-agent` | The composition root: configuration, tick loop, sinks, status file, shutdown | cloud, collectors, event-engine, host, models, observers, redact, telemetry, trust | 5,165 |
-| `sysora-redact` | Secret redaction, log fingerprints, adaptive sampling and the egress policy | telemetry | 6,373 |
-| `sysora-trust` | Ed25519 keys, a keyring, detached signatures of the model manifest and the `[trust]` table | none | 621 |
-| `sysora-registry` | Pinned, size-bounded pulls of model packs from a directory, an archive or HTTP, with the signature policy and a cache | models, trust | 2,039 |
-| `sysora-schema` | The JSON Schema of the configuration file, generated from the types and committed | agent (only with `generate`) | 47 |
-| `sysora-prompt` | Terminal prompts, a spinner and a virtual screen for tests | none | 3,704 |
-| `sysora-cli` | The `sysora` binary: `init`, `agent`, `stop`, `run`, `snapshot`, `status`, `incidents`, `diagnose`, `health`, `doctor`, `config` with `check`, `show` and `schema`, `models` with `list`, `verify`, `install` and `pull`, `redact`, `replay`, `trace`, `completions`, `version`, `hub` (with the `uplink` and `hub` features), and the welcome menu | agent, cloud, collectors, event-engine, host, models, observers, prompt, redact, registry, schema, telemetry, trust, and optionally hub, protocol, transport and uplink | 10,936 |
+| `sysora-telemetry` | Timestamp, metric, label and sample types shared by every Sysora component. | none | 1,399 |
+| `sysora-host` | Resolves /proc, /sys and the host root so Sysora can observe a host from a container. | none | 127 |
+| `sysora-event-engine` | Bounded in-memory time series, windows and trend statistics for Sysora. | telemetry | 2,512 |
+| `sysora-collectors` | Collectors that read Linux kernel interfaces and produce Sysora telemetry samples. | graph, host, telemetry | 23,357 |
+| `sysora-cloud` | Offline detection of the cloud, orchestrator and container a Sysora agent runs in. | host, telemetry | 1,513 |
+| `sysora-observers` | Observers that turn metric streams into findings and incidents: statistical detectors and small models. | event-engine, models, telemetry | 7,887 |
+| `sysora-models` | Model packs, integrity checks and CPU inference for the small Sysora models. | none | 4,755 |
+| `sysora-graph` | A bounded temporal graph of what runs on a host: entities with stable identity, observed relations kept apart from inferred ones. | telemetry | 5,565 |
+| `sysora-probes` | Typed, read-only probes of a Linux host with a cost class, a risk class, a time budget and a bound on their output. | graph, host, telemetry | 2,021 |
+| `sysora-cognition` | Bounded investigation of a host fault: a blackboard of hypotheses, information-gain selection of read-only probes, budgets and a versioned case file. | graph, probes, telemetry | 1,715 |
+| `sysora-agent` | The Sysora agent: collects, observes, correlates and reports, as a library you can embed or run. | cloud, cognition, collectors, event-engine, graph, host, models, observers, probes, redact, telemetry, trust | 14,269 |
+| `sysora-redact` | Secret redaction, log fingerprinting, adaptive sampling and egress policy for data that leaves the agent. | telemetry | 6,378 |
+| `sysora-trust` | Ed25519 trust roots and detached signature verification for Sysora packs. | none | 622 |
+| `sysora-registry` | Pinned, size-bounded and signature-checked retrieval of model packs. | models, trust | 2,039 |
+| `sysora-schema` | The JSON Schema of the Sysora configuration file, generated from the Rust types. | (agent) | 47 |
+| `sysora-prompt` | Interactive terminal prompts with colors and animation, testable without a terminal. | none | 3,965 |
+| `sysora-cli` | The sysora command line: run the agent, inspect a host and check an installation. | agent, cloud, collectors, event-engine, host, models, observers, prompt, redact, registry, schema, telemetry, trust, (audit), (code), (evidence), (executor), (harness), (hub), (intelligence), (mcp), (policy), (protocol), (provider), (sandbox), (secret), (tool), (transport), (uplink) | 18,583 |
 
-The M10 crates below also exist. They are built behind the `uplink` and `hub` features of `sysora-cli`, and `sysora-agent` and the host closure do not depend on any of them.
+### Hub
 
-| Crate | Role | Depends on (Sysora) |
-|---|---|---|
-| `sysora-protocol` | The wire frames, the bounded codec and the limits, no transport | none |
-| `sysora-transport` | Mutual TLS 1.3 over rustls, enrollment, identities, pinning, in-memory and fault-injection links for tests | protocol |
-| `sysora-spool` | The bounded, restart-safe on-disk queue | none |
-| `sysora-uplink` | The agent side: the Hub sink, redaction, the worker, the `agent.hub.*` series | agent, observers, protocol, spool, telemetry, transport |
-| `sysora-hub` | The Hub server, the SQLite store and the read API | protocol, telemetry, transport |
+| Crate | Role | Depends on (Sysora) | Rust lines |
+|---|---|---|---|
+| `sysora-protocol` | The wire protocol between Sysora agents and the Hub: messages, a bounded codec and version negotiation. | none | 3,203 |
+| `sysora-transport` | TLS 1.3 mutual authentication, framed message streams and credential handling for the Sysora Hub link. | protocol | 2,661 |
+| `sysora-spool` | A bounded, restart-safe on-disk queue that keeps agent records until the Hub acknowledges them. | none | 1,373 |
+| `sysora-uplink` | The agent side of the Hub link: a non-blocking sink with a bounded spool, redaction, store-and-forward and its own series. | agent, observers, protocol, spool, telemetry, transport | 2,859 |
+| `sysora-hub` | The Sysora Hub: receives records from many hosts over mutual TLS, stores incidents per tenant and serves a read API. | protocol, telemetry, transport | 2,939 |
 
-The line counts are `wc -l` over every `.rs` file in the directory of the crate, measured on 2026-12-14, except `sysora-redact`, `sysora-trust` and `sysora-registry`, measured on 2026-12-18. `sysora-prompt` depends on no Sysora crate, and only `sysora-cli` depends on it. It is a leaf of the host binary, and it adds no external package: it uses `rustix` and `thiserror`, which the workspace already had. The figures of about 6 MiB resident and 3.5 MB on disk in this document were measured before `sysora-prompt` and the commands `agent`, `stop`, `incidents`, `diagnose` and `models install` existed, and they have not been measured again. **Verify.**
+### Intelligence and execution planes
 
-| `sysora-cli` | The `sysora` binary: `init`, `agent`, `stop`, `run`, `snapshot`, `status`, `incidents`, `diagnose`, `health`, `doctor`, `config`, `models` with `list`, `verify` and `install`, `replay`, `trace`, `completions`, `version`, and the welcome menu. With the `harness` feature, which is off by default: `audit`, `policy`, `action` and `session` | agent, cloud, collectors, event-engine, host, models, observers, prompt, telemetry. With the `harness` feature also audit, evidence, executor, harness, policy, tool | 10,936 before the feature |
-| `sysora-audit` | The keyed hash-chained audit log: writer, verifier, reader, recovery | telemetry | 5,180 |
-| `sysora-tool` | Typed tools, risk classes, grants, argument provenance, approvals and the registry that enforces them | audit, telemetry | 3,569 |
-| `sysora-policy` | The operator policy file, the pure decision function, the reloading engine and the simulator | audit, telemetry, tool | 6,653 |
-| `sysora-evidence` | Read-only evidence tools over the status file and the recorded trace | agent, observers, telemetry, tool | 897 |
-| `sysora-harness` | Persistent sessions, the tool-calling loop, budgets, approvals, the verifier and the model trait. No provider | audit, policy, telemetry, tool | 3,356 |
-| `sysora-executor` | Four remediation actions with dry run, verification and rollback, behind an Authority. Closed dependency closure | audit, policy, telemetry, tool | 2,917 |
-| `sysora-lab` | The Lab and Bench runner and the `sysora-lab` binary: the benchmark definition, the guard, the fault catalog, the campaigns, the overhead runner, the system call audit and the snapshot capture. It is a tool of the repository, and no host crate depends on it | collectors, host, telemetry | 7,761 |
+| Crate | Role | Depends on (Sysora) | Rust lines |
+|---|---|---|---|
+| `sysora-secret` | Credential references, secret values that cannot be printed or serialized, and redaction. | none | 1,477 |
+| `sysora-provider` | Provider-independent model layer: messages, capabilities, the egress gate, budgets, retries, fallbacks and an audit record. | secret, telemetry | 4,506 |
+| `sysora-provider-http` | One small blocking HTTP client for the provider adapters: rustls, strict timeouts, bounded bodies, no redirects, secrets only in headers. | provider, secret | 1,414 |
+| `sysora-provider-openai` | Provider adapter for OpenAI-compatible chat completion endpoints: OpenAI, vLLM, LM Studio and the llama.cpp server. | provider, provider-http, secret | 1,381 |
+| `sysora-provider-ollama` | Provider adapter for the native Ollama API: chat, tool calls, streaming, model listing and capability discovery. | provider, provider-http, secret | 1,267 |
+| `sysora-provider-anthropic` | Provider adapter for the Anthropic Messages API: chat, tool use, streaming and model lookup. | provider, provider-http, secret | 1,477 |
+| `sysora-provider-bedrock` | Provider adapter for Amazon Bedrock through the Converse API, with request signing implemented in the crate. | provider, provider-http, secret | 1,652 |
+| `sysora-provider-gguf` | Provider adapter that runs a local GGUF model through a supervised llama-server child process on loopback. | provider, provider-openai, secret | 1,847 |
+| `sysora-provider-contract` | Test support for provider adapters: a hermetic mock server, recorded transcripts and the contract suite every adapter runs. | provider, secret, telemetry | 1,478 |
+| `sysora-intelligence` | The providers file of the intelligence plane: strict TOML schema, validation, editing, and the factory that builds a gateway from it. | provider, provider-anthropic, provider-bedrock, provider-gguf, provider-ollama, provider-openai, secret | 1,218 |
+| `sysora-audit` | A tamper-evident audit trail: a hash-chained, keyed log in verifiable segments. | telemetry | 5,180 |
+| `sysora-tool` | Typed tools for agents: schemas, risk classes, grants, argument provenance and a registry that refuses what does not match. | audit, telemetry | 3,569 |
+| `sysora-policy` | Operator policy for agents: a strict file the agent cannot write and a pure decision function over typed tool calls. | audit, telemetry, tool | 6,653 |
+| `sysora-evidence` | Read-only evidence tools for agents: series from a trace, the status file and the open incidents. | agent, observers, telemetry, tool | 909 |
+| `sysora-harness` | A persistent, budgeted, policy-gated tool-calling loop for language models, with no provider dependency. | audit, policy, telemetry, tool | 3,732 |
+| `sysora-executor` | Typed, policy-gated remediation actions with dry run, verification and rollback. | audit, policy, telemetry, tool | 2,918 |
+| `sysora-code` | Read-only repository access, search, discovery and confined patches for Sysora, with no code execution. | none | 12,541 |
+| `sysora-sandbox` | Confined execution of untrusted commands for Sysora with honest isolation tiers. | none | 3,286 |
+| `sysora-mcp` | Model Context Protocol client with pinned descriptions and a read-only server for Sysora. | code, sandbox | 3,903 |
 
-The line counts are `wc -l` over every `.rs` file in the directory of the crate, measured on 2026-12-14, except those of the six rows added for the harness work, which were measured on 2026-12-18, and of `sysora-lab`, measured on 2026-12-19. `sysora-prompt` depends on no Sysora crate, and only `sysora-cli` depends on it. It is a leaf of the host binary, and it adds no external package: it uses `rustix` and `thiserror`, which the workspace already had. The figures of about 6 MiB resident and 3.5 MB on disk in this document were measured before `sysora-prompt` and the commands `agent`, `stop`, `incidents`, `diagnose` and `models install` existed, and they have not been measured again. The release build of `sysora` measured on 2026-12-18 is 4,506,728 bytes without the `harness` feature and 6,648,792 bytes with it, both stripped by the release profile, which the first number shows is not the 3.5 MB above. **Verify.**
+### Tooling
 
-External dependencies are few: `clap`, `clap_complete`, `rustix`, `safetensors`, `serde`, `serde_json`, `sha2`, `signal-hook`, `thiserror`, `toml`, `tracing` and `tracing-subscriber`, all declared once in the workspace. There is no async runtime and no HTTP or TLS stack. That is why the agent is small, and it is the property that the rules below defend.
+| Crate | Role | Depends on (Sysora) | Rust lines |
+|---|---|---|---|
+| `sysora-lab` | The Sysora Lab and Bench: fault injection on disposable hosts, labeled runs, overhead and portability measurements. | collectors, host, telemetry | 7,761 |
+| `sysora-fixtures` | Test support: fake /proc and /sys trees, seeded randomness and small statistics for the host-model experiments. | host | 1,328 |
+
+The workspace has 43 crates and 179,286 lines of Rust. `sysora-prompt` depends on no Sysora crate, and only `sysora-cli` depends on it.
+
+The default `sysora` binary links 74 external crates, counted with `cargo tree -p sysora-cli -e normal` on 2026-12-22: `clap`, `rustix`, `safetensors`, `serde`, `toml`, `tracing`, the hashes and the signature crate of the pack checks, and what they need. It has no async runtime and no TLS or HTTP stack. Each feature that adds a stack is off by default and adds crates: `hub` and `mcp` bring the count to about 95 and 97, and `intelligence` to about 95. That is why the agent is small, and it is the property that the [packaging rules](#packaging) protect.
 
 ## The target map
 
-Crates marked **new** are proposals. "Needs" names the milestone of the [roadmap](roadmap.md) that creates the crate.
+A crate that is listed under [What exists](#what-exists) is built, whatever its row says about the milestone that created it. The crates that do not exist yet are `sysora-features`, whose specification lives in [features](features.md) and is implemented in `sysora-models` and `ml/`, `sysora-coder` and `sysora-console`. "Needs" names the milestone of the [roadmap](roadmap.md) that creates the crate.
 
 ### Shared
 
 | Crate | Role | Needs |
 |---|---|---|
 | `sysora-telemetry` (grows) | Adds the schema-versioned record types of the [data contracts](autonomy.md#data-contracts), the data quality and capability vocabulary of [ADR 0011](adr/0011-explicit-data-quality-and-capability-registry.md), and evidence identifiers | M0 |
-| `sysora-protocol` **new** | The wire types between the host agent and the Hub. Types and codec only, no transport | M10 |
-| `sysora-tool` **new** | The tool trait, declarations, schemas, risk classes, capability grants and handles. No async runtime, no network, no model | M9 |
-| `sysora-audit` **new** | The hash-chained audit record, checkpoints and verification | I1 |
-| `sysora-secret` **new** | Credential references, the secret types that do not print, and the loaders. The only crate that holds secret bytes | I0 |
+| `sysora-protocol` | The wire types between the host agent and the Hub. Types and codec only, no transport | M10 |
+| `sysora-tool` | The tool trait, declarations, schemas, risk classes, capability grants and handles. No async runtime, no network, no model | M9 |
+| `sysora-audit` | The hash-chained audit record, checkpoints and verification | I1 |
+| `sysora-secret` | Credential references, the secret types that do not print, and the loaders. The only crate that holds secret bytes | I0 |
 
 ### Host plane
 
@@ -78,7 +105,7 @@ Crates marked **new** are proposals. "Needs" names the milestone of the [roadmap
 | `sysora-collectors`, `sysora-cloud` (grow) | More sources, event sources, read deadlines, the capability registry | M0 to M5 |
 | `sysora-event-engine` (grows) | Multi-resolution tiers, quotas per owner, window results that carry their state | M0, M1 |
 | `sysora-graph` | The entity table, identity and the bounded temporal graph, with observed and inferred edges apart. Built under this name instead of `sysora-entities`, see [ADR 0028](adr/0028-entity-graph-and-attribution.md) | M2, M6 |
-| `sysora-features` **new** | The feature extraction specification and its Rust implementation, tested against vectors produced by Python | M7 |
+| `sysora-features` (proposal) | The feature extraction specification and its Rust implementation, tested against vectors produced by Python | M7 |
 | `sysora-models` (grows) | More architectures, and the inference runtime chosen by an ADR | M7 |
 | `sysora-observers` (grows) | The same contract. Evaluators handle every data state | M0 |
 | `sysora-probes` | The typed read-only probes of the host, with their cost and risk classes and budgets. See [ADR 0029](adr/0029-typed-read-only-probes-on-a-recording-filesystem-handle.md) | M9 |
