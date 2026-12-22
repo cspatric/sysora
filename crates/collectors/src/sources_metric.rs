@@ -3,6 +3,8 @@ use sysora_telemetry::{Metric, Unit};
 use crate::metric::define_metrics;
 
 define_metrics! {
+    CPU_CORE_IOWAIT_PERCENT = gauge("cpu.core_iowait_percent", Percent);
+
     SYSTEMD_UNITS = gauge("systemd.units", Count);
     SYSTEMD_FAILED_UNITS = gauge("systemd.failed_units", Count);
     SYSTEMD_RESTARTING_UNITS = gauge("systemd.restarting_units", Count);

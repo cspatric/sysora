@@ -11,6 +11,7 @@ use crate::optional_metric::{
     CPU_CORE_USAGE_PERCENT,
 };
 use crate::parse::read_text;
+use crate::sources_metric::CPU_CORE_IOWAIT_PERCENT;
 use crate::{CollectContext, CollectError, Collector};
 
 const MAX_TRACKED_CORES: usize = 4096;
@@ -77,6 +78,14 @@ fn shares(delta: CpuTimes) -> Option<[f64; 3]> {
     Some([share(total.saturating_sub(idle)), share(delta.softirq), share(delta.steal)])
 }
 
+fn iowait_share(delta: CpuTimes, now: CpuTimes, earlier: CpuTimes) -> Option<f64> {
+    let total = delta.total();
+    if total == 0 || now.iowait < earlier.iowait {
+        return None;
+    }
+    Some(lossy_f64(delta.iowait) / lossy_f64(total) * 100.0)
+}
+
 impl Collector for CpuCoresCollector {
     fn name(&self) -> &'static str {
         "cpu-cores"
@@ -99,7 +108,7 @@ impl Collector for CpuCoresCollector {
                     None => {
                         interrupted = true;
                         if labeled {
-                            for metric in CORE_METRICS {
+                            for metric in CORE_METRICS.iter().chain([&&CPU_CORE_IOWAIT_PERCENT]) {
                                 context.notes().interrupt(metric, &labels, GapReason::CounterReset);
                             }
                         }
@@ -110,6 +119,16 @@ impl Collector for CpuCoresCollector {
                             if labeled {
                                 for (metric, value) in CORE_METRICS.iter().zip(values) {
                                     buffer.labeled(metric, &labels, value);
+                                }
+                                match iowait_share(delta, *times, earlier) {
+                                    Some(share) => {
+                                        buffer.labeled(&CPU_CORE_IOWAIT_PERCENT, &labels, share);
+                                    }
+                                    None => context.notes().interrupt(
+                                        &CPU_CORE_IOWAIT_PERCENT,
+                                        &labels,
+                                        GapReason::CounterReset,
+                                    ),
                                 }
                             }
                         }
@@ -193,6 +212,8 @@ mod tests {
         assert_close(value_where(&samples, "cpu.core_usage_percent", "cpu", "0"), 55.0);
         assert_close(value_where(&samples, "cpu.core_softirq_percent", "cpu", "0"), 5.0);
         assert_close(value_where(&samples, "cpu.core_steal_percent", "cpu", "0"), 5.0);
+        assert_close(value_where(&samples, "cpu.core_iowait_percent", "cpu", "0"), 5.0);
+        assert_close(value_where(&samples, "cpu.core_iowait_percent", "cpu", "1"), 0.0);
         assert_close(value_where(&samples, "cpu.core_usage_percent", "cpu", "1"), 0.0);
         let busiest: Vec<_> =
             samples.iter().filter(|s| s.metric.name() == "cpu.busiest_core_percent").collect();
@@ -232,6 +253,7 @@ mod tests {
         let context = host.context(10);
         let samples = collector.collect(&context).unwrap();
         assert_eq!(count(&samples, "cpu.core_usage_percent"), 1);
+        assert_eq!(count(&samples, "cpu.core_iowait_percent"), 1);
         assert!(has(&samples, "cpu.core_usage_percent"));
         let top = samples.iter().find(|s| s.metric.name() == "cpu.busiest_core_percent").unwrap();
         assert_close(top.value, 95.0);
@@ -249,6 +271,7 @@ mod tests {
         host.proc("stat", &stat(&[[50, 0, 0, 50, 0, 0, 0, 0]]));
         let samples = collector.collect(&host.context(10)).unwrap();
         assert_eq!(count(&samples, "cpu.core_usage_percent"), 0);
+        assert_eq!(count(&samples, "cpu.core_iowait_percent"), 0);
         assert_eq!(count(&samples, "cpu.busiest_core_percent"), 1);
     }
 
@@ -265,8 +288,35 @@ mod tests {
         assert!(!has(&samples, "cpu.busiest_core_percent"));
         assert_close(value_where(&samples, "cpu.core_usage_percent", "cpu", "1"), 10.0);
         let interrupted = interruptions(&context);
-        assert_eq!(interrupted.len(), 4);
+        assert_eq!(interrupted.len(), 5);
         assert!(interrupted.iter().all(|(_, reason)| *reason == GapReason::CounterReset));
+    }
+
+    #[test]
+    fn an_iowait_counter_that_goes_backwards_leaves_its_series_out_and_nothing_else() {
+        let host = FakeHost::new();
+        let mut collector = CpuCoresCollector::new(settings(8));
+        host.proc(
+            "stat",
+            &stat(&[[100, 0, 100, 700, 100, 0, 0, 0], [100, 0, 100, 700, 100, 0, 0, 0]]),
+        );
+        collector.collect(&host.context(0)).unwrap();
+        host.proc(
+            "stat",
+            &stat(&[[150, 0, 150, 750, 40, 0, 0, 0], [150, 0, 150, 750, 150, 0, 0, 0]]),
+        );
+        let context = host.context(10);
+        let samples = collector.collect(&context).unwrap();
+        assert!(!samples.iter().any(|s| {
+            s.metric.name() == "cpu.core_iowait_percent" && s.labels.get("cpu") == Some("0")
+        }));
+        assert_close(value_where(&samples, "cpu.core_iowait_percent", "cpu", "1"), 25.0);
+        assert!(has(&samples, "cpu.busiest_core_percent"));
+        assert_eq!(count(&samples, "cpu.core_usage_percent"), 2);
+        let interrupted = interruptions(&context);
+        assert_eq!(interrupted.len(), 1);
+        assert_eq!(interrupted[0].1, GapReason::CounterReset);
+        assert!(interrupted[0].0.contains("cpu.core_iowait_percent"));
     }
 
     #[test]
