@@ -6,7 +6,7 @@
 
 ## Context
 
-Milestone M10 adds a Hub that receives findings, incidents, status snapshots and case files from many hosts. The [ADR index](README.md#planned) listed this decision as "gRPC and Protobuf with mutual TLS" and [ADR 0013](0013-host-and-intelligence-planes.md) asked for a narrow typed protocol that keeps the host plane free of a large dependency tree.
+Milestone M10 adds a Hub that receives findings, incidents, status snapshots and case files from many hosts. The [ADR index](README.md) listed this decision as "gRPC and Protobuf with mutual TLS" and [ADR 0013](0013-host-and-intelligence-planes.md) asked for a narrow typed protocol that keeps the host plane free of a large dependency tree.
 
 What the protocol has to satisfy:
 
