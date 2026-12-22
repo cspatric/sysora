@@ -23,6 +23,8 @@ sysora [--config <PATH>] <COMMAND>
 | `0` | Success. |
 | `1` | Failure: a failed check, an unhealthy agent, an invalid configuration, an unreadable status file, a setup that could not write its file, an agent that could not be started or stopped, an incident that does not exist, a model pack that could not be installed. |
 | `2` | Usage error: an unknown flag, a bad value, or no command. |
+| `4` | `fix` only: a patch exists and it is not verified. |
+| `5` | `fix` only: the model found no patch, or the tests of the repository cannot be run, so nothing was attempted. |
 | `130` | Interrupted: the setup of `init`, or the welcome menu, was cancelled with Esc or Ctrl-C or ended by SIGINT, SIGTERM or SIGHUP. Nothing was written. [`diagnose`](#diagnose) also exits with 130 when SIGINT or SIGTERM stops it early, after it has printed the report of the rounds that ran. |
 
 ## Commands
@@ -59,6 +61,7 @@ sysora [--config <PATH>] <COMMAND>
 | [`code`](#code) | Read a repository: search, symbols, outline, blame, log, discovery. Needs the `code` feature. |
 | [`sandbox`](#sandbox) | Check the isolation backends, or run a command in one. Needs the `sandbox` feature. |
 | [`mcp`](#mcp) | Use MCP servers with pinned descriptions, or serve a read-only MCP server. Needs the `mcp` feature. |
+| [`fix`](#fix) | Propose a patch for a defect in a repository and verify it with the tests of the repository, in a private copy. Needs the `coder` feature. |
 
 | [`audit`](#audit-policy-action-and-session) | Create, verify and read the keyed audit chain. Built only with the `harness` feature. |
 | [`policy`](#audit-policy-action-and-session) | Check, simulate and show the operator policy file. Built only with the `harness` feature. |
@@ -1176,6 +1179,54 @@ sysora mcp token
 - `token` prints a new bearer token once, with the SHA-256 to put in `tooling.toml`. Only the hash is stored.
 
 **Not built:** the `probes.list` and `probes.run` tools are in the library and not wired in this command, and the client does not speak TLS, so an `https` server entry is refused. Nothing calls a pinned tool from an agent yet: the registry adapter exists in `sysora-mcp` and no harness uses it.
+
+## `fix`
+
+`sysora fix` exists only in a binary built with `cargo build --features coder`, which includes `code`, `sandbox`, `harness` and `intelligence`. The default build, the release archives and the host agent do not have it, and `sysora --help` there does not list it. It runs the [Coder](agent-runtime.md#sysora-coder): it works in a private copy of a repository, asks a model for a patch through typed tools, and calls the result verified only when the tests of the repository say so. It never changes the repository it reads.
+
+```console
+$ sysora fix CASE --repo PATH [--rev REV] [--workspace-root DIR] [--output DIR] [--keep-workspace]
+    [--test-id ID] [--repetitions N] [--seed N] [--measure-seconds S] [--test-timeout S] [--test-memory MIB]
+    [--read-only PATH]... [--env NAME=VALUE]... [--program-alias NAME=PROGRAM]... [--tier TIER]
+    [--max-steps N] [--max-tool-calls N] [--max-tokens N] [--wall-seconds S] [--max-test-runs N]
+    [--write-prefix PATH]... [--allow-protected] [--allow-mode-changes]
+    [--policy FILE] [--allow-user-owned-policy] [--audit-dir DIR] [--sessions-dir DIR]
+    [--dry-run] [--json]
+$ sysora fix eval --output DIR [--provider NAME] [--json] [the test, limit and infrastructure options]
+```
+
+### Before the first run
+
+- A provider that declares `tool_calling = true` under `[providers.NAME.capabilities]` of `providers.toml`, bound to the role `coder` with `sysora config agent set coder --provider NAME`. `config provider add` has no option for the capability, so the operator edits the file, and a provider that does not declare it is refused before anything is sent. The data goes where the class of the provider says. File contents and test output are labelled `restricted`, so the gate of `sysora-provider` admits them for a `local` or `private` provider, whose ceiling is `restricted`, and an `external` provider, whose ceiling is `aggregate` and cannot be raised, would be refused with `egress_refused`. This follows from the two crates and has not been run against an external provider.
+- An audit chain, made with `sysora audit init --dir DIR` or found in the default place. The command does not create one, and says how.
+- A sandbox. The tests of the repository run in the tier that `--tier` names at least (`namespace` by default). Where the host offers less, nothing is attempted and the exit status is 5.
+
+### Arguments
+
+- `CASE` is a case file (JSON, schema 1), any JSON document about the incident, `-` for standard input, or a plain description. An argument that is a file is read. An argument with a `/` or a `.json` ending and no spaces that is not a file is an error and not a description. The text is untrusted: it is cleaned, cut at a limit and shown to the model inside a data block.
+- `--repo PATH` is the repository, a Git repository or a plain directory. A Git repository is copied from its committed tree, `HEAD` unless `--rev` names a commit, tag or branch, so uncommitted changes are not part of the copy, and a plain directory is copied as it is. The repository is opened read-only, and it must not hold or lie inside `--workspace-root` or `--output`. The defaults are `coder/workspaces` and `coder/artifacts` under the state directory of the agent. `--keep-workspace` keeps the copies and prints where they are.
+- The tests. `--test-id` picks a discovered command (the dry run lists the ids), and the first one is used without it. `--repetitions` (3), `--seed` (1), `--measure-seconds` (600), `--test-timeout` (300 seconds per run) and `--test-memory` (2048 MiB per run) set the measurement and the limits. The sandbox starts with an empty environment and nothing of the host mounted: a toolchain needs `--read-only PREFIX` for the directory that holds it and `--env PATH=...`, Cargo needs `CARGO_HOME` and `RUSTUP_HOME` the same way, and a test command that names `python` can run `python3` with `--program-alias python=python3`.
+- The limits of the session. `--max-steps` (24), `--max-tool-calls` (60), `--max-tokens` (200000), `--wall-seconds` (1200) and `--max-test-runs` (12), each up to a fixed ceiling.
+- The permissions. `--write-prefix` limits where the model may change files and repeats (any path by default). `--allow-protected` lets it change CI, build and dependency files and `--allow-mode-changes` lets it change file modes, and both are off by default.
+- `--policy FILE` uses an operator policy that defines the role `coder`, loaded with the same trust checks as `sysora policy`. Without it, a built-in policy allows the nine tools of the role and nothing else. `--audit-dir` and `--sessions-dir` move the audit chain and the session logs.
+
+### What it prints and writes
+
+The human report says whether the result is verified, the change with its files, the proof (the tests that were fixed or the new tests that reproduce the defect), the checks that did not pass, where the model stopped and why, and the artifacts. `--json` prints the report of [schema 1](agent-runtime.md#report-artifacts-and-exit-status) instead. The patch, the JSON report and a short text summary are written to `--output`, named by the SHA-256 of their content, with the report and the summary redacted. The patch is a unified diff, and `git apply --check` accepted the reference patches of the generated repositories, which come from the same generator.
+
+`--dry-run` reads the case, copies the repository, locates files and discovers the tests, prints what would be sent to the model and which command would run, and stops. It needs no provider, runs no test, calls no model and leaves only a private copy that it removes.
+
+Exit status: 0 verified, 4 a patch that is not verified, 5 no patch or tests that cannot be run, 1 an error, 2 a usage error, 130 interrupted. A model that fails during the session ends the job as `no_patch` with the reason, for example `model_unreachable`, and exits 5.
+
+### `fix eval`
+
+`sysora fix eval --output DIR` writes six small repositories into `DIR/tasks` (a Rust crate, a Python package and a JavaScript package, each with a defect introduced in the last commit and one introduced earlier, with visible tests that pass and hidden tests that expose it), runs the two baselines that need no model (no patch, and the revert of the last commit) and the reference solution in the sandbox, scores them by the hidden tests and prints the scorecard. `DIR` must not exist or be empty. The result is also written to `DIR/result.json`. A task whose tests cannot run in this host's sandbox, such as the Rust tasks when Cargo is not visible inside it, is listed as not scored and counts for no arm.
+
+With `--provider NAME` the model arm also runs: the incident and the code of each generated repository are sent to that provider through the same gateway and loop as `fix`, and the patch is graded by the hidden tests, which the model never sees. The provider is used as it is configured, with its data class and its ceiling. Without it no model is contacted. The exit status is 0 when at least one task could be scored. What was run and what was not is in [evaluation.md](evaluation.md#evaluating-the-coder-e13-and-e14).
+
+### What it does not do
+
+It does not push, open a pull request, apply the patch to the repository or modify it in any way, and it does not run a model that is not configured. It does not read an incident by its id from the agent, and does not run on the Hub. **Verify:** no run used a real model. The tests drive the whole command through a scripted server on the loopback interface, which proves the wiring and not the quality of any model.
 
 ## `audit`, `policy`, `action` and `session`
 

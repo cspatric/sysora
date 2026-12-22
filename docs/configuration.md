@@ -1421,3 +1421,29 @@ A key that does not apply to the `kind` is an error, and so is a required key th
 | `fallbacks` | empty | Providers to try, in order, when a call fails for a reason that a fallback can fix. A fallback more external than the primary is refused, and a call that the egress gate refuses is not retried |
 
 `sysora config check` validates the file with the rest of the configuration. Run `sysora provider test` to talk to the providers.
+
+### The Coder role
+
+`sysora fix` ([cli.md](cli.md#fix)) uses the role named `coder`. Nothing of the Coder is in `sysora.toml`: its limits, permissions and test settings are options of the command, and the provider comes from this file.
+
+```toml
+[providers.local]
+kind = "ollama"
+class = "local"
+model = "model-name"
+
+[providers.local.capabilities]
+tool_calling = true
+context_window = 32768
+
+[agents.coder]
+provider = "local"
+max_output_tokens = 2048
+```
+
+- The provider has to declare `tool_calling = true`. The Coder has no other way to let a model act, so a provider that does not declare it, or that reports that it has no tool calling, is refused before anything is sent. `sysora config provider add` has no option for the capability, and the file is edited by hand.
+- A `context_window`, declared or discovered, caps the context that the harness keeps for the session, after the room for the answer and the tool descriptions. Without one, the context is bounded by the size of the first message, which carries the incident, the candidate files and the base test results, plus a fixed slack.
+- Source code and test output are labelled `restricted`. The default ceiling of the classes `local` and `private` is `restricted`, and the ceiling of `external` is `aggregate` and `max_sensitivity` can only lower it, so an `external` provider is refused by the egress gate with the reason `egress_refused`. This follows from the gate and the labels and has not been run against an external provider.
+- The tool names of the Coder contain dots. They are sent to a provider with `__` in place of the dots and mapped back in the answer, because hosted APIs restrict the characters of a function name. This is tested against a local mock server and **not verified** against a real provider.
+- A policy file given with `--policy` can define the role `coder`. Without one, the built-in policy allows the nine tools of the role, lets only `patch.apply` run without approval and denies everything else.
+
