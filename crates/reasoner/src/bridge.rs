@@ -8,7 +8,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use sysora_harness::{
     LanguageModel, ModelCall, ModelError, ModelRequest, ModelResponse, Part, Role, Stop, ToolSpec,
-    Usage,
+    Usage, WireNames, wire_tool_name,
 };
 use sysora_provider::{
     Cancel, Completion, ErrorKind, FinishReason, Gateway, Message, ProviderError, Request,
@@ -326,13 +326,14 @@ impl GatewayModel {
             text.truncate(end);
             lock(&self.stats).truncated_replies += 1;
         }
+        let names = WireNames::new(&request.tools);
         let calls: Vec<ModelCall> = match self.mode {
             Mode::Tools => response
                 .tool_calls()
                 .enumerate()
                 .map(|(index, call)| ModelCall {
                     id: format!("c{}-{index}", lock(&self.stats).calls),
-                    tool: call.name.clone(),
+                    tool: names.decode(&call.name),
                     arguments: call.arguments.clone(),
                 })
                 .collect(),
@@ -365,10 +366,11 @@ impl GatewayModel {
 
 fn system_text(request: &ModelRequest, instructions: &str, mode: Mode) -> String {
     let mut text = format!("{instructions}\n\n{}", request.system);
-    if mode != Mode::Tools {
-        text.push_str("\n\n");
-        text.push_str(&protocol(&request.tools));
+    if mode == Mode::Tools {
+        return WireNames::new(&request.tools).rewrite(&text);
     }
+    text.push_str("\n\n");
+    text.push_str(&protocol(&request.tools));
     text
 }
 
@@ -390,7 +392,7 @@ pub fn convert(
             .tools
             .iter()
             .map(|tool| sysora_provider::ToolSpec {
-                name: tool.name.clone(),
+                name: wire_tool_name(&tool.name),
                 description: tool.description.clone(),
                 parameters: tool.input_schema.clone(),
             })
@@ -430,7 +432,7 @@ fn native(message: &sysora_harness::Message, label: Sensitivity, out: &mut Vec<M
             Part::ToolCall { id, tool, arguments } => {
                 parts.push(sysora_provider::Part::ToolCall(sysora_provider::ToolCall {
                     id: id.clone(),
-                    name: tool.clone(),
+                    name: wire_tool_name(tool),
                     arguments: arguments.clone(),
                     label,
                 }));
@@ -534,6 +536,14 @@ impl LanguageModel for GatewayModel {
         if cancel.is_cancelled() {
             return Err(ModelError::Cancelled);
         }
+        if self.mode == Mode::Tools {
+            let names = WireNames::new(&request.tools);
+            if let Some(wire) = names.ambiguity() {
+                return Err(ModelError::Unavailable(format!(
+                    "two tools share the wire name {wire}"
+                )));
+            }
+        }
         let converted = self.convert(request);
         match self.complete_with(&converted, cancel) {
             Ok(completion) => self.accept(&completion, request),
@@ -549,7 +559,7 @@ pub fn new_stats() -> SharedStats {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
-    use sysora_harness::{Message, ModelRequest, Part, Role, ToolSpec};
+    use sysora_harness::{Message, ModelRequest, Part, Role, ToolSpec, is_wire_safe};
     use sysora_provider::{ResponseFormat, Sensitivity};
 
     use super::{FaultKind, Mode, parse_action, protocol};
@@ -606,12 +616,33 @@ mod tests {
     fn a_tool_calling_session_sends_structured_tool_parts_with_the_data_label() {
         let converted = convert(Mode::Tools);
         assert_eq!(converted.tools.len(), 2);
+        assert!(converted.tools.iter().all(|tool| is_wire_safe(&tool.name)));
+        assert_eq!(converted.tools[0].name, "probe__run");
         assert_eq!(converted.response_format, ResponseFormat::Text);
         assert_eq!(converted.messages[0].parts[0].label(), Sensitivity::Aggregate);
         let data = &converted.messages[1].parts[0];
         assert_eq!(data.label(), Sensitivity::Identifying);
         assert_eq!(converted.messages.len(), 4);
         assert_eq!(converted.max_output_tokens, Some(512));
+    }
+
+    #[test]
+    fn a_tool_calling_session_names_tools_the_way_hosted_providers_accept_them() {
+        let converted = super::convert(
+            &request(),
+            "call probe.run, then finish",
+            Sensitivity::Identifying,
+            Mode::Tools,
+        );
+        let sysora_provider::Part::Text { text, .. } = &converted.messages[0].parts[0] else {
+            panic!("the first message should be the system text");
+        };
+        assert!(text.contains("call probe__run, then finish"));
+        assert!(!text.contains("probe.run"));
+        let sysora_provider::Part::ToolCall(call) = &converted.messages[2].parts[0] else {
+            panic!("the second message should hold the earlier call");
+        };
+        assert_eq!(call.name, "probe__run");
     }
 
     #[test]

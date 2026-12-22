@@ -20,6 +20,10 @@ The crate implements the session and verification parts of [ADR 0013](../../docs
 
 `plan`, `recall` and `finish` are handled by the harness and cannot be registered by a caller.
 
+## Provider-safe tool names
+
+Registered tools are named `family.action`, and hosted providers accept only letters, digits, `_` and `-` in a tool name. `wire_tool_name` turns each `.` into `__`, and `WireNames` decodes a name that comes back against the tools of that request, so a model bridge never invents a tool name. A name that is not in the request is passed on unchanged and the harness refuses it as an unknown tool. If two tools would share one wire name, `WireNames::ambiguity` reports it and nothing is decoded for that name.
+
 ## What it does not do
 
 - It has no provider, no streaming and no sub-agents. The command line cannot call a model in this build, and `sysora session resume` only applies approvals and runs the calls that were approved.

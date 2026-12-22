@@ -9,6 +9,7 @@ mod model;
 mod session;
 mod taint;
 mod verify;
+mod wire;
 
 pub use budget::{Budget, BudgetKind, Spent};
 pub use context::{KEEP_RECENT_RESULTS, SYSTEM, build as build_request, reserved_specs};
@@ -31,3 +32,4 @@ pub use verify::{
     Answer, Claim, Expect, PipelineV1, Probe, ProbeRunner, Verdict, Verification, Verifier,
     parse_answer,
 };
+pub use wire::{MAX_WIRE_NAME_BYTES, WireNames, is_wire_safe, wire_tool_name};

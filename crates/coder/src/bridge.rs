@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
@@ -7,6 +6,7 @@ use std::time::Duration;
 use serde::Serialize;
 use sysora_harness::{
     LanguageModel, ModelCall, ModelError, ModelRequest, ModelResponse, Part, Role, Stop, Usage,
+    WireNames, wire_tool_name,
 };
 use sysora_provider::{
     Cancel, Completion, ErrorKind, FinishReason, Gateway, Message, ProviderError, Request,
@@ -238,7 +238,7 @@ impl GatewayModel {
     fn accept(
         &self,
         completion: &Completion,
-        names: &BTreeMap<String, String>,
+        names: &WireNames,
     ) -> Result<ModelResponse, ModelError> {
         let response = &completion.response;
         let (mut input, output) = (
@@ -283,7 +283,7 @@ impl GatewayModel {
             .enumerate()
             .map(|(index, call)| ModelCall {
                 id: format!("c{number}-{index}"),
-                tool: names.get(&call.name).unwrap_or(&call.name).clone(),
+                tool: names.decode(&call.name),
                 arguments: call.arguments.clone(),
             })
             .collect();
@@ -303,18 +303,9 @@ impl GatewayModel {
     }
 }
 
-pub fn wire_name(name: &str) -> String {
-    name.replace('.', "__")
-}
-
 pub fn convert(request: &ModelRequest, instructions: &str, label: Sensitivity) -> Request {
-    let mut system = format!("{instructions}\n\n{}", request.system);
-    for tool in &request.tools {
-        let wire = wire_name(&tool.name);
-        if wire != tool.name {
-            system = system.replace(&tool.name, &wire);
-        }
-    }
+    let system =
+        WireNames::new(&request.tools).rewrite(&format!("{instructions}\n\n{}", request.system));
     let mut messages = vec![Message::system(system)];
     for message in &request.messages {
         native(message, label, &mut messages);
@@ -323,7 +314,7 @@ pub fn convert(request: &ModelRequest, instructions: &str, label: Sensitivity) -
         .tools
         .iter()
         .map(|tool| sysora_provider::ToolSpec {
-            name: wire_name(&tool.name),
+            name: wire_tool_name(&tool.name),
             description: tool.description.clone(),
             parameters: tool.input_schema.clone(),
         })
@@ -356,7 +347,7 @@ fn native(message: &sysora_harness::Message, label: Sensitivity, out: &mut Vec<M
             Part::ToolCall { id, tool, arguments } => {
                 parts.push(sysora_provider::Part::ToolCall(sysora_provider::ToolCall {
                     id: id.clone(),
-                    name: wire_name(tool),
+                    name: wire_tool_name(tool),
                     arguments: arguments.clone(),
                     label,
                 }));
@@ -388,9 +379,11 @@ impl LanguageModel for GatewayModel {
         if cancel.is_cancelled() {
             return Err(ModelError::Cancelled);
         }
+        let names = WireNames::new(&request.tools);
+        if let Some(wire) = names.ambiguity() {
+            return Err(ModelError::Unavailable(format!("two tools share the wire name {wire}")));
+        }
         let converted = self.convert(request);
-        let names: BTreeMap<String, String> =
-            request.tools.iter().map(|tool| (wire_name(&tool.name), tool.name.clone())).collect();
         match self.complete_with(&converted, cancel) {
             Ok(completion) => self.accept(&completion, &names),
             Err(error) => Err(self.fail(&error)),
@@ -401,10 +394,12 @@ impl LanguageModel for GatewayModel {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
-    use sysora_harness::{Message, ModelRequest, Part, Role, ToolSpec};
+    use sysora_harness::{
+        Message, ModelRequest, Part, Role, ToolSpec, is_wire_safe, wire_tool_name,
+    };
     use sysora_provider::{ResponseFormat, Sensitivity};
 
-    use super::{FaultKind, convert, wire_name};
+    use super::{FaultKind, convert};
 
     fn request() -> ModelRequest {
         ModelRequest {
@@ -458,17 +453,13 @@ mod tests {
             panic!("the first message should be the system text");
         };
         assert!(text.contains("read with code__read_file") && !text.contains("code.read_file"));
-        assert_eq!(wire_name("finish"), "finish");
-        assert_eq!(wire_name("patch.apply"), "patch__apply");
+        assert_eq!(wire_tool_name("finish"), "finish");
+        assert_eq!(wire_tool_name("patch.apply"), "patch__apply");
         let sysora_provider::Part::ToolCall(call) = &converted.messages[2].parts[0] else {
             panic!("the second message should hold the earlier call");
         };
         assert_eq!(call.name, "code__read_file");
-        assert!(converted.tools.iter().all(|tool| {
-            tool.name
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
-        }));
+        assert!(converted.tools.iter().all(|tool| is_wire_safe(&tool.name)));
     }
 
     #[test]
