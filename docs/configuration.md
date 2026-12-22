@@ -194,6 +194,13 @@ socket = "/var/run/docker.sock"
 timeout = "500ms"
 retry = "30s"
 
+[collectors.cgroup.discovery]
+enabled = false
+max_depth = 4
+max_walked = 2048
+top = 8
+every = 6
+
 [collectors.cpu_cores]
 max_cpus = 32
 
@@ -204,12 +211,11 @@ max_events_per_round = 64
 [collectors.units]
 max_units = 1024
 
-[collectors.cgroup.discovery]
-enabled = false
-max_depth = 4
-max_walked = 2048
-top = 8
-every = 6
+[collectors.http_checks]
+endpoints = []
+
+[collectors.git]
+repositories = []
 
 [collectors.process]
 scan = false
@@ -228,6 +234,31 @@ max_sockets = 8192
 mounts = true
 files = []
 growth_window = "5m"
+
+[graph]
+enabled = false
+max_entities = 20000
+max_edges = 100000
+max_inferred_edges = 2000
+max_bytes = 25165824
+timeline_events = 8192
+edge_ttl = "10m"
+ended_retention = "5m"
+short_lived = "30s"
+peer_addresses = "hashed"
+
+[investigation]
+enabled = false
+max_concurrent = 2
+probe_budget = "250ms"
+cpu_budget = "2s"
+wall_budget = "1m"
+core_share = 0.1
+max_probes = 32
+allow_sensitive = false
+log_files = []
+cases_dir = "/var/lib/sysora/cases"
+max_cases = 50
 
 [observers.threshold]
 enabled = true
@@ -343,31 +374,6 @@ max_one_in = 1024
 [trust]
 keys = []
 require_signed_models = false
-
-[graph]
-enabled = false
-max_entities = 20000
-max_edges = 100000
-max_inferred_edges = 2000
-max_bytes = 25165824
-timeline_events = 8192
-edge_ttl = "10m"
-ended_retention = "5m"
-short_lived = "30s"
-peer_addresses = "hashed"
-
-[investigation]
-enabled = false
-max_concurrent = 2
-probe_budget = "250ms"
-cpu_budget = "2s"
-wall_budget = "1m"
-core_share = 0.1
-max_probes = 32
-allow_sensitive = false
-log_files = []
-cases_dir = "/var/lib/sysora/cases"
-max_cases = 50
 ```
 
 ## `agent`
