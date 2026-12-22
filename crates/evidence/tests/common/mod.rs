@@ -5,7 +5,8 @@ use std::time::Duration;
 
 use serde_json::Value;
 use sysora_agent::{
-    ModelsStatus, PrivacyStatus, SinkStatus, StatusFile, StatusReport, StoreReport, TraceHeader, TraceWriter,
+    ModelsStatus, PrivacyStatus, SinkStatus, StatusFile, StatusReport, StoreReport, TraceHeader,
+    TraceWriter,
 };
 use sysora_cloud::Environment;
 use sysora_observers::{Domain, Incident, Severity};
