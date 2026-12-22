@@ -291,8 +291,8 @@ fn records_wait_in_the_spool_while_the_hub_is_unreachable_and_arrive_in_order_la
     let mut parts = begin(dir.path(), dialer, true);
     parts.sink.publish(&(1..=30).map(finding).collect::<Vec<_>>()).unwrap();
     wait_for("spooling", || parts.uplink.stats().spool.pending_records == 30);
+    wait_for("a failed attempt", || parts.uplink.stats().failed_attempts > 0);
     assert!(!parts.uplink.stats().connected());
-    assert!(parts.uplink.stats().failed_attempts > 0);
     assert!(seqs(&hub).is_empty());
     hub.online.store(true, Ordering::SeqCst);
     wait_for("recovery", || seqs(&hub).len() == 30);
