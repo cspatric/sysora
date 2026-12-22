@@ -1,12 +1,14 @@
 #![doc = include_str!("../README.md")]
 
 mod candidates;
+mod compare;
 mod copy;
 mod error;
 mod fingerprint;
 mod gitwrite;
 mod incident;
 mod locate;
+mod measure;
 mod parse;
 mod review;
 mod source;
@@ -17,6 +19,7 @@ mod util;
 mod workspace;
 
 pub use candidates::{Extracted, PathMention, extract};
+pub use compare::{Change, Comparison, TestChange, compare};
 pub use copy::{CopyLimits, CopyReport, copy_tree, link_stays_inside};
 pub use error::CoderError;
 pub use fingerprint::{TreeDigest, digest_tree};
@@ -25,6 +28,10 @@ pub use incident::{Incident, IncidentOrigin, MAX_INCIDENT_BYTES};
 pub use locate::{
     Candidate, CommitNote, LocateOptions, LocateStatus, Location, Signal, SignalKind, Strength,
     locate,
+};
+pub use measure::{
+    MAX_REPETITIONS, MeasureOptions, Measurement, Reliability, RunSummary, TestVerdict, Verdict,
+    measure,
 };
 pub use parse::{MAX_TESTS, OutputFormat, Parsed, TestResult, TestStatus, parse};
 pub use review::{
