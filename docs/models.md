@@ -42,12 +42,24 @@ Weight size is parameters × bytes per parameter (4 for FP32, 1 for INT8). Runti
 
 | Tier | In v0.1 |
 |---|---|
-| 0 | Implemented as code in the agent: threshold, forecast, anomaly and shift detectors, all [observers](observers.md). The forecast detector extrapolates a least-squares trend, the anomaly detector uses the median and the MAD, and the shift detector is a CUSUM. EWMA is not implemented. |
+| 0 | Implemented as code in the agent: threshold, forecast, anomaly and shift detectors, all [observers](observers.md). The forecast detector extrapolates a least-squares trend by default and can fit a robust or a damped trend over the retention tiers, the anomaly detector uses the median and the MAD, and the shift detector is a CUSUM. The forecasting code is one core that [`sysora predict`](cli.md#predict) also runs over a recorded trace. EWMA is not implemented. |
 | 1 and 2 | The runtime is implemented. A pack of multilayer perceptrons that each return one score is verified, loaded within the budget and run as observers. The loader runs `mlp`, `gru`, `tcn` and `autoencoder` networks from schema 2 packs ([ADR 0038](adr/0038-inference-runtime-and-compact-architectures.md)), and a model can run in shadow mode, scored and recorded but unable to alert ([ADR 0037](adr/0037-feature-spec-pack-v2-and-shadow-mode.md)). The three shipped Nano models are perceptrons, and no GRU, TCN or autoencoder has been trained: the architectures are tested against numpy references on synthetic weights only. Three trained Nano models ship in [`sysora-trained`](../models/sysora-trained/README.md), with Lab evidence only, and no Predictor exists. An install from npm, a release tarball or the container image carries the pack from `0.1.0-alpha.3`, and a build from source has tier 0 only until a pack is installed. |
 | 3 | Conceptual. Embed and Verifier run on the Hub, which does not exist. |
 | 4 | Conceptual. |
 
 The model observer, the pack and the `model.score` series are described in [observers.md](observers.md) and in [ADR 0007](adr/0007-models-and-detectors-as-observers.md).
+
+### Predictor
+
+The Predictor is the tier 2 model that would forecast a series, a failure or a time to an event. No Predictor exists. The first pack, `sysora-trained`, holds three Nano models that each return one score, and there is no trained Predictor to load.
+
+Three facts stand between the idea and a Predictor that ships:
+
+- **There is no place in the pack for how far ahead a score looks.** A schema 2 pack declares named outputs with thresholds and a calibration, and no horizon. A Predictor needs a field for it, or its output would be a score with no stated time, which cannot be shown as a time to a limit.
+- **The data do not support one yet.** The pilot in [the training plan](model-training-plan.md#why-a-plan-and-not-a-bigger-model) trained models of 6 KB to 3 MB on a 27.4 hour trace of one server, and the last value beat every one of them. That trace holds no exhaustion either.
+- **The statistical core is the bar.** What forecasts a series today is the core described in [observers.md](observers.md#the-forecasting-core), and the [forecast backtest](evaluation.md#forecast-backtest) measures where it works and where it fails: it beats the last value when there is a trend, and not when there is only a level. A Predictor has to beat the core and the last value on that backtest before it replaces either.
+
+`sysora predict` has no option for a model and shows nothing from a pack. `--method` chooses among the statistical trend models only.
 
 ### Host model budget: 100 MB
 
