@@ -98,6 +98,12 @@ pub fn execute(cli: Cli, out: &mut dyn Write, err: &mut dyn Write) -> Result<Out
             redact::execute(&load()?.config, &args, &mut io::stdin().lock(), out, err)
         }
         Command::Hub { command } => hub::execute(command, config.as_deref(), out),
+        #[cfg(feature = "code")]
+        Command::Code { command } => crate::tooling::code::execute(command, out),
+        #[cfg(feature = "sandbox")]
+        Command::Sandbox { command } => crate::tooling::sandbox::execute(command, out),
+        #[cfg(feature = "mcp")]
+        Command::Mcp { command } => crate::tooling::mcp::execute(command, config.as_deref(), out),
         Command::Replay(args) => replay::execute(&load()?.config, &args, out, err),
     }
 }

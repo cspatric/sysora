@@ -15,11 +15,13 @@ publish = false
 [workspace.dependencies]
 sysora-agent = { path = "crates/agent" }
 sysora-cloud = { path = "crates/cloud" }
+sysora-code = { path = "crates/code" }
 sysora-collectors = { path = "crates/collectors" }
 sysora-event-engine = { path = "crates/event-engine" }
 sysora-host = { path = "crates/host" }
 sysora-hub = { path = "crates/hub" }
 sysora-intelligence = { path = "crates/intelligence" }
+sysora-mcp = { path = "crates/mcp" }
 sysora-models = { path = "crates/models" }
 sysora-observers = { path = "crates/observers" }
 sysora-prompt = { path = "crates/prompt" }
@@ -34,6 +36,7 @@ sysora-provider-ollama = { path = "crates/provider-ollama" }
 sysora-provider-openai = { path = "crates/provider-openai" }
 sysora-redact = { path = "crates/redact" }
 sysora-registry = { path = "crates/registry" }
+sysora-sandbox = { path = "crates/sandbox" }
 sysora-schema = { path = "crates/schema" }
 sysora-secret = { path = "crates/secret" }
 sysora-spool = { path = "crates/spool" }
@@ -52,12 +55,19 @@ prost = "0.14"
 rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
 ring = "0.17"
 rusqlite = { version = "0.40", features = ["bundled"] }
+landlock = "0.4"
+libc = "0.2"
+nix = { version = "0.31", default-features = false, features = ["resource", "sched"] }
+regex = { version = "1", default-features = false, features = ["std", "perf", "unicode"] }
 rustix = { version = "1.1", default-features = false, features = ["fs", "param", "std"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 safetensors = "0.8"
+seccompiler = "0.5"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+sha1 = "0.11"
 sha2 = "0.11"
+similar = "3"
 signal-hook = "0.4"
 subtle = "2.6"
 tempfile = "3.27"
@@ -69,6 +79,15 @@ toml = "1.2"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "json", "std"] }
 zeroize = "1.9"
+tree-sitter = "0.26"
+tree-sitter-c = "0.24"
+tree-sitter-go = "0.25"
+tree-sitter-java = "0.23"
+tree-sitter-javascript = "0.25"
+tree-sitter-python = "0.25"
+tree-sitter-rust = "0.24"
+tree-sitter-typescript = "0.23"
+unicode-normalization = "0.1"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

@@ -55,6 +55,10 @@ sysora [--config <PATH>] <COMMAND>
 | [`replay`](#replay-and-trace) | Run the analysis again over a recorded trace. |
 | [`trace`](#replay-and-trace) | Summarise a recorded trace. |
 | [`hub`](#hub) | Run the Hub, operate it, or enroll this host with one. |
+
+| [`code`](#code) | Read a repository: search, symbols, outline, blame, log, discovery. Needs the `code` feature. |
+| [`sandbox`](#sandbox) | Check the isolation backends, or run a command in one. Needs the `sandbox` feature. |
+| [`mcp`](#mcp) | Use MCP servers with pinned descriptions, or serve a read-only MCP server. Needs the `mcp` feature. |
 | [`completions`](#completions) | Print the completion script of a shell. |
 | [`version`](#version) | Print the version and the build target. |
 
@@ -1115,6 +1119,56 @@ Needs a build with the `uplink` feature for `join` and with the `hub` feature fo
 `--hub-config` (default `/etc/sysora/hub.toml`) names the Hub configuration the client commands read to find the API socket. `--socket PATH` overrides it. `--format text|json` is available on every command that prints data. `join` reads the agent configuration, the global `--config`, for `[hub] address`, `server_name` and `identity`, and creates the directory of the identity with mode `0700`. An answer other than 200 from the Hub exits 1 and prints its status and message, for example 404 for a host that does not exist in the tenant. The API is local to the Hub host, see [the read API](hub.md#the-read-api).
 
 `run` starts the uplink when `[hub] enabled` is true: it adds the Hub sink and the `agent.hub.*` series to the agent and stops the uplink after the agent, which waits at most three seconds for the queue to reach the spool.
+
+## `code`, `sandbox` and `mcp`
+
+These three commands exist only in a binary built with the Cargo feature of the same name (`code`, `sandbox`, `mcp`; `mcp` includes the other two). None is on by default: the released binary does not contain them, `sysora --help` does not list them, and the base agent is unchanged. Build them with `cargo build --release -p sysora-cli --features mcp`. The sizes are in [sandbox.md](sandbox.md#binary-size). Nothing in these commands is read by the agent, and none of them changes `sysora.toml`.
+
+### `code`
+
+```
+sysora code search PATTERN [--literal] [-i] [--path PREFIX] [--max-matches N] [--repo DIR] [--format text|json]
+sysora code symbols [NAME] [--exact] [--path PREFIX] [--max-results N] [--repo DIR] [--format text|json]
+sysora code outline FILE [--repo DIR] [--format text|json]
+sysora code blame FILE [--rev REV] [--repo DIR] [--format text|json]
+sysora code log [--path PATH] [--rev REV] [-n COUNT] [--repo DIR] [--format text|json]
+sysora code discover [--repo DIR] [--format text|json]
+```
+
+- Everything is read-only and bounded. Git is read by the crate itself, without running `git`, and `--repo` is a repository or a plain directory (`.` by default). Paths are relative to it, and one that is absolute or contains `..` is an error.
+- `search` exits with status 1 when nothing matches. `symbols` and `outline` use tree-sitter grammars for Rust, Python, JavaScript, TypeScript, Go, Java and C. `outline` says when the file has syntax errors.
+- `discover` lists languages, manifests, test locations, entry points and candidate build and test commands, each with the evidence it came from. It runs nothing.
+- Truncation is always printed: a result that hit a limit says so.
+
+### `sandbox`
+
+```
+sysora sandbox check [--format text|json]
+sysora sandbox run [--tier TIER] [--backend NAME] [--workspace DIR] [--read-only PATH]... [--env NAME=VALUE]... [--timeout SECONDS] [--memory MIB] [--format text|json] -- COMMAND [ARG]...
+```
+
+`check` tests every backend and prints what each enforces. `run` refuses a command when the strongest available backend is weaker than `--tier` (`namespace` by default) and never falls back. Exit status of `run` is 0 when the command exited with 0. The options, the limits and the result are described in [sandbox.md](sandbox.md).
+
+The binary calls itself as the sandbox helper: `sysora stage1` and `sysora stage2` are internal and take a request from the sandbox, not from a person.
+
+### `mcp`
+
+```
+sysora mcp servers [--tooling PATH] [--format text|json]
+sysora mcp tools [SERVER] [--tooling PATH] [--format text|json]
+sysora mcp approve SERVER NAME --fingerprint SHA256 [--resource] [--tooling PATH]
+sysora mcp serve [--http] [--repo DIR] [--tooling PATH]
+sysora mcp token
+```
+
+- The configuration is a separate strict file, `tooling.toml`, next to `sysora.toml` or given with `--tooling`. See [configuration.md](configuration.md#tooling-file). Pins are kept in `mcp-pins.json` and the audit log in `mcp-audit.jsonl` in the state directory.
+- `servers` lists the allowlist and connects to nothing.
+- `tools` connects to each server (a stdio server with `sandbox = "required"` is started inside the sandbox) and lists its tools with `not_approved`, `approved` or `changed` and the SHA-256 fingerprint of each description. Exit status 1 when a server could not be listed.
+- `approve` records that you reviewed that exact description. It refuses a fingerprint that differs from the one last observed. A tool whose description changes becomes `changed` and cannot be called until approved again.
+- `serve` runs the read-only server on standard input and output, or with `--http` on the loopback address `serve.bind` with bearer tokens, rate limits and an audit entry per call. It offers `incidents.list`, `incidents.case_file` (from the records files of the configured sinks), `code.search` and `code.log`. It has no tool that changes anything.
+- `token` prints a new bearer token once, with the SHA-256 to put in `tooling.toml`. Only the hash is stored.
+
+**Not built:** the `probes.list` and `probes.run` tools are in the library and not wired in this command, and the client does not speak TLS, so an `https` server entry is refused. Nothing calls a pinned tool from an agent yet: the registry adapter exists in `sysora-mcp` and no harness uses it.
 
 ## `completions`
 

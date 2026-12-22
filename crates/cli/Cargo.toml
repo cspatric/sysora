@@ -24,19 +24,22 @@ serde_json.workspace = true
 signal-hook.workspace = true
 sysora-agent.workspace = true
 sysora-cloud.workspace = true
+sysora-code = { workspace = true, features = ["all-languages"], optional = true }
 sysora-collectors.workspace = true
 sysora-event-engine.workspace = true
 sysora-host.workspace = true
 sysora-hub = { workspace = true, optional = true }
+sysora-intelligence = { workspace = true, optional = true }
+sysora-mcp = { workspace = true, optional = true }
 sysora-models.workspace = true
 sysora-observers.workspace = true
 sysora-prompt.workspace = true
-sysora-intelligence = { workspace = true, optional = true }
 sysora-provider = { workspace = true, optional = true }
-sysora-secret = { workspace = true, optional = true }
 sysora-redact.workspace = true
 sysora-registry.workspace = true
+sysora-sandbox = { workspace = true, optional = true }
 sysora-schema.workspace = true
+sysora-secret = { workspace = true, optional = true }
 sysora-telemetry.workspace = true
 sysora-trust.workspace = true
 sysora-protocol = { workspace = true, optional = true }
@@ -48,6 +51,10 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 
 [features]
+default = []
+code = ["dep:sysora-code"]
+sandbox = ["dep:sysora-sandbox"]
+mcp = ["code", "sandbox", "dep:sysora-mcp"]
 intelligence = ["dep:sysora-intelligence", "dep:sysora-provider", "dep:sysora-secret"]
 uplink = ["dep:sysora-uplink", "dep:sysora-transport", "dep:sysora-protocol"]
 hub = ["uplink", "dep:sysora-hub"]
@@ -56,6 +63,7 @@ registry-http = ["sysora-registry/http"]
 [dev-dependencies]
 sysora-registry = { workspace = true, features = ["http"] }
 sysora-trust = { workspace = true, features = ["sign"] }
+sysora-cli = { path = ".", features = ["code", "sandbox", "mcp", "hub"] }
 rustix = { workspace = true, features = ["event", "pty", "termios"] }
 safetensors.workspace = true
 tempfile.workspace = true

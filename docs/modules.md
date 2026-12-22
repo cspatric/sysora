@@ -87,10 +87,10 @@ Crates marked **new** are proposals. "Needs" names the milestone of the [roadmap
 | `sysora-intelligence` | The `providers.toml` schema and validation, the factory that builds a gateway from it and the provider test runner. Linked only by the `intelligence` feature of the CLI | I0 |
 | `sysora-harness` | Sessions, the loop, context building and compression, budgets, approvals, the session store | I1 |
 | `sysora-policy` | The typed policy engine. Inputs are typed requests and outputs are decisions. It cannot link a provider crate | I2 |
-| `sysora-code` | Repository access, search, syntax queries, symbols, patches. No model | I4 |
-| `sysora-sandbox` | Sandbox backends, workspaces, resource limits and the escape test fixtures | I5 |
+| `sysora-code` | Repository access, search, syntax queries, symbols, patches. No model. Built ([ADR 0046](adr/0046-code-intelligence-without-a-git-library.md)) | I4 |
+| `sysora-sandbox` | Sandbox backends, workspaces, resource limits and the escape test fixtures. Built for the process and namespace tiers ([ADR 0047](adr/0047-tiered-sandbox-without-unsafe-code.md), [sandbox.md](sandbox.md)) | I5 |
 | `sysora-coder` | The Coder role: locating code, the patch loop, regression detection, diff review | I6 |
-| `sysora-mcp` | MCP client and server | I4, I7 |
+| `sysora-mcp` | MCP client and server. Built, without TLS ([ADR 0048](adr/0048-mcp-client-and-read-only-server.md)) | I4, I7 |
 | `sysora-hub` | Ingest, storage, fleet, case files, the API for the Console and the CLI | M10 |
 | `sysora-console` | The web interface served by the Hub | after M10 |
 

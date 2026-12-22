@@ -108,6 +108,24 @@ pub enum Command {
     Trace(TraceArgs),
     #[command(about = "Mask secrets in text read from standard input")]
     Redact(RedactArgs),
+    #[cfg(feature = "code")]
+    #[command(about = "Read a repository: search text, symbols, outlines, blame, history")]
+    Code {
+        #[command(subcommand)]
+        command: crate::tooling::CodeCommand,
+    },
+    #[cfg(feature = "sandbox")]
+    #[command(about = "Check the isolation backends or run a command inside one")]
+    Sandbox {
+        #[command(subcommand)]
+        command: crate::tooling::SandboxCommand,
+    },
+    #[cfg(feature = "mcp")]
+    #[command(about = "Use MCP servers with pinned descriptions, or serve a read-only MCP server")]
+    Mcp {
+        #[command(subcommand)]
+        command: crate::tooling::McpCommand,
+    },
     #[command(about = "Print the completion script of a shell")]
     Completions(CompletionsArgs),
     #[cfg(feature = "intelligence")]

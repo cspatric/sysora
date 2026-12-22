@@ -50,6 +50,8 @@ pub enum CliError {
     Trust(#[from] sysora_trust::TrustProblem),
     #[error("no incident has the id {0}, `sysora incidents --all` lists the ones that are known")]
     UnknownIncident(String),
+    #[error(transparent)]
+    Tooling(#[from] crate::tooling::ToolingError),
     #[error("cannot render the configuration")]
     Render(#[from] toml::ser::Error),
     #[error("cannot write {}", .path.display())]

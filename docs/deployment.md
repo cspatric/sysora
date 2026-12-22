@@ -369,6 +369,18 @@ The release ships one pack, `sysora-trained`, with three Nano models and Lab evi
 
 The container image carries `sysora-trained` in `/usr/share/sysora/models`. To run another pack in a container, mount it read-only over that directory, which hides the pack of the image, or at the `models.dir` of your configuration. A ConfigMap holds at most 1 MiB, so it suits a manifest and not weights: deliver the pack as a volume that your platform fills. Nothing downloads a pack for you. A `sysora models pull` command is Conceptual.
 
+## Running the sandbox
+
+The `sandbox` feature of the CLI is off in the released binary. Where it is built in, the namespace tier needs unprivileged user namespaces, and `sysora sandbox check` says what the host allows.
+
+- **Bare metal and VMs.** `user.max_user_namespaces` above zero. Ubuntu 23.10 and later can restrict unprivileged user namespaces with AppArmor (`kernel.apparmor_restrict_unprivileged_userns`). When the check reports the namespace backends unavailable for that reason, add an AppArmor profile that allows `userns` for the binary. Do not switch the restriction off for the whole host. Sysora ships no such profile yet: that is **not built**.
+- **Docker.** The default seccomp profile blocks `unshare` and `mount`, so the container reaches the process tier at most. A custom seccomp profile that allows user namespaces gives the namespace tier. Do not use `--privileged` or `CAP_SYS_ADMIN` to get it. Both give the sandboxed command more than the sandbox removes.
+- **Kubernetes.** The same applies to the `RuntimeDefault` profile. A pod that needs the namespace tier needs a profile that allows it, and the cluster policy (Pod Security Standards) may forbid that. Without it only the process tier is available.
+- **cgroups.** Memory and process accounting needs a delegated cgroup v2 subtree (`systemd` user units have one with `Delegate=yes`). Without it the sandbox runs and reports no cgroup usage.
+- **systemd hardening.** The unit of the agent is unchanged. A unit that runs `sysora sandbox` must not set `NoNewPrivileges=no`, `RestrictNamespaces=yes` or `SystemCallFilter` rules that block `unshare`, `clone` with namespace flags or `seccomp`.
+
+This was verified on one host (Ubuntu 24.04, kernel 7.0, x86-64). Docker, Kubernetes and AppArmor behaviour above is **Verify**: it was not run here.
+
 ## Cloud notes
 
 Environment detection is offline. It reads local files and environment variables, and never calls an instance metadata service or the Kubernetes API. It uses DMI files under `/sys/class/dmi/id`, the `hypervisor` flag in `/proc/cpuinfo`, the cgroup text of process 1 and the agent, marker files such as `/.dockerenv`, and a few environment variables. A probe that finds nothing says unknown and is not an error.

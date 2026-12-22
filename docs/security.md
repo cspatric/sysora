@@ -123,6 +123,17 @@ Sysora may help with regressions, but never edits production directly:
 
 Human review and existing CI/CD govern merge and deploy. Restrict sandbox network and permissions, and treat build scripts as untrusted. If a compact LLM is insufficient for a complex bug, allow a configurable escalation or abstain.
 
+## Code, sandbox and MCP tooling
+
+Three optional crates, behind Cargo features that are off by default and absent from the released binary and the host agent: `sysora-code` (`code`), `sysora-sandbox` (`sandbox`) and `sysora-mcp` (`mcp`). They are built and tested. What they enforce, and what they do not:
+
+- **Repositories are untrusted.** `sysora-code` reads Git objects itself, never runs `git`, never reads repository configuration that can run a program, and confines every path to a directory handle opened without following symbolic links. A path with `..`, an absolute path, a NUL, an invisible character or a spelling of `.git` is refused. Patches are parsed strictly, can be dry-run, and cannot create links, copies, binary files or submodules. The tree-sitter grammars are C code in the process, so a hostile source file inherits their memory-safety exposure. Parsing is bounded in size and time, which limits cost, not that risk. [ADR 0046](adr/0046-code-intelligence-without-a-git-library.md).
+- **Execution is tiered and honest.** Untrusted commands run in the sandbox at the tier the caller requires, or not at all. The result lists what was enforced. The process tier is not isolation from a hostile native program, and the microVM tier is **not built**. [sandbox.md](sandbox.md) lists the limits and the escape suite results, which were obtained on one host. [ADR 0047](adr/0047-tiered-sandbox-without-unsafe-code.md).
+- **External MCP servers are untrusted.** A server is on an allowlist, runs inside the sandbox by default with an explicit environment, and every tool description is pinned by hash. A new or changed description cannot be called until an operator approves the fingerprint. Results are bounded and marked as untrusted data. There is no TLS.
+- **The MCP server is read-only by construction.** It offers no tool that changes anything, requires a bearer token (stored as a hash, compared in constant time) outside loopback, applies per-client rate limits and writes an audit entry for every message, including denied ones. It binds to a non-loopback address only with tokens and an explicit plaintext opt-in. [ADR 0048](adr/0048-mcp-client-and-read-only-server.md).
+- **Secrets.** Credentials are `env:NAME` or a 0600 file, are redacted in `Debug` output, and never appear in errors, the audit log or results.
+- **Not built:** TLS for MCP, OAuth, container and microVM execution, the aarch64 seccomp allowlist, and coverage-guided fuzzing of the parsers.
+
 ## Hub and transport security
 
 ### The Hub

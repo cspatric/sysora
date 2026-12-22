@@ -15,6 +15,7 @@ mod process;
 #[cfg(feature = "intelligence")]
 mod providers;
 mod render;
+mod tooling;
 mod welcome;
 
 #[cfg(test)]
@@ -36,4 +37,11 @@ pub use locations::Locations;
 pub use outcome::Outcome;
 #[cfg(feature = "intelligence")]
 pub use providers::{AgentRoleCommand, ProviderCommand};
+#[cfg(feature = "code")]
+pub use tooling::CodeCommand;
+#[cfg(feature = "mcp")]
+pub use tooling::McpCommand;
+pub use tooling::ToolingError;
+#[cfg(feature = "sandbox")]
+pub use tooling::{SandboxCommand, helper_dispatch};
 pub use welcome::welcome;
