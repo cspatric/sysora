@@ -323,6 +323,8 @@ The agent asks the runtime for the list of containers over its Unix socket, `/va
 
 Where it is available, prefer a read-only filtering proxy in front of the socket: a small service that exposes `GET /containers/json` and refuses every other request. Give the agent access to the proxy's socket and not to the runtime's, and point `socket` at it. The agent needs nothing else from the runtime. This page names no product, and the agent was not tested with a proxy.
 
+When the setting is on, `sysora doctor` adds a `container names` line. It is a warning when the socket file belongs to root, because whoever can open it controls the host and the agent's user then holds root-equivalent access, and an `[info]` line when the file belongs to a user or cannot be read from where the command runs. It looks at the owner of the file and not at who can connect, so a line that is not a warning does not prove that the setting is safe.
+
 ### A systemd service
 
 The socket belongs to a group, `docker` by default. Find it, and add that group to the service with a drop-in, which leaves the installed unit untouched:
