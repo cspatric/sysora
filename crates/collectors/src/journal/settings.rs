@@ -13,6 +13,7 @@ pub const MAX_UNITS_LIMIT: usize = 256;
 pub const MAX_MESSAGES_LIMIT: usize = 64;
 pub const MAX_MESSAGE_BYTES_LIMIT: usize = 4_096;
 pub const MIN_MESSAGE_BYTES: usize = 16;
+pub const MAX_CAPTURE_PRIORITY: u8 = 5;
 const MIN_TIMEOUT: Duration = Duration::from_millis(100);
 const MAX_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -86,8 +87,10 @@ impl JournalSettings {
         within("max_units", self.max_units, 1, MAX_UNITS_LIMIT)?;
         within("max_messages_per_round", self.max_messages_per_round, 1, MAX_MESSAGES_LIMIT)?;
         within("message_bytes", self.message_bytes, MIN_MESSAGE_BYTES, MAX_MESSAGE_BYTES_LIMIT)?;
-        if self.capture_max_priority > 7 {
-            return Err("capture_max_priority must be between 0 and 7".to_owned());
+        if self.capture_max_priority > MAX_CAPTURE_PRIORITY {
+            return Err(format!(
+                "capture_max_priority must be between 0 and {MAX_CAPTURE_PRIORITY}, because the agent logs at info and would read its own lines"
+            ));
         }
         Ok(())
     }
@@ -144,11 +147,12 @@ mod tests {
             JournalSettings { max_messages_per_round: 65, ..base.clone() },
             JournalSettings { message_bytes: 8, ..base.clone() },
             JournalSettings { message_bytes: 5_000, ..base.clone() },
-            JournalSettings { capture_max_priority: 8, ..base.clone() },
+            JournalSettings { capture_max_priority: 6, ..base.clone() },
         ];
         for settings in invalid {
             assert!(settings.validate().is_err(), "{settings:?}");
         }
+        assert_eq!(JournalSettings { capture_max_priority: 5, ..base }.validate(), Ok(()));
     }
 
     #[test]
