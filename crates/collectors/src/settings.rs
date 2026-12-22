@@ -148,7 +148,7 @@ impl OptionalKind {
             | Self::Hardware
             | Self::HttpChecks
             | Self::GitChanges => CostClass::C1,
-            Self::SystemdUnits => CostClass::C2,
+            Self::SystemdUnits => CostClass::C3,
         }
     }
 }
