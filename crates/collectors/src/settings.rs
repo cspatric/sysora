@@ -5,14 +5,14 @@ use serde::{Deserialize, Serialize};
 use sysora_telemetry::{CapabilityState, Reason, ReasonCode, Timestamp};
 
 use crate::{
-    CgroupCollector, CgroupSettings, Collector, CollectorSet, ConntrackCollector, CpuCollector,
-    CpuCoresCollector, CpuCoresSettings, DiskCollector, DiskDepthCollector, DiskSettings,
-    FilesystemCollector, FilesystemSettings, GitChangesCollector, GitSettings, HardwareCollector,
-    HttpChecksCollector, HttpChecksSettings, KernelLogCollector, KernelLogSettings,
-    LimitsCollector, LoadCollector, MemoryCollector, MemoryDepthCollector, NetworkCollector,
-    NetworkDepthCollector, NetworkSettings, PressureCollector, ProcessCollector, ProcessSettings,
-    RaidCollector, SocketsCollector, TcpCollector, UnitsCollector, UnitsSettings, UptimeCollector,
-    VmstatCollector,
+    CgroupCollector, CgroupSettings, Collector, CollectorSet, ConntrackCollector, CostClass,
+    CpuCollector, CpuCoresCollector, CpuCoresSettings, DiskCollector, DiskDepthCollector,
+    DiskSettings, FilesystemCollector, FilesystemSettings, GitChangesCollector, GitSettings,
+    HardwareCollector, HttpChecksCollector, HttpChecksSettings, KernelLogCollector,
+    KernelLogSettings, LimitsCollector, LoadCollector, MemoryCollector, MemoryDepthCollector,
+    NetworkCollector, NetworkDepthCollector, NetworkSettings, PressureCollector, ProcessCollector,
+    ProcessSettings, RaidCollector, SocketsCollector, SystemdUnitsSettings, TcpCollector,
+    UnitsCollector, UnitsSettings, UptimeCollector, VmstatCollector,
 };
 
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -92,10 +92,11 @@ pub enum OptionalKind {
     Hardware,
     HttpChecks,
     GitChanges,
+    SystemdUnits,
 }
 
 impl OptionalKind {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::MemoryDepth,
         Self::CpuCores,
         Self::DiskDepth,
@@ -108,6 +109,7 @@ impl OptionalKind {
         Self::Hardware,
         Self::HttpChecks,
         Self::GitChanges,
+        Self::SystemdUnits,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -124,6 +126,29 @@ impl OptionalKind {
             Self::Hardware => "hardware",
             Self::HttpChecks => "http-checks",
             Self::GitChanges => "git-changes",
+            Self::SystemdUnits => "systemd-units",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.as_str() == name)
+    }
+
+    pub const fn cost(self) -> CostClass {
+        match self {
+            Self::MemoryDepth
+            | Self::CpuCores
+            | Self::DiskDepth
+            | Self::Raid
+            | Self::KernelLog
+            | Self::NetworkDepth
+            | Self::Sockets
+            | Self::Conntrack
+            | Self::Units
+            | Self::Hardware
+            | Self::HttpChecks
+            | Self::GitChanges => CostClass::C1,
+            Self::SystemdUnits => CostClass::C2,
         }
     }
 }
@@ -147,6 +172,7 @@ pub struct CollectorsSettings {
     pub cpu_cores: CpuCoresSettings,
     pub kernel_log: KernelLogSettings,
     pub units: UnitsSettings,
+    pub systemd_units: SystemdUnitsSettings,
     pub http_checks: HttpChecksSettings,
     pub git: GitSettings,
     pub process: ProcessSettings,
@@ -164,6 +190,7 @@ impl Default for CollectorsSettings {
             cpu_cores: CpuCoresSettings::default(),
             kernel_log: KernelLogSettings::default(),
             units: UnitsSettings::default(),
+            systemd_units: SystemdUnitsSettings::default(),
             http_checks: HttpChecksSettings::default(),
             git: GitSettings::default(),
             process: ProcessSettings::default(),
@@ -186,7 +213,7 @@ impl CollectorsSettings {
         }
         for kind in OptionalKind::ALL {
             if self.optional.contains(&kind) {
-                set.push(self.optional_collector(kind));
+                set.push_classified(self.optional_collector(kind), kind.cost());
             }
         }
         set
@@ -208,6 +235,7 @@ impl CollectorsSettings {
                 Box::new(HttpChecksCollector::new(self.http_checks.clone()))
             }
             OptionalKind::GitChanges => Box::new(GitChangesCollector::new(self.git.clone())),
+            OptionalKind::SystemdUnits => crate::systemd_units::build(&self.systemd_units),
         }
     }
 

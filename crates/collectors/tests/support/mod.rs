@@ -8,7 +8,9 @@ use std::thread;
 
 use sysora_collectors::{
     CollectorsSettings, GitRepository, GitSettings, HttpChecksSettings, HttpEndpoint, OptionalKind,
+    SystemdUnitsSettings,
 };
+use sysora_dbus::fake::{FakeBus, FakeUnit};
 
 pub fn write(root: &Path, relative: &str, content: &str) {
     let path = root.join(relative);
@@ -327,6 +329,19 @@ pub fn populate(root: &Path, round: u64) {
     populate_processes(root, round);
 }
 
+pub fn start_bus(root: &Path) -> FakeBus {
+    let units = vec![
+        FakeUnit::service("ok.service", "active", "running"),
+        FakeUnit::service("broken.service", "failed", "failed")
+            .result("exit-code")
+            .restarts(1)
+            .entered_at(1_000_000),
+        FakeUnit::service("loop.service", "activating", "auto-restart").restarts(3),
+        FakeUnit::service("dbus.socket", "active", "listening"),
+    ];
+    FakeBus::systemd(&root.join("run/dbus/system_bus_socket"), units).unwrap()
+}
+
 pub fn everything() -> CollectorsSettings {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -340,6 +355,7 @@ pub fn everything() -> CollectorsSettings {
     });
     CollectorsSettings {
         optional: OptionalKind::ALL.into_iter().collect(),
+        systemd_units: SystemdUnitsSettings { unit_names: true, ..SystemdUnitsSettings::default() },
         http_checks: HttpChecksSettings {
             endpoints: vec![HttpEndpoint {
                 name: "local".to_owned(),

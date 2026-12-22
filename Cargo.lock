@@ -1402,6 +1402,8 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "sysora-collectors",
+ "sysora-dbus",
  "sysora-fixtures",
  "sysora-graph",
  "sysora-host",

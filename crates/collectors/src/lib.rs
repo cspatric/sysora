@@ -29,6 +29,8 @@ pub mod metric;
 mod net_depth;
 mod net_table;
 mod network;
+#[cfg(any(test, not(all(feature = "dbus", feature = "journal", feature = "metrics-scrape"))))]
+mod not_built;
 pub mod optional_metric;
 pub mod own;
 mod parse;
@@ -43,6 +45,8 @@ mod scan;
 mod set;
 mod settings;
 mod sockets;
+mod sources_metric;
+mod systemd_units;
 mod tcp;
 mod units;
 mod uptime;
@@ -89,6 +93,9 @@ pub use set::{
 };
 pub use settings::{CollectorKind, CollectorsSettings, OptionalKind};
 pub use sockets::SocketsCollector;
+#[cfg(feature = "dbus")]
+pub use systemd_units::SystemdUnitsCollector;
+pub use systemd_units::SystemdUnitsSettings;
 pub use tcp::TcpCollector;
 pub use units::{UnitsCollector, UnitsSettings};
 pub use uptime::UptimeCollector;

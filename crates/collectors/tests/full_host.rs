@@ -11,6 +11,7 @@ use sysora_telemetry::Timestamp;
 fn every_collector_runs_against_a_complete_host_and_the_catalog_is_exact() {
     let dir = tempfile::tempdir().unwrap();
     let paths = HostPaths::under(dir.path());
+    let _bus = support::start_bus(dir.path());
     let mut collectors = support::everything().build();
     let mut emitted = BTreeSet::new();
     for round in 0..2 {
