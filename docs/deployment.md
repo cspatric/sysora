@@ -369,6 +369,15 @@ The optional `kernel-log` collector reads `/dev/kmsg` (see [`kernel-log`](observ
 - **In a container,** the device node must be present in the container and allowed by its device rules, and the capability added (`--cap-add SYSLOG` in Docker, `securityContext.capabilities.add: ["SYSLOG"]` in Kubernetes). The agent reads `/dev/kmsg` under its host root (`paths.root`), so a container that has the host's `/dev` mounted at the root path reads the host's log. A container runtime's own policy may still refuse it: **Verify**.
 - **The kernel log is shared.** The ring buffer is the node's, not the container's, so every line the agent reads, including lines about other tenants' processes, stays in the agent's memory only as the typed fields of its events. The agent does not store raw lines.
 
+## The system bus
+
+The optional `systemd-units` collector connects to the D-Bus system bus and reads the state of the systemd units (see [`systemd-units`](observability.md#systemd-units)). It is off by default, and it exists only in a build with the `dbus` cargo feature.
+
+- **Who may connect.** On the development host the socket `/run/dbus/system_bus_socket` is `srw-rw-rw-`, and a user without root could list the units and read their properties, which is how the bus daemon of a common distribution is set. The bus policy of your host decides, and not the agent: when the bus refuses a call the collector reports `denied`, and when the socket does not exist it reports `unsupported`. The authentication is `EXTERNAL`, which gives the bus the user id of the process, and nothing else is sent.
+- **Under systemd,** the shipped unit allows `AF_UNIX` and does not hide `/run`, so the socket should be reachable with `DynamicUser=yes` and no capability. That was **not run** with the unit on a real host here, so **Verify** it, and the same for a unit that you hardened further.
+- **In a container,** the socket has to be mounted into the container, at the path that `collectors.systemd_units.socket` has below `paths.root`. The container then has the same access to the bus as a host process with the user id that the bus sees. The agent calls only the methods on its read-only list, but a mounted socket does not enforce that for other processes in the container, so mount it only where you accept that. Nothing on this page mounts it. **Verify**: it was not run in a container here.
+- **Remote hosts and user sessions** are out of reach: the collector reads the system manager of the host whose socket it sees, and not the user managers.
+
 ## Installing a model pack
 
 The release ships one pack, `sysora-trained`, with three Nano models and Lab evidence only ([the model card](../models/sysora-trained/README.md)). The container image and a tarball install put it in `/usr/share/sysora/models`, and an npm install keeps it next to the binary. Without a pack the agent runs on its statistical observers. A pack is a directory with `manifest.toml` and one `.safetensors` file per model. See [The model pack](observers.md#the-model-pack).
