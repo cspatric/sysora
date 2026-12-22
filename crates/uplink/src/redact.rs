@@ -2,13 +2,15 @@ use std::collections::BTreeMap;
 use std::fmt::Write;
 
 use sha2::{Digest, Sha256};
-use sysora_agent::Record;
+use sysora_agent::{Record, StatusReport};
 use sysora_observers::{Member, Subject};
 
 const MAX_SAFE_LABEL: usize = 64;
 
 pub trait Redactor: Send + Sync {
     fn redact(&self, record: &Record) -> Option<Record>;
+
+    fn redact_status(&self, _report: &mut StatusReport) {}
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -48,6 +50,14 @@ impl Redactor for Strict {
             Record::Shadow { .. } => {}
         }
         Some(record)
+    }
+
+    fn redact_status(&self, report: &mut StatusReport) {
+        for incident in &mut report.incidents {
+            for member in &mut incident.members {
+                strip_member(member);
+            }
+        }
     }
 }
 

@@ -3,9 +3,11 @@ use std::time::Duration;
 
 use sysora_agent::HubConfig;
 use sysora_protocol::Limits;
+use sysora_redact::PrivacySettings;
 use sysora_spool::SpoolConfig;
 
 use crate::error::UplinkError;
+use crate::feed::FeedSettings;
 
 const MIB: u64 = 1024 * 1024;
 const KIB: u64 = 1024;
@@ -24,11 +26,21 @@ pub struct UplinkSettings {
     pub backoff_max: Duration,
     pub agent_version: String,
     pub ceiling: Limits,
+    pub feed: FeedSettings,
 }
 
 impl UplinkSettings {
     #[must_use]
     pub fn from_config(config: &HubConfig, agent_version: &str) -> Self {
+        Self::from_config_with(config, &PrivacySettings::default(), agent_version)
+    }
+
+    #[must_use]
+    pub fn from_config_with(
+        config: &HubConfig,
+        privacy: &PrivacySettings,
+        agent_version: &str,
+    ) -> Self {
         let ceiling = Limits::default();
         let max_bytes = config.spool_max_mb.saturating_mul(MIB);
         let segment_bytes = (max_bytes / 8).clamp(128 * KIB, MIB);
@@ -48,6 +60,11 @@ impl UplinkSettings {
             backoff_max: config.backoff_max,
             agent_version: agent_version.chars().take(sysora_protocol::MAX_VERSION_LEN).collect(),
             ceiling,
+            feed: FeedSettings::from_config(
+                config,
+                privacy,
+                usize::try_from(ceiling.max_record_bytes).unwrap_or(usize::MAX),
+            ),
         }
     }
 
@@ -76,6 +93,9 @@ impl UplinkSettings {
                 "the spool record limit must hold a record of the limits ceiling".to_owned(),
             ));
         }
+        if let Some(problem) = self.feed.problem() {
+            return Err(UplinkError::Config(problem.to_owned()));
+        }
         Ok(())
     }
 
@@ -89,6 +109,7 @@ mod tests {
     use std::time::Duration;
 
     use sysora_agent::HubConfig;
+    use sysora_redact::PrivacySettings;
 
     use super::UplinkSettings;
 
@@ -128,6 +149,43 @@ mod tests {
         let mut broken = base;
         broken.spool.max_record_bytes = 10;
         assert!(broken.validate().is_err());
+    }
+
+    #[test]
+    fn the_producers_are_off_unless_the_configuration_turns_them_on() {
+        let settings = UplinkSettings::from_config(&HubConfig::default(), "0.1.0");
+        assert!(!settings.feed.enabled());
+        assert!(settings.validate().is_ok());
+        let config = HubConfig {
+            enabled: true,
+            address: "127.0.0.1:7443".to_owned(),
+            send_status: true,
+            send_cases: true,
+            ..HubConfig::default()
+        };
+        let settings = UplinkSettings::from_config(&config, "0.1.0");
+        assert_eq!(settings.feed.status_period, Some(Duration::from_secs(60)));
+        assert!(settings.feed.cases && settings.feed.egress_allowed);
+        assert!(settings.validate().is_ok());
+    }
+
+    #[test]
+    fn a_producer_for_a_destination_the_egress_policy_denies_is_refused() {
+        let config = HubConfig {
+            enabled: true,
+            address: "hub.example.com:7443".to_owned(),
+            send_cases: true,
+            ..HubConfig::default()
+        };
+        let denied = UplinkSettings::from_config(&config, "0.1.0");
+        assert!(!denied.feed.egress_allowed);
+        assert!(denied.validate().is_err());
+        let privacy = PrivacySettings {
+            allowed_destinations: vec!["hub.example.com".to_owned()],
+            ..PrivacySettings::default()
+        };
+        let allowed = UplinkSettings::from_config_with(&config, &privacy, "0.1.0");
+        assert!(allowed.validate().is_ok());
     }
 
     #[test]

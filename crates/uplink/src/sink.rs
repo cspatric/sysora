@@ -16,14 +16,14 @@ const JSON: &str = "application/json";
 
 pub struct HubSink {
     shared: Arc<Shared>,
-    redactor: Box<dyn Redactor>,
+    redactor: Arc<dyn Redactor>,
     max_record_bytes: usize,
 }
 
 impl HubSink {
     pub(crate) fn new(
         shared: Arc<Shared>,
-        redactor: Box<dyn Redactor>,
+        redactor: Arc<dyn Redactor>,
         max_record_bytes: usize,
     ) -> Self {
         Self { shared, redactor, max_record_bytes }

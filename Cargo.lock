@@ -1879,11 +1879,15 @@ dependencies = [
 name = "sysora-uplink"
 version = "0.1.0-alpha.3"
 dependencies = [
+ "serde",
  "serde_json",
  "sha2",
  "sysora-agent",
+ "sysora-cognition",
+ "sysora-host",
  "sysora-observers",
  "sysora-protocol",
+ "sysora-redact",
  "sysora-spool",
  "sysora-telemetry",
  "sysora-transport",
