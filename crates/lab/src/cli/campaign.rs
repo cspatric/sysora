@@ -12,6 +12,8 @@ use crate::LabError;
 use crate::definition::{Benchmark, Campaign, FaultFile};
 use crate::engine::{RunKind, RunSpec, Runner, ScheduledFault};
 
+const SETTLE_SECONDS: u64 = 150;
+
 #[derive(Debug, Args)]
 pub struct CampaignArguments {
     #[command(flatten)]
@@ -75,6 +77,9 @@ fn schedule<'a>(
     let runs = arguments.runs.unwrap_or(campaign.runs_per_fault);
     let mut planned = Vec::new();
     for round in 1..=runs {
+        if round == 2 {
+            controls(benchmark, campaign, arguments, &mut planned)?;
+        }
         for id in &campaign.faults {
             if !arguments.only.is_empty() && !arguments.only.contains(id) {
                 continue;
@@ -91,6 +96,18 @@ fn schedule<'a>(
             });
         }
     }
+    if runs < 2 {
+        controls(benchmark, campaign, arguments, &mut planned)?;
+    }
+    Ok(planned)
+}
+
+fn controls<'a>(
+    benchmark: &'a Benchmark,
+    campaign: &Campaign,
+    arguments: &CampaignArguments,
+    planned: &mut Vec<Planned<'a>>,
+) -> Result<(), LabError> {
     if arguments.only.is_empty() {
         for round in 1..=campaign.fault_free_runs {
             planned.push(Planned {
@@ -119,7 +136,7 @@ fn schedule<'a>(
             });
         }
     }
-    Ok(planned)
+    Ok(())
 }
 
 fn write_support(
@@ -188,6 +205,7 @@ pub fn execute(arguments: &CampaignArguments, out: &mut dyn Write) -> Result<(),
             writeln!(out, "skipped {}: {reason}", item.name).map_err(LabError::Output)?;
             continue;
         }
+        runner.settle(std::time::Duration::from_secs(SETTLE_SECONDS))?;
         let split = item
             .faults
             .first()

@@ -47,7 +47,7 @@ pub fn manifest(spec: &RunSpec<'_>, agent: &Path, facts: &Facts<'_>) -> Result<M
         facts.executed.as_ref().map_or((None, None), |done| (done.load_start, done.load_end));
     let reasons: Vec<String> = [
         load_reason(load_start, facts.state.cpus, "start of the run"),
-        load_reason(load_end, facts.state.cpus, "end of the run"),
+        load_reason(load_end, facts.state.cpus, "end of the lead, before the fault"),
     ]
     .into_iter()
     .flatten()

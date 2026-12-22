@@ -22,6 +22,7 @@ use crate::plan::{Context, Entity, Plan, Step, background, plan};
 use crate::util::{sha256_hex, unix_millis};
 
 const SCHEMA: u32 = 1;
+const SETTLED_LOAD_PER_CPU: f64 = 0.25;
 const POLL: Duration = Duration::from_millis(100);
 
 pub type Interrupt = Arc<AtomicBool>;
@@ -86,6 +87,7 @@ pub struct Runner {
 }
 
 enum Event {
+    Probe,
     Onset(usize),
     End(usize),
 }
@@ -140,6 +142,27 @@ impl Runner {
             memory_available_mib: state.memory_available_kib.unwrap_or(0) / 1024,
             disk_free_mib: free_mib(work),
             io_controller: self.support.has_controller("io"),
+        }
+    }
+
+    pub fn settle(&self, limit: Duration) -> Result<(), LabError> {
+        let end = Instant::now() + limit;
+        loop {
+            let state = observe(&self.paths);
+            let calm = match state.load_one {
+                Some(load) => {
+                    load <= SETTLED_LOAD_PER_CPU
+                        * f64::from(u32::try_from(state.cpus).unwrap_or(u32::MAX))
+                }
+                None => true,
+            };
+            if calm || Instant::now() >= end {
+                return Ok(());
+            }
+            if self.interrupt.load(Ordering::Relaxed) {
+                return Err(LabError::Interrupted);
+            }
+            std::thread::sleep(Duration::from_secs(1));
         }
     }
 
@@ -199,12 +222,17 @@ impl Runner {
             events.push((spec.lead_seconds + scheduled.offset_seconds, Event::Onset(index)));
             events.push((spec.lead_seconds + spec.fault_seconds, Event::End(index)));
         }
-        events.sort_by_key(|(at, event)| (*at, matches!(event, Event::Onset(_))));
+        events.push((spec.lead_seconds, Event::Probe));
+        events.sort_by_key(|(at, event)| {
+            (*at, !matches!(event, Event::Probe), matches!(event, Event::Onset(_)))
+        });
+        let mut before_fault = None;
         let mut onsets = vec![0; plans.len()];
         let mut ends = vec![0; plans.len()];
         for (at, event) in events {
             self.wait_until(started + Duration::from_secs(at), &mut agent)?;
             match event {
+                Event::Probe => before_fault = Some(observe(&self.paths).load_one),
                 Event::Onset(index) => {
                     onsets[index] = unix_millis();
                     Self::apply(&mut session, &plans[index].onset, lifetime)?;
@@ -217,7 +245,7 @@ impl Runner {
         }
         self.wait_until(started + Duration::from_secs(total), &mut agent)?;
         let cost = agent.cost();
-        let load_end = observe(&self.paths).load_one;
+        let load_end = before_fault.flatten();
         session.stop_all();
         agent.stop();
         Ok(Executed { onsets, ends, cost, load_start, load_end, finished: unix_millis() })

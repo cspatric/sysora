@@ -15,7 +15,11 @@ use crate::LabError;
 const MAXIMUM_CONNECTIONS: usize = 256;
 const MAXIMUM_SAMPLES: usize = 1_000_000;
 const MAXIMUM_RATE: u32 = 20_000;
-const RESPONSE: [u8; 512] = [b'x'; 512];
+const RESPONSE: [u8; 513] = {
+    let mut bytes = [b'x'; 513];
+    bytes[512] = b'\n';
+    bytes
+};
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Report {
@@ -47,6 +51,7 @@ pub fn summarize(mut latencies: Vec<f64>, errors: u64) -> Report {
 
 fn handle(stream: TcpStream, deadline: Deadline) {
     let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
+    let _ = stream.set_nodelay(true);
     let Ok(mut writer) = stream.try_clone() else {
         return;
     };
@@ -62,7 +67,7 @@ fn handle(stream: TcpStream, deadline: Deadline) {
                     value = std::hint::black_box(value.wrapping_mul(31).wrapping_add(7));
                 }
                 std::hint::black_box(value);
-                if writer.write_all(&RESPONSE).is_err() || writer.write_all(b"\n").is_err() {
+                if writer.write_all(&RESPONSE).is_err() {
                     return;
                 }
             }

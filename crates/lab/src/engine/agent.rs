@@ -107,13 +107,7 @@ impl AgentProcess {
     }
 
     pub fn cost(&self) -> CostRecord {
-        let read = |name: &str| fs::read_to_string(format!("/proc/{}/{name}", self.holder)).ok();
-        let mut cost = parse_cost(
-            read("stat").as_deref(),
-            read("status").as_deref(),
-            read("io").as_deref(),
-            clock_ticks_per_second(),
-        );
+        let mut cost = read_cost(self.holder);
         cost.duration_seconds = Some(self.started.elapsed().as_secs_f64());
         cost
     }
@@ -137,6 +131,16 @@ impl Drop for AgentProcess {
             terminate_group(&mut self.wrapper);
         }
     }
+}
+
+pub fn read_cost(pid: u32) -> CostRecord {
+    let read = |name: &str| fs::read_to_string(format!("/proc/{pid}/{name}")).ok();
+    parse_cost(
+        read("stat").as_deref(),
+        read("status").as_deref(),
+        read("io").as_deref(),
+        clock_ticks_per_second(),
+    )
 }
 
 fn field(text: &str, key: &str) -> Option<u64> {
