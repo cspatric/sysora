@@ -17,6 +17,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Behind Cargo features that are off by default, and so not in the release binaries: the Hub and the agent link to it (`hub`, `uplink`) with `sysora hub`; model providers and `sysora config provider` (`intelligence`); the audit chain, the operator policy, typed tools, sessions and an executor with four actions with `sysora audit`, `policy`, `action` and `session` (`harness`); and `sysora code`, `sandbox` and `mcp`.
 - The Lab runner `sysora-lab` for a fault catalog of 22 faults, the Bench with baselines B0 to B3 and B7, `sysora-ml report`, an overhead runner, a weekly bench workflow, and ADRs 0022 to 0051.
 - A project signing key, `ed25519:e7b29ec01bb40d7c575cd4f86d90eb08748e44b41063a4e84b558d02add5ebc7` with id `9d99c37a9d7e5069`, built into the binary as `PROJECT_KEYS`, and a signature of `models/sysora-trained` by it. `sysora models keygen` and `sysora models sign` make and apply an Ed25519 key, in a build with the `sign` feature, which the release binaries do not have. The tarballs, the image and the npm platform packages carry `manifest.toml.sig`, and the release workflow and the image build verify the pack with `require_signed_models = true`.
+- `sysora predict` forecasts when a series reaches its limit from a recorded trace, prints a range and a confidence label or the named reason for no answer, and exits 3 when a series is forecast to reach its limit inside the horizon.
+- One forecasting core in `sysora-observers` (`trend`), shared by the forecast rules and `sysora predict`, with a robust and a damped trend, a daily pattern, a confidence label and the explicit answers `insufficient_history`, `series_reset`, `gap_too_large`, `no_trend`, `not_exhausting_within_horizon`, `limit_reached` and `limit_unknown`.
+- Forecast rules accept `history = "tiered"` with `lookback` to read the retention tiers, and `estimator = "damped"`.
+- `TierStore::track` in `sysora-event-engine` follows a metric that appears after the store was built.
+- A forecast backtest, `cargo test --release -p sysora-observers --test backtest -- --ignored --nocapture`, on nine synthetic classes, a recording of a real server and the Lab runs, with its findings in `docs/evaluation.md`.
+- ADRs 0052, 0053 and 0054.
+- `sysora-reasoner` and `sysora reason`, behind the `reasoner` feature of the command line: a language model reads a case file through a bounded harness session with read-only local probes, and the result is either a diagnosis whose claims were checked in code or an escalation record.
+- `sysora reason eval`, which scores two baselines that need no model, and the Reasoner when a provider is named, against the faults of recorded Lab runs, and `--export-trajectory`, which writes a redacted session in the format that `ml/` reads.
+- A scope in the case file (`cgroup`, `mounts`, `process`), a mutation check script with 22 checks, and ADRs 0055 to 0058.
+- `sysora-coder` and `sysora fix`, behind the `coder` feature of the command line: from an incident, the Coder finds the files that are likely to hold the defect from generic runtime facts, works in a private copy of a repository through nine typed tools, and reports a patch as verified only when the tests of the repository, run in the sandbox on the original and on the patched copy, say so.
+- A report of schema 1, a patch and a summary written outside the repository under the SHA-256 of their content with secrets redacted, a deterministic review of the patch (weakened tests, secrets, CI and dependency files, size), and the exit codes 4 (a patch that is not verified) and 5 (no patch, or tests that cannot be run) for `sysora fix`.
+- `sysora fix eval`, which generates six small repositories with hidden tests, scores two baselines that need no model and the reference solution, and runs the model arm when a provider is named.
+- A mutation check script with 37 checks for the Coder, and ADRs 0059 to 0062.
+- `is_test_path` and `is_ci_path` in `sysora-code`.
 
 ### Changed
 
@@ -26,11 +40,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `sysora config check`, `sysora models list` and `sysora doctor` report the new tables, the model mode, architecture and version, and the shadow models. The budgets page was rewritten around what is built. ADR 0014 and ADR 0018 are Accepted.
 - `deny.toml` allows the ISC, BSD-3-Clause and CDLA-Permissive-2.0 licenses. Every action in `release.yml` is pinned to a commit.
 - The key ring is no longer empty, so a model pack that carries a signature by a key that is neither built in nor in `trust.keys` is refused whatever `trust.require_signed_models` says. Before, such a signature was accepted unchecked. A pack with no signature still loads unless `require_signed_models` is set, and `models pull --allow-unsigned` no longer accepts a pack that carries a signature by an untrusted key.
+- The range of the `robust` estimator now counts the uncertainty of the current level and the autocorrelation of the residuals in time order, so on a clean straight line it holds the truth 95% of the time and at the one hour lead of E5 the tier covers 100% where it covered 51%; the E5 numbers in `docs/observers.md` were measured again.
+- The shipped forecast rules, their defaults and their findings are unchanged: `least_squares` on raw points.
+- `docs/models.md` says that no Predictor exists and why.
 
 ### Fixed
 
 - A SIGHUP no longer kills the agent while the status file still says it is running.
 - The fixture weights that the Rust and Python tests read are now tracked by Git. A supervised `llama-server` start that races the writer of its binary is retried, and the stderr of a child that exits early is read before the failure is reported.
+- The lag-one autocorrelation of the robust estimator was computed on sorted residuals, which gave about 0.95 whatever the data and made the slope range about six times too wide.
+- The command line no longer holds the stdout and stderr locks for the whole run. Any thread other than the main one that wrote to either stream at an enabled log level blocked for good, and the uplink thread of an agent with the default log level never got past `connected to the Hub`. The records that the main thread writes to the `stdout` sink were not affected.
 
 ## [0.1.0-alpha.3] - 2026-12-16
 
