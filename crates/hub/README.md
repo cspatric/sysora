@@ -21,7 +21,7 @@ Both are off by default and absent from a build that does not ask for them. A ta
 
 | Feature | Crate | What it does |
 |---|---|---|
-| `notify` | `sysora-notify` | Announces incidents through webhook, Slack, Teams and PagerDuty channels |
+| `notify` | `sysora-notify` | Announces incidents through webhook, Slack, Teams and `PagerDuty` channels |
 | `otel` | `sysora-otel` | Exports findings, incidents and status gauges to an OTLP/HTTP collector as JSON |
 
 The agent depends on neither.
