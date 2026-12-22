@@ -31,8 +31,8 @@ pub use exhaustion::{
     Calibration, Estimate, Estimator, Interval, Projection, Requirements, Shortfall, project,
 };
 pub use finding::{Domain, EvidenceWindow, Finding, Phase, Severity, Subject};
-pub use forecast::{ForecastObserver, ForecastRule};
-pub use history::{History, Reading, Source, select as select_history};
+pub use forecast::{ForecastObserver, ForecastRule, MAX_LOOKBACK};
+pub use history::{History, HistoryMode, Source, select as select_history};
 pub use incident::{
     Incident, IncidentChange, IncidentConfig, IncidentEvent, IncidentTracker, Member,
 };

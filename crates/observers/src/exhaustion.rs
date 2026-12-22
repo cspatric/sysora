@@ -267,6 +267,20 @@ mod tests {
     }
 
     #[test]
+    fn a_decline_that_levels_off_above_the_limit_is_exhausting_for_the_line_only() {
+        let points: Vec<Point> = (0..360_u32)
+            .map(|index| {
+                point(index * 60, 200.0 + 800.0 * (-f64::from(index * 60) / 3_600.0).exp())
+            })
+            .collect();
+        let window = Window::new(points);
+        let line = project(&window, 0.0, Estimator::Robust, &needs(30, 30));
+        let damped = project(&window, 0.0, Estimator::Damped, &needs(30, 30));
+        assert!(matches!(line, Projection::Approaching(_)), "{line:?}");
+        assert!(matches!(damped, Projection::Receding | Projection::Unclear), "{damped:?}");
+    }
+
+    #[test]
     fn short_history_is_an_explicit_state_that_says_what_is_missing() {
         let few = line(10, 60, 0.0, 1.0);
         let Projection::Insufficient(shortfall) =

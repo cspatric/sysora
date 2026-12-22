@@ -5,6 +5,7 @@ use sysora_telemetry::{SeriesKey, Timestamp};
 use thiserror::Error;
 
 use crate::episodes::{Episodes, Transition, Vanished};
+use crate::history::History;
 use crate::{Domain, EvidenceWindow, Finding, Outcome, Output, Phase, Severity, Subject, Update};
 
 pub const DEFAULT_RAISE_AFTER: u32 = 3;
@@ -36,6 +37,8 @@ pub enum RuleProblem {
     TooSmall { field: &'static str, minimum: usize },
     #[error("{field} must not be smaller than {other}")]
     Smaller { field: &'static str, other: &'static str },
+    #[error("{field} must be at most {maximum}")]
+    TooLarge { field: &'static str, maximum: &'static str },
     #[error("an onset rule raises on the round of the crossing, so raise_after must be 1")]
     OnsetRaiseAfter,
 }
@@ -104,6 +107,17 @@ impl Span {
             to: last.at,
             points: u32::try_from(window.len()).unwrap_or(u32::MAX),
             bounded_by: series.last_interruption().filter(|_| cut),
+        })
+    }
+
+    pub(crate) fn of_history(history: &History) -> Option<Self> {
+        let first = history.points.first()?;
+        let last = history.points.last()?;
+        Some(Self {
+            from: first.at,
+            to: last.at,
+            points: u32::try_from(history.points.len()).unwrap_or(u32::MAX),
+            bounded_by: history.cut,
         })
     }
 
@@ -251,12 +265,25 @@ pub(crate) fn run_rule(
     output: &mut Output,
     mut evaluate: impl FnMut(&Series, bool) -> Evaluation,
 ) {
+    run_keyed_rule(episodes, origin, selector, update, output, |_, series, active| {
+        evaluate(series, active)
+    });
+}
+
+pub(crate) fn run_keyed_rule(
+    episodes: &mut Episodes,
+    origin: &Origin<'_>,
+    selector: &Selector<'_>,
+    update: &Update<'_>,
+    output: &mut Output,
+    mut evaluate: impl FnMut(&SeriesKey, &Series, bool) -> Evaluation,
+) {
     episodes.begin_round();
     for (key, series) in update.store.by_name(selector.metric) {
         if !labels_match(selector.labels, key) {
             continue;
         }
-        let evaluation = evaluate(series, episodes.is_active(key));
+        let evaluation = evaluate(key, series, episodes.is_active(key));
         if let Some(skip) = evaluation.skip {
             episodes.hold(key);
             output.record(skip.outcome());

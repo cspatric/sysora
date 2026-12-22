@@ -11,13 +11,13 @@ const PARTIAL_BUCKET_SHARE: u64 = 3;
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Reading {
+pub enum HistoryMode {
     #[default]
     Raw,
     Tiered,
 }
 
-impl Reading {
+impl HistoryMode {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Raw => "raw",
@@ -52,10 +52,10 @@ pub fn select(
     key: &SeriesKey,
     now: Timestamp,
     lookback: Duration,
-    reading: Reading,
+    reading: HistoryMode,
 ) -> Option<History> {
     let series = store.get(key)?;
-    if reading == Reading::Tiered {
+    if reading == HistoryMode::Tiered {
         let raw_retention = raw_retention(store, series);
         if lookback > raw_retention
             && let Some(history) = tiered(store, key, series, now, lookback)
@@ -153,7 +153,7 @@ mod tests {
     use sysora_event_engine::{SeriesStore, StoreLimits, TierConfig, TierSpec};
     use sysora_telemetry::{GapReason, Metric, Sample, SeriesKey, Timestamp, Unit};
 
-    use super::{Reading, Source, select};
+    use super::{HistoryMode, Source, select};
 
     const METRIC: Metric = Metric::gauge("fs.avail_bytes", Unit::Bytes);
     const BASE: u64 = 1_700_000_040;
@@ -198,7 +198,7 @@ mod tests {
     #[test]
     fn a_missing_series_has_no_history() {
         let store = store(100, true);
-        assert_eq!(select(&store, &key(), at(0), Duration::from_secs(60), Reading::Raw), None);
+        assert_eq!(select(&store, &key(), at(0), Duration::from_secs(60), HistoryMode::Raw), None);
     }
 
     #[test]
@@ -206,7 +206,7 @@ mod tests {
         let mut store = store(1_000, true);
         feed(&mut store, 0, 600, 10);
         let history =
-            select(&store, &key(), at(590), Duration::from_secs(100), Reading::Raw).unwrap();
+            select(&store, &key(), at(590), Duration::from_secs(100), HistoryMode::Raw).unwrap();
         assert_eq!(history.source, Source::Raw);
         assert_eq!(history.resolution_seconds, 0);
         assert_eq!(history.points.len(), 11);
@@ -221,11 +221,11 @@ mod tests {
         store.interrupt(&key(), at(300), GapReason::CounterReset);
         feed(&mut store, 300, 400, 10);
         let history =
-            select(&store, &key(), at(390), Duration::from_secs(600), Reading::Raw).unwrap();
+            select(&store, &key(), at(390), Duration::from_secs(600), HistoryMode::Raw).unwrap();
         assert_eq!(history.points.len(), 10);
         assert_eq!(history.cut.unwrap().reason, GapReason::CounterReset);
         let inside =
-            select(&store, &key(), at(390), Duration::from_secs(50), Reading::Raw).unwrap();
+            select(&store, &key(), at(390), Duration::from_secs(50), HistoryMode::Raw).unwrap();
         assert_eq!(inside.cut, None);
     }
 
@@ -234,7 +234,8 @@ mod tests {
         let mut store = store(1_000, true);
         feed(&mut store, 0, 3_000, 10);
         let history =
-            select(&store, &key(), at(2_990), Duration::from_secs(900), Reading::Tiered).unwrap();
+            select(&store, &key(), at(2_990), Duration::from_secs(900), HistoryMode::Tiered)
+                .unwrap();
         assert_eq!(history.source, Source::Raw);
     }
 
@@ -243,11 +244,13 @@ mod tests {
         let mut store = store(60, true);
         feed(&mut store, 0, 7_200, 10);
         let short =
-            select(&store, &key(), at(7_190), Duration::from_secs(3_600), Reading::Tiered).unwrap();
+            select(&store, &key(), at(7_190), Duration::from_secs(3_600), HistoryMode::Tiered)
+                .unwrap();
         assert_eq!(short.source, Source::Tier);
         assert_eq!(short.resolution_seconds, 60);
-        let long = select(&store, &key(), at(7_190), Duration::from_secs(20_000), Reading::Tiered)
-            .unwrap();
+        let long =
+            select(&store, &key(), at(7_190), Duration::from_secs(20_000), HistoryMode::Tiered)
+                .unwrap();
         assert_eq!(long.source, Source::Tier);
         assert_eq!(long.resolution_seconds, 600);
         assert!(long.points.windows(2).all(|pair| pair[0].at < pair[1].at));
@@ -258,7 +261,8 @@ mod tests {
         let mut store = store(60, true);
         feed(&mut store, 0, 600, 10);
         let history =
-            select(&store, &key(), at(599), Duration::from_secs(3_600), Reading::Tiered).unwrap();
+            select(&store, &key(), at(599), Duration::from_secs(3_600), HistoryMode::Tiered)
+                .unwrap();
         assert_eq!(history.source, Source::Tier);
         let first = history.points.first().unwrap();
         assert_eq!(first.at.as_unix_millis() % 60_000, 30_000);
@@ -270,12 +274,13 @@ mod tests {
         feed(&mut store, 0, 125, 5);
         let now = at(124);
         let history =
-            select(&store, &key(), now, Duration::from_secs(3_600), Reading::Tiered).unwrap();
+            select(&store, &key(), now, Duration::from_secs(3_600), HistoryMode::Tiered).unwrap();
         let last = history.points.last().unwrap();
         assert!(last.at <= now, "{last:?}");
         let earlier = at(61);
         let with_little =
-            select(&store, &key(), earlier, Duration::from_secs(3_600), Reading::Tiered).unwrap();
+            select(&store, &key(), earlier, Duration::from_secs(3_600), HistoryMode::Tiered)
+                .unwrap();
         let newest = with_little.points.last().unwrap();
         assert!(newest.at < at(60), "{newest:?}");
     }
@@ -287,7 +292,8 @@ mod tests {
         store.interrupt(&key(), at(1_830), GapReason::ClockStep);
         feed(&mut store, 1_830, 2_400, 10);
         let history =
-            select(&store, &key(), at(2_399), Duration::from_secs(7_200), Reading::Tiered).unwrap();
+            select(&store, &key(), at(2_399), Duration::from_secs(7_200), HistoryMode::Tiered)
+                .unwrap();
         assert_eq!(history.cut.unwrap().reason, GapReason::ClockStep);
         assert!(history.points.iter().all(|point| point.at >= at(1_830)));
     }
@@ -297,7 +303,8 @@ mod tests {
         let mut store = store(60, false);
         feed(&mut store, 0, 600, 10);
         let history =
-            select(&store, &key(), at(590), Duration::from_secs(3_600), Reading::Tiered).unwrap();
+            select(&store, &key(), at(590), Duration::from_secs(3_600), HistoryMode::Tiered)
+                .unwrap();
         assert_eq!(history.source, Source::Raw);
         assert_eq!(history.points.len(), 60);
     }
@@ -308,7 +315,8 @@ mod tests {
         feed(&mut store, 0, 600, 10);
         store.tiers_mut().unwrap().suspend();
         let history =
-            select(&store, &key(), at(590), Duration::from_secs(3_600), Reading::Tiered).unwrap();
+            select(&store, &key(), at(590), Duration::from_secs(3_600), HistoryMode::Tiered)
+                .unwrap();
         assert_eq!(history.source, Source::Raw);
     }
 }
