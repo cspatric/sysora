@@ -1310,6 +1310,7 @@ dependencies = [
  "sysora-cli",
  "sysora-cloud",
  "sysora-code",
+ "sysora-cognition",
  "sysora-collectors",
  "sysora-event-engine",
  "sysora-evidence",
@@ -1325,6 +1326,7 @@ dependencies = [
  "sysora-prompt",
  "sysora-protocol",
  "sysora-provider",
+ "sysora-reasoner",
  "sysora-redact",
  "sysora-registry",
  "sysora-sandbox",
@@ -1746,6 +1748,29 @@ dependencies = [
  "sysora-provider-contract",
  "sysora-provider-http",
  "sysora-secret",
+]
+
+[[package]]
+name = "sysora-reasoner"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "sysora-audit",
+ "sysora-cognition",
+ "sysora-graph",
+ "sysora-harness",
+ "sysora-host",
+ "sysora-policy",
+ "sysora-probes",
+ "sysora-provider",
+ "sysora-redact",
+ "sysora-telemetry",
+ "sysora-tool",
+ "tempfile",
+ "thiserror",
+ "toml",
 ]
 
 [[package]]

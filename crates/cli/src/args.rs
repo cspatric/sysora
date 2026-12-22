@@ -165,6 +165,9 @@ pub enum Command {
         #[command(subcommand)]
         command: crate::commands::harness::args::SessionCommand,
     },
+    #[cfg(feature = "reasoner")]
+    #[command(about = "Diagnose a case file with a language model, check every claim or escalate")]
+    Reason(crate::commands::reason::ReasonCommand),
 }
 
 const ANSWERS: &str = "Answers (they need --non-interactive)";

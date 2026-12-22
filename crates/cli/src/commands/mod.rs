@@ -17,6 +17,8 @@ mod hub;
 mod incidents;
 mod models;
 mod predict;
+#[cfg(feature = "reasoner")]
+pub(crate) mod reason;
 mod redact;
 mod replay;
 mod run;
@@ -124,5 +126,9 @@ pub fn execute(cli: Cli, out: &mut dyn Write, err: &mut dyn Write) -> Result<Out
         Command::Action { command } => harness::action(&command, &Locations::from_process(), out),
         #[cfg(feature = "harness")]
         Command::Session { command } => harness::session(&command, &Locations::from_process(), out),
+        #[cfg(feature = "reasoner")]
+        Command::Reason(args) => {
+            reason::execute(&args, config.as_deref(), providers.as_deref(), out)
+        }
     }
 }

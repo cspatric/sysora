@@ -6,7 +6,7 @@ use sysora_telemetry::Timestamp;
 
 use crate::belief::Blackboard;
 use crate::budget::{Budgets, CpuClock};
-use crate::casefile::{CASE_SCHEMA, CaseFile, MAX_LOGGED_PROBES, ProbeLog};
+use crate::casefile::{CASE_SCHEMA, CaseFile, CaseScope, MAX_LOGGED_PROBES, ProbeLog};
 use crate::facts::{facts_from, fd_fact};
 use crate::mechanism::TABLE_VERSION;
 use crate::plan::{Candidate, Scope};
@@ -75,6 +75,7 @@ pub struct Investigation {
     probes: Vec<ProbeLog>,
     calls: usize,
     stopped: Option<StopReason>,
+    scope: CaseScope,
 }
 
 impl std::fmt::Debug for Investigation {
@@ -110,6 +111,7 @@ impl Investigation {
             probes: Vec::new(),
             calls: 0,
             stopped: None,
+            scope: CaseScope::from(scope),
         }
     }
 
@@ -248,6 +250,7 @@ impl Investigation {
             )
             .unwrap_or(u64::MAX),
             limitations,
+            scope: self.scope.clone(),
         }
     }
 }

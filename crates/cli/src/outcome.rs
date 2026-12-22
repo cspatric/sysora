@@ -6,10 +6,12 @@ pub enum Outcome {
     Failure,
     Exhausting,
     Interrupted,
+    Escalated,
 }
 
 const EXHAUSTING_EXIT_CODE: u8 = 3;
 const INTERRUPTED_EXIT_CODE: u8 = 130;
+const ESCALATED_EXIT_CODE: u8 = 3;
 
 impl Outcome {
     pub fn from_success(success: bool) -> Self {
@@ -22,6 +24,7 @@ impl Outcome {
             Self::Failure => ExitCode::FAILURE,
             Self::Exhausting => ExitCode::from(EXHAUSTING_EXIT_CODE),
             Self::Interrupted => ExitCode::from(INTERRUPTED_EXIT_CODE),
+            Self::Escalated => ExitCode::from(ESCALATED_EXIT_CODE),
         }
     }
 }
@@ -50,9 +53,17 @@ mod tests {
     }
 
     #[test]
-    fn a_forecast_that_reaches_its_limit_has_its_own_exit_code() {
+    fn a_forecast_that_reaches_its_limit_exits_with_three() {
         assert_eq!(
             format!("{:?}", Outcome::Exhausting.exit_code()),
+            format!("{:?}", ExitCode::from(3))
+        );
+    }
+
+    #[test]
+    fn an_escalation_exits_with_three() {
+        assert_eq!(
+            format!("{:?}", Outcome::Escalated.exit_code()),
             format!("{:?}", ExitCode::from(3))
         );
     }

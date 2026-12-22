@@ -80,6 +80,23 @@ fn start(path: &Path, out: &mut dyn Write) -> Result<Outcome, CliError> {
     Ok(Outcome::Success)
 }
 
+#[cfg(feature = "reasoner")]
+pub(super) fn case_content(
+    client: &HubClientArgs,
+    tenant: &str,
+    host: &str,
+    id: &str,
+) -> Result<Value, CliError> {
+    let target = format!(
+        "/v1/cases?tenant={}&host={}&id={}",
+        encode_component(tenant),
+        encode_component(host),
+        encode_component(id)
+    );
+    let value = get(client, &target)?;
+    Ok(value["content"].clone())
+}
+
 fn socket(args: &HubClientArgs) -> Result<PathBuf, CliError> {
     if let Some(socket) = &args.socket {
         return Ok(socket.clone());

@@ -1,11 +1,12 @@
 use serde::{Deserialize, Serialize};
-use sysora_probes::{CostClass, ProbeState};
+use sysora_probes::{CgroupRef, CostClass, ProbeState, ProcessRef};
 use sysora_telemetry::Timestamp;
 use thiserror::Error;
 
 use crate::belief::{Evidence, Hypothesis};
 use crate::investigate::StopReason;
 use crate::mechanism::Mechanism;
+use crate::plan::Scope;
 
 pub const CASE_SCHEMA: u32 = 1;
 pub const MAX_CASE_BYTES: usize = 65_536;
@@ -19,6 +20,40 @@ pub struct ProbeLog {
     pub elapsed_micros: u64,
     pub output_bytes: usize,
     pub sources: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct CaseScope {
+    #[serde(default)]
+    pub cgroup: Option<String>,
+    #[serde(default)]
+    pub mounts: Vec<String>,
+    #[serde(default)]
+    pub process: Option<ProcessRef>,
+}
+
+impl CaseScope {
+    pub fn is_empty(&self) -> bool {
+        self.cgroup.is_none() && self.mounts.is_empty() && self.process.is_none()
+    }
+
+    pub fn to_scope(&self) -> Scope {
+        Scope {
+            process: self.process,
+            cgroup: self.cgroup.as_deref().and_then(CgroupRef::new),
+            mounts: self.mounts.clone(),
+        }
+    }
+}
+
+impl From<&Scope> for CaseScope {
+    fn from(scope: &Scope) -> Self {
+        Self {
+            cgroup: scope.cgroup.as_ref().map(|cgroup| cgroup.path().to_owned()),
+            mounts: scope.mounts.clone(),
+            process: scope.process,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -38,6 +73,8 @@ pub struct CaseFile {
     pub cpu_micros: u64,
     pub wall_micros: u64,
     pub limitations: Vec<String>,
+    #[serde(default, skip_serializing_if = "CaseScope::is_empty")]
+    pub scope: CaseScope,
 }
 
 #[derive(Debug, Error)]
@@ -85,7 +122,7 @@ impl CaseFile {
 mod tests {
     use sysora_telemetry::Timestamp;
 
-    use super::{CASE_SCHEMA, CaseError, CaseFile};
+    use super::{CASE_SCHEMA, CaseError, CaseFile, CaseScope};
     use crate::mechanism::{Mechanism, TABLE_VERSION};
 
     fn sample() -> CaseFile {
@@ -105,6 +142,7 @@ mod tests {
             cpu_micros: 1,
             wall_micros: 2,
             limitations: Vec::new(),
+            scope: CaseScope::default(),
         }
     }
 
@@ -114,6 +152,37 @@ mod tests {
         let text = case.to_json().unwrap();
         assert_eq!(CaseFile::from_json(&text).unwrap(), case);
         assert!(case.summary().contains("undetermined (40%)"));
+    }
+
+    #[test]
+    fn a_case_file_written_without_a_scope_still_reads_and_an_empty_scope_is_not_written() {
+        let text = sample().to_json().unwrap();
+        assert!(!text.contains("\"scope\""));
+        let mut value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert!(value.as_object_mut().unwrap().remove("scope").is_none());
+        let read = CaseFile::from_json(&value.to_string()).unwrap();
+        assert!(read.scope.is_empty());
+    }
+
+    #[test]
+    fn a_scope_round_trips_and_converts_to_a_probe_scope() {
+        let mut case = sample();
+        case.scope = CaseScope {
+            cgroup: Some("system.slice/app.service".into()),
+            mounts: vec!["/data".into()],
+            process: None,
+        };
+        let text = case.to_json().unwrap();
+        assert!(text.contains("\"scope\""));
+        let read = CaseFile::from_json(&text).unwrap();
+        assert_eq!(read, case);
+        let scope = read.scope.to_scope();
+        assert_eq!(scope.mounts, vec!["/data".to_owned()]);
+        assert_eq!(
+            scope.cgroup.as_ref().map(sysora_probes::CgroupRef::path),
+            Some("system.slice/app.service")
+        );
+        assert_eq!(CaseScope::from(&scope), case.scope);
     }
 
     #[test]

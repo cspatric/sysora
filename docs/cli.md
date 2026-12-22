@@ -70,6 +70,7 @@ sysora [--config <PATH>] <COMMAND>
 | [`policy`](#audit-policy-action-and-session) | Check, simulate and show the operator policy file. Built only with the `harness` feature. |
 | [`action`](#audit-policy-action-and-session) | List, dry-run, apply and roll back remediation actions. Built only with the `harness` feature. |
 | [`session`](#audit-policy-action-and-session) | List, show, resume and cancel agent sessions. Built only with the `harness` feature. |
+| [`reason`](#reason) | Diagnose a case file with a language model and check every claim, or escalate. Needs the `reasoner` feature. |
 | [`completions`](#completions) | Print the completion script of a shell. |
 | [`version`](#version) | Print the version and the build target. |
 
@@ -1473,6 +1474,47 @@ $ sysora session cancel ID [--dir DIR]
 `session list` and `show` read the session logs. `cancel` writes a marker that a running session notices within one poll interval, from any process. `resume` applies the approvals and denials it is given, runs the calls that were approved and reports where the session stands. It cannot continue the investigation, because no model is connected.
 
 **Verify.** Nine integration tests run the built binary against temporary directories: creating and verifying a chain, a verification that fails after a byte is changed, checking and simulating a policy, a dry run and an apply on a fake cgroup tree with the audit and record files they leave, and the session commands. They ran and passed with `--features harness`. Nothing was run as root, against a real cgroup file system or against a real policy file under `/etc`.
+
+## `reason`
+
+This command exists only in a binary built with `cargo build --features reasoner`, which includes `harness` and `intelligence`. The released binary does not have it, `sysora --help` does not list it, and the host agent does not link the code (a test checks the dependency closure). It reads one case file and asks a language model for a diagnosis. Every claim in the answer is then checked in code, and what comes back is either a verified diagnosis or an escalation record. The design is in [Investigation](investigation.md#the-reasoner).
+
+```console
+$ sysora reason CASE [--format text|json] [--dry-run] [--policy PATH [--allow-user-owned-policy]]
+                     [--max-steps N] [--max-tool-calls N] [--max-tokens N] [--wall-seconds N]
+                     [--context-tokens N] [--max-probes N] [--max-probe-cost N]
+                     [--allow-sensitive-probes] [--no-probes]
+                     [--audit-dir DIR] [--sessions-dir DIR]
+                     [--export-trajectory FILE --trajectory-source lab|real|synthetic [--trajectory-terms TERMS]]
+$ sysora reason eval RUNS... [--key FILE] [--provider NAME] [--format text|json]
+```
+
+`CASE` is, in this order, an existing file, the path of one (anything with a `/` or ending in `.json` that is not a file is an error), or the id of an incident, in which case the newest readable `case-<id>-<n>.json` of `investigation.cases_dir` is used. A case file larger than 64 KiB or that does not parse is refused. With the `hub` feature, `--hub-tenant`, `--hub-host`, `--hub-config` and `--hub-socket` fetch the case file of an incident from the Hub instead.
+
+The model is the provider that `sysora config agent set reasoner --provider NAME` bound to the role `reasoner` in the [providers file](configuration.md#the-reasoner-role). With no provider configured the command stops with `no provider is configured for the role `reasoner`, nothing was sent` and exit code 1. The case file is turned into a context of at most `--context-tokens` (6000), cleaned, redacted and fenced as data, before anything is sent. The provider's own data class and sensitivity ceiling still decide whether the egress gate lets it go.
+
+- `--dry-run` builds the context and prints it with the limits, the tools and the probes the role may use, and what the redaction replaced. It contacts no provider, reads no providers file, writes no audit entry and no session, and runs no probe. It says whether the context fits.
+- The limits default to 10 model steps, 24 tool calls, 60,000 tokens, 180 s of wall time, 12 probes with a total cost of 40 and the cost classes up to C2. The options lower or raise them within ceilings (steps 1 to 40, tool calls 1 to 100, tokens 1 to 1,000,000, wall time 1 to 1,800 s, context 1,500 to 200,000 tokens, at most 64 probes with a total cost of at most 1,000), and a value outside them is an error before anything runs. `--no-probes` removes the `probe.run` tool, so the model reasons over the case file alone; `--allow-sensitive-probes` lets it run the probes of the sensitive class.
+- The tools go through the harness: the policy decides each call under the role `reasoner`, the checks that run falsifier probes use the role `verifier`, and every decision is in the audit chain, which must exist (`sysora audit init --dir DIR`; `--audit-dir` names it). Without `--policy` a built-in policy is used for the life of the process: both roles have the ceiling `read`, the autonomy `observe` and the sensitivity `identifying`, and its only rules allow `case.read` for the Reasoner and `probe.run` for the Reasoner and the checks. With `--policy` the file must define both roles, and it must be owned by root unless `--allow-user-owned-policy` is given. Sessions are stored in the session directory like any harness session.
+- Probes run on the host where the command runs. A case file from another host can be read and reasoned about, but its probes would describe this host, not that one. Probing other hosts from the Hub is not built.
+
+The text output starts with a line that says `verified diagnosis`, `escalated to a person` or `cancelled`. An escalation says why (`budget_wall_time`, `model_unreachable`, `answer_invalid`, `verification_failed`, `undetermined` and the others of the JSON field `escalation.reason`), what was tried, which checks failed, the tokens and time spent, and whether there is an unverified diagnosis, which is then labelled as not a verified diagnosis. `--format json` prints the same report with `status`, `verified`, `diagnosis`, `verification`, `escalation`, `probes`, `spent`, `model` (which includes the mode, `tools`, `json_constrained` or `json_prompted`, that discovery chose for the provider) and `context`.
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | A verified diagnosis, or a dry run. |
+| `1` | An error: no case, an unreadable file, no provider configured, an invalid limit or policy, no audit chain. Nothing was sent when the provider is missing. |
+| `2` | A usage error. |
+| `3` | An escalation: the session ended without a diagnosis that passed its checks. The report says why. |
+| `130` | Cancelled with SIGINT or SIGTERM. The report says so and is not a diagnosis. |
+
+`--export-trajectory FILE` appends one redacted trajectory record of the session to `FILE`, in the format that [`ml/`](lm-training.md) reads, with the file created private (mode 0600) and refused when the path is a link or not a regular file. `--trajectory-source` is required and says whether the case came from a Lab run, a real host or was made up. `--trajectory-terms` records the terms of the model that wrote the session (`open-weights-permissive`, `open-weights-restricted`, `hosted-forbids-training`, `operator-own` or `unknown`) and defaults to `unknown`, which keeps the record out of any training set. Escalated and cancelled sessions are exported too. The verdict that the record carries is the one of the checks (`accept` for a pass, `reject` for a fail, `inconclusive`), or `none` when no check ran, and a verdict is never invented.
+
+### `reason eval`
+
+`reason eval RUNS...` scores diagnoses against the faults that the [Lab](bench.md) injected, on recorded runs: each `RUNS` is a run directory (`trace.jsonl`, `timeline.toml`, `alerts.jsonl`) or a directory of them, at most 256 in all. For each run it replays the host at the moment of the first raised finding that its timeline attributes to a fault, builds the case file and scores two baselines that need no model: the case file of the shipping policy as it stands, and the same with an investigation that always runs the cheapest probe first. A baseline answers with the leading hypothesis of its case file when the investigation stopped confident, and otherwise it does not answer: the case counts as escalated, which is a case that the local layer would hand to the Reasoner. The model arm runs only with `--provider NAME`, which sends case file content derived from the recordings to that provider, so it is subject to that provider's data class and ceiling. Without it the output says `not run`. `--key FILE` replaces the answer key built into the binary. The method, the key and the numbers are in [Evaluating a detector](evaluation.md#e10-the-reasoner-against-injected-faults). A finding is attributed to a fault when it was raised inside the window of the fault with its tolerance, in a domain that the fault declares (any, when it declares none), and does not match a `[[condition]]` of the timeline, which names a state of the host that was there before the run. A run without a fault opens a case on its first finding outside the known conditions. A run with no such finding is skipped, and the reason is printed: for a fault, the agent did not detect it, and for a run without a fault, nothing would have been escalated. Times in a timeline are unix milliseconds. The command prints aggregates and run names, never paths or labels from the recordings, and exits 0 whenever it could score.
+
+**Verify.** `crates/cli/tests/reason.rs` runs the built binary: a dry run that sends and writes nothing, the limits, the missing provider, a missing case file, an unreachable provider that ends with exit code 3, a provider that answers with a checked diagnosis (exit 0), one that answers nonsense (exit 3), the evaluation on small recordings, the model arm of the evaluation through the same kind of local provider, and the export of a trajectory. The provider in those tests is a local HTTP server that the test starts. Nothing was run against a real hosted provider or a real model.
 
 ## `completions`
 

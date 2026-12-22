@@ -1,6 +1,6 @@
 # Agent runtime and coding intelligence
 
-> Proposal, with a built core. Built and tested: the part of `sysora init` that [The command line](#the-command-line) describes, and the crates `sysora-audit`, `sysora-tool`, `sysora-policy`, `sysora-evidence`, `sysora-harness` and `sysora-executor`, which [Implementation status](#implementation-status) lists. Everything else on this page is not implemented. It extends the [autonomy architecture](autonomy.md) from the host to the part of Sysora that reasons with a language model, writes code and, when authorized, acts. It follows the principles of [ADR 0010](adr/0010-principles-for-autonomous-operation.md): a model holds no authority, untrusted content is data, tools are typed and bounded, and every action is authorized by code that does not read model text. The [threat model](threat-model.md) says what can go wrong, and [Modules](modules.md) says where each piece of code lives. Every capability here has a gate in the [roadmap](roadmap.md) and a test that decides whether it ships.
+> Proposal, with a built core. Built and tested: the part of `sysora init` that [The command line](#the-command-line) describes, and the crates `sysora-audit`, `sysora-tool`, `sysora-policy`, `sysora-evidence`, `sysora-harness`, `sysora-executor` and `sysora-reasoner`, which [Implementation status](#implementation-status) lists. Everything else on this page is not implemented. It extends the [autonomy architecture](autonomy.md) from the host to the part of Sysora that reasons with a language model, writes code and, when authorized, acts. It follows the principles of [ADR 0010](adr/0010-principles-for-autonomous-operation.md): a model holds no authority, untrusted content is data, tools are typed and bounded, and every action is authorized by code that does not read model text. The [threat model](threat-model.md) says what can go wrong, and [Modules](modules.md) says where each piece of code lives. Every capability here has a gate in the [roadmap](roadmap.md) and a test that decides whether it ships.
 
 ## Implementation status
 
@@ -12,9 +12,10 @@ Built, with the decisions in [ADR 0034](adr/0034-session-store-and-audit-key-cus
 - **Evidence** (`sysora-evidence`): the read-only tools `status.read`, `incidents.list` and `evidence.series`.
 - **Harness** (`sysora-harness`): persistent sessions, the loop, budgets, cancellation, approvals that survive a restart, context compression with `recall`, a verifier pipeline and a corpus of prompt-injection cases. It has its own `LanguageModel` trait and no provider crate. The tests drive it with a scripted model that exists only in test code.
 - **Executor** (`sysora-executor`): four actions with a dry run, a verification and a rollback, behind an `Authority`.
-- **Command line**: behind the cargo feature `harness`, see [the command line reference](cli.md).
+- **Reasoner** (`sysora-reasoner`, [ADR 0055](adr/0055-the-reasoner-is-a-harness-role-over-the-case-file.md) to [ADR 0058](adr/0058-diagnoses-are-scored-on-recorded-lab-runs-against-two-baselines.md)): a harness role that reads a case file with a language model, runs local read-only probes, and returns a diagnosis whose claims were checked in code or an escalation record. It includes the adapter from the provider layer to the harness `LanguageModel`, the evaluation against recorded Lab runs and the export of a session as a training trajectory. See [Investigation](investigation.md#the-reasoner).
+- **Command line**: behind the cargo feature `harness`, and for the Reasoner behind `reasoner`, see [the command line reference](cli.md).
 
-Not built: a provider adapter, so no session talks to a real model in this build; streaming; sub-agents; sandboxed and external tools; MCP; the Coder; trajectories; a Hub authority; signing of approvals by an operator identity. A session that is resumed from the command line applies approvals and runs the approved call, and then reports that no provider is configured.
+Not built: streaming; sub-agents; sandboxed and external tools; MCP; the Coder; a collection of trajectories at scale; a Hub authority; signing of approvals by an operator identity. The harness crate still has no provider dependency. The only adapter from a provider to a session is the one in `sysora-reasoner`, so only `sysora reason` talks to a model, and it was never run against a hosted or a real local model. A session that is resumed with `sysora session resume` applies approvals and runs the approved call, and then reports that no provider is configured.
 
 The harness is synchronous and uses threads, not an asynchronous runtime. A model call and a tool call each run on a worker thread that the loop polls, so a model or tool that ignores its cancel token is abandoned and the loop returns at once. This differs from the "asynchronous Rust" below, which is kept as the design for a build that serves many sessions at once.
 
@@ -145,7 +146,7 @@ max_output_tokens = 512
 session_tokens = 50000
 ```
 
-Each role names its own provider and model, so one role can run locally while another uses an external provider. The role names, the tool-call, wall-time and per-role budgets of the harness, and the independence of the Verifier are **Conceptual**: only the token budgets above exist.
+Each role names its own provider and model, so one role can run locally while another uses an external provider. The role `reasoner` exists: it has its provider and model through `[agents.reasoner]`, and the session of the Reasoner enforces its own step, tool-call, token and wall-time budgets. The other role names, per-role budgets of the harness for them, and the independence of the Verifier are **Conceptual**: the checks of the Reasoner are code, and no second model reviews an answer.
 
 ### Credentials
 
@@ -200,6 +201,8 @@ A role is data and code: instructions written by the project, a set of grants, b
 | Coder | Turn a diagnosis into a verified change in an isolated workspace | Read the repository, write in the workspace, run in the sandbox. No network and no push | A patch set, a test report and a report with evidence |
 | Verifier | Check claims, patches and actions independently | Read artifacts, run in a fresh sandbox | A verdict: pass, fail or inconclusive, with its evidence |
 | Custom | An operator-defined role | Only what the operator grants | Its own schema |
+
+Of the Reasoner, the case file, the local probes, the hypotheses with beliefs and evidence identifiers, the uncertainty and the escalation are built ([Investigation](investigation.md#the-reasoner)). Probes of other hosts, code search and proposed actions are **Conceptual**, and the Reasoner has no grant for them.
 
 Work moves between roles as typed tasks with a parent. A child task can receive at most the capabilities of its parent, so delegation narrows authority and cannot widen it.
 

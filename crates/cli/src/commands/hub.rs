@@ -9,6 +9,16 @@ mod join;
 #[cfg(feature = "hub")]
 mod server;
 
+#[cfg(all(feature = "hub", feature = "reasoner"))]
+pub(crate) fn case_content(
+    client: &crate::args::HubClientArgs,
+    tenant: &str,
+    host: &str,
+    id: &str,
+) -> Result<serde_json::Value, CliError> {
+    server::case_content(client, tenant, host, id)
+}
+
 pub(crate) fn execute(
     command: HubCommand,
     config: Option<&Path>,

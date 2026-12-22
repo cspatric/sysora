@@ -387,10 +387,88 @@ SYSORA_BACKTEST_LAB_RUNS=/path/to/runs cargo test --release -p sysora-observers 
 
 A smaller run of the same code is part of the normal test suite. It checks that the generators are deterministic, that the run is reproducible and covers every class, and that a clean line gets an honest range, a saturating series is not called exhausting, a flagged reset is never averaged into the trend and a series without a trend keeps the value it has.
 
+## E10: the Reasoner against injected faults
+
+`sysora reason eval` is the measuring half of [experiment E10](research-plan.md#e10-escalation-and-the-reasoner). It replays recorded Lab runs, builds the case file that the agent would have produced at the first finding of each run, and scores what each arm concludes against the fault that the timeline says was injected. It needs no live host and writes nothing. The code is in `crates/reasoner/src/eval/`, the decision is [ADR 0058](adr/0058-diagnoses-are-scored-on-recorded-lab-runs-against-two-baselines.md), and the options are in [the command reference](cli.md#reason-eval).
+
+```console
+$ sysora reason eval runs/
+$ sysora reason eval runs/ --format json
+$ sysora reason eval runs/ --provider local-model
+```
+
+The first two score the two baselines. The third also runs the Reasoner through a configured provider, and it sends case file content derived from the recordings to that provider. The model arm is the experiment, and it was not run: the machine that built this had no model that the project may use, so the model arm was only exercised in tests, with a scripted provider and, through the command, with a local test server. Every number below is for the two arms that need no model.
+
+### How a case is made
+
+A run is the three files of [what a run is](#what-a-run-is), with the times of the timeline in unix milliseconds.
+
+1. **The trigger.** It is the first finding that the agent raised, in `alerts.jsonl`, that the timeline attributes to a fault: raised inside the window of the fault with its tolerance, in a domain that the fault declares (any, when it declares none), and matching no `[[condition]]` of the timeline. A run without a fault uses its first finding outside the conditions. A run with no such finding is skipped and listed with the reason. For a fault it means that the agent did not detect it, and for a run without a fault it means that nothing would have been escalated.
+2. **The host.** It is rebuilt from the recording at the time of the trigger: memory, pressure, the run queue and the cores, and, when the labels of the finding name them, the control group and the mount, with the values that the collectors recorded. The probes read that host. The case file is made by the same `Investigation` that the agent runs, with the shipping policy and a virtual clock for CPU and wall time, so the same recording gives the same probes, facts and beliefs. The elapsed time in the probe log is the one thing that varies.
+3. **What a recording does not hold stays absent.** The recordings have no throttle counters of the control group, no descriptor counts, no per-process data and no `io.stat`. The case file records the facts of a probe that returned nothing as not holding, and this evaluation inherits that. The faults that need those data are marked as not observable in the key and are reported apart.
+
+### The answer key
+
+`crates/reasoner/eval/answer-key.toml` has one entry for each of 20 Lab faults. An entry lists the mechanisms of the vocabulary of the case file that count as right, whether the recording holds the data that show the fault, and why. Nine faults are observable and map to one mechanism each, three are not observable (a CPU throttle, descriptor exhaustion and an I/O limit), and eight have no mechanism in the vocabulary, such as a network delay, a hung mount or a read-only remount, so abstaining is the right answer for them. A run without a fault is a control, where abstaining is right too. A run whose fault has no entry is skipped.
+
+The key was written by one person, from the fault catalog and the vocabulary and before any run was scored, and it was not changed after. Nobody reviewed it. It is a judgment, it is provisional, and the results move with it.
+
+### What is scored
+
+Each case gets one verdict. **Correct** means that the arm named an accepted mechanism, or abstained where abstaining is right. **Wrong** means that it named another mechanism, or one where abstaining was right. **Missed** means that it abstained where a mechanism was right. The report also counts abstentions, escalations, unsupported claims, which are answers whose leading hypothesis has no supporting fact in the case file, and the probes that ran with their cost, where the cost classes C0 to C3 weigh 1, 2, 5 and 20. The cases are in four groups: observable faults, unobservable faults, faults outside the vocabulary, and controls.
+
+### The arms
+
+- **`raw_case_dump`** is the case file of the shipping policy as it stands. Its leading hypothesis is the answer when the investigation stopped confident, which means a belief of 0.85 or more, and otherwise the case counts as escalated and the arm does not answer. The name follows the brief of the experiment. It is a reading of the case file, not the raw metric dump (B6) that a model would read.
+- **`cheapest_first`** is the same with an investigation that always runs the cheapest probe first. It is the arm of [E9](research-plan.md#e9-active-perception-and-investigation) that was never run, and the cognition crate has no such policy, so the arm defines it against the public policy trait.
+- **`reasoner`** is the Reasoner on the case file of the shipping policy, with its probes on the rebuilt host. It runs only with `--provider`.
+
+For the two baselines, an escalated case is one that the local layer did not resolve and would hand to the Reasoner, so what is left after the escalated cases is the share that E10 calls resolved locally.
+
+### What was measured
+
+Three sets of recordings, all from development machines and none held out: the 13 runs of the [first measurement](#first-measurement), the 13 runs of the [second measurement](#second-measurement), and the 19 runs of the [laptop campaign](bench.md#laptop-campaign-round-1). The traces stay outside the repository. A correct abstention counts as correct.
+
+| Recordings | Arm | Cases | Resolved locally | Correct | Wrong | Missed | Unsupported claims | Probes (cost) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| First measurement, 13 runs | `raw_case_dump` | 10 | 5 | 5 | 0 | 5 | 0 | 35 (40) |
+| | `cheapest_first` | 10 | 5 | 5 | 0 | 5 | 0 | 45 (50) |
+| Second measurement, 13 runs | `raw_case_dump` | 12 | 5 | 7 | 0 | 5 | 0 | 45 (52) |
+| | `cheapest_first` | 12 | 5 | 7 | 0 | 5 | 0 | 55 (62) |
+| Laptop campaign, 19 runs | `raw_case_dump` | 15 | 3 | 6 | 1 | 8 | 0 | 60 (67) |
+| | `cheapest_first` | 15 | 2 | 6 | 0 | 9 | 0 | 67 (74) |
+
+The skipped runs are the three controls of the first measurement and one control of the second, where the agent raised nothing outside the known conditions, and four faults of the laptop campaign for which the agent raised no finding inside the window and the declared domains of the fault: descriptor exhaustion, a sawtooth memory growth, a bandwidth cap and a network delay.
+
+The two 13-run sets hold five `cpu-burn` runs, five `memory-cgroup` runs and the controls, and the five runs of a fault gave the same answer every time, so each set holds, in effect, two observations of a kind of fault and not ten. By group, in the laptop campaign:
+
+| Group | Cases | `raw_case_dump`: correct, wrong, missed | `cheapest_first`: correct, wrong, missed |
+| --- | --- | --- | --- |
+| Observable faults | 10 | 2, 1, 7 | 2, 0, 8 |
+| Unobservable faults | 1 | 0, 0, 1 | 0, 0, 1 |
+| Outside the vocabulary | 4 | 4, 0, 0 | 4, 0, 0 |
+
+### What the numbers show
+
+- **The local layer resolves CPU saturation at the first finding and not the memory limit.** All ten `cpu-burn` runs of the two campaigns end confident with `cpu_run_queue_saturation` after two probes of the shipping policy, and all ten `memory-cgroup` runs end without confidence. In `memory-cgroup-1`, which was inspected, the finding that opened the case came 3 s after the onset, the group was at 94% of its limit, no limit hit or kill had been recorded yet, and the one fact that held was the near limit. Three mechanisms, descriptors, disk space and inodes, had no fact probed because the scope held a group and neither a mount nor a process, and they kept a belief of 0.22 each against 0.09 for the group limit. A hypothesis that nothing contradicts keeps its belief, which is how the case file works and is not something this evaluation changed.
+- **The share resolved locally is 5 of 10, 5 of 12 and 3 of 15 for the shipping policy, below the 60% of the plan.** This is the case at the first finding, which is when the evidence is weakest, and nothing was measured at a later time. It is not a test of the criterion: the recordings are development data, from one machine each, and the controls count as cases.
+- **Nothing was claimed without support, and one claim was wrong.** The shipping policy made 5, 5 and 3 answers in the three sets, none unsupported. The one wrong answer is `memory-pressure-1`, where the shipping policy answered `memory_global_reclaim` with a belief of 0.93 from two facts that held, the memory pressure of the group and of the host. The key says `memory_cgroup_limit` for that fault, so the verdict depends on the key, and the case file is consistent with the data it had.
+- **The disk faults are missed at the first finding.** In `disk-fill-linear-1`, which was inspected, the filesystem was at 90.19% when the finding fired, and the fact that it is full needs 95%, so the case file said `undetermined`. The other two disk fills ended the same way and were not inspected.
+- **Cheapest first costs more and resolves no more.** It ran 10 probes more than the shipping policy in each of the two small sets and 7 more in the laptop campaign, and it resolved the same cases in the first two sets and one fewer in the laptop campaign, the case that the shipping policy got wrong.
+- **Abstaining is right for the faults outside the vocabulary, and the baselines do it.** All four such cases in the laptop campaign ended without an answer, and the two controls of the second measurement did too.
+
+### What this does not show
+
+The model arm is not run, so E10's central comparison, of the Reasoner with the case file against the Reasoner with a raw dump, has no number, and neither has the accuracy of any model, the share of its claims that the verifier accepts, or its tokens and latency. The baselines are floors that a model has to beat, not results about models.
+
+Each set comes from one machine, with five repeats of two faults in the first two and one run of each fault in the third, and no interval is given because the repeats are not independent. The key is provisional. The case is the first finding, so a later one, with more of the fault visible, might be resolved. The probes ran on a rebuilt host, so their costs are counts of the probes in the case file and not CPU measurements. The case files are made by the code of this tree, not by the build that recorded the traces. The culprit, meaning which entity is at fault, is not scored, only the mechanism.
+
+Not done yet: run the model arm with a provider that the project may use, review the key, repeat on recordings from other hosts and on a held-out split, and measure the case at later findings of the same run.
+
 ## What is not built
 
 - Scoring by incident, so that one disturbance counts once.
-- The metrics of diagnosis, culprit and mechanism. B6 has an interface and an evaluation hook, and no reasoner is bundled.
+- A model on the E10 metrics. The Reasoner and its [scoring harness](#e10-the-reasoner-against-injected-faults) are built and tested with a scripted provider, and no model was run. The culprit is not scored, only the mechanism. B6 has an interface and an evaluation hook in `ml/`, and no reasoner is bundled there.
 - B4, the foundation model, beyond its interface and hook, and B5, which is not built. No number exists for either.
 - The environments that are virtual machines, the validation and sealed workloads, and any result on them. See [the Bench](bench.md).
 - A forecast scored on a recording that holds a real exhaustion. The [forecast backtest](#forecast-backtest) has none, so the recall of a forecast on a real host is not measured.

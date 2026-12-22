@@ -43,6 +43,7 @@ sysora-provider-gguf = { path = "crates/provider-gguf" }
 sysora-provider-http = { path = "crates/provider-http" }
 sysora-provider-ollama = { path = "crates/provider-ollama" }
 sysora-provider-openai = { path = "crates/provider-openai" }
+sysora-reasoner = { path = "crates/reasoner" }
 sysora-redact = { path = "crates/redact" }
 sysora-registry = { path = "crates/registry" }
 sysora-sandbox = { path = "crates/sandbox" }

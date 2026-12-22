@@ -1,0 +1,34 @@
+[package]
+name = "sysora-reasoner"
+description = "The Reasoner role: a case file in, a checkable diagnosis or an escalation record out, through a bounded harness session with read-only probes"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish.workspace = true
+readme = "README.md"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+sysora-audit.workspace = true
+sysora-cognition.workspace = true
+sysora-graph.workspace = true
+sysora-harness.workspace = true
+sysora-host.workspace = true
+sysora-policy.workspace = true
+sysora-probes.workspace = true
+sysora-provider.workspace = true
+sysora-redact.workspace = true
+sysora-telemetry.workspace = true
+sysora-tool.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+toml.workspace = true
+
+[lints]
+workspace = true

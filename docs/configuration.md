@@ -1444,3 +1444,54 @@ A key that does not apply to the `kind` is an error, and so is a required key th
 | `fallbacks` | empty | Providers to try, in order, when a call fails for a reason that a fallback can fix. A fallback more external than the primary is refused, and a call that the egress gate refuses is not retried |
 
 `sysora config check` validates the file with the rest of the configuration. Run `sysora provider test` to talk to the providers.
+
+### The `reasoner` role
+
+[`sysora reason`](cli.md#reason) uses the role named `reasoner`. It adds no key to either file: bind the role with `sysora config agent set reasoner --provider NAME`, or write `[agents.reasoner]` by hand, and every key of [`[agents.ROLE]`](#agentsrole) applies.
+
+```toml
+[agents.reasoner]
+provider = "local"
+max_input_tokens = 12000
+max_output_tokens = 1500
+session_tokens = 80000
+```
+
+- `max_input_tokens` and `max_output_tokens` are budgets of one request. The context that the Reasoner builds is at most `--context-tokens` (6,000 by default), and a request that would exceed `max_input_tokens` is not sent. `max_output_tokens` is always sent to the provider, and the Reasoner accepts at most 16 KiB of any reply whatever the provider returns.
+- `session_tokens` is enforced by the gateway, and the session of the Reasoner has its own limit, `--max-tokens` (60,000 by default). Whichever is reached first ends the session, and the report says which.
+- `fallbacks` work as for any role. The report counts the fallbacks that were used, and a fallback that is more external than the primary is refused as before.
+- The model, the capabilities and the limits of the provider decide how the Reasoner talks to it. It asks the provider what it supports, uses native tool calls when they are supported, constrained JSON output when only that is, and JSON requested in the prompt when neither is, and the report names the mode. A capability that is unknown is not assumed.
+
+The step, tool-call, wall-time and probe limits of the role are not keys of the file. They are options of `sysora reason`, so that a run states what it was allowed to spend. The case files that `sysora reason INCIDENT` finds are in [`investigation.cases_dir`](#investigation), and the log tail probe can read only the files of `investigation.log_files`, and only when `--allow-sensitive-probes` is given.
+
+The operator policy that gates the tools is a separate file, `policy.toml` or the one given with `--policy`, and it must define two roles. The built-in policy that `sysora reason` uses without `--policy` is this, with `expires` set to 24 hours after the process starts. The dates below are an example, and a copy of this file needs dates in the future:
+
+```toml
+version = 1
+
+[roles.reasoner]
+ceiling = "read"
+autonomy = "observe"
+max_sensitivity = "identifying"
+
+[roles.verifier]
+ceiling = "read"
+autonomy = "observe"
+max_sensitivity = "identifying"
+
+[[allow]]
+id = "reasoner-case-read"
+roles = ["reasoner"]
+tool = "case.read"
+expires = 2027-12-31T00:00:00Z
+unlisted_arguments = "allow"
+
+[[allow]]
+id = "reasoner-probe-run"
+roles = ["reasoner", "verifier"]
+tool = "probe.run"
+expires = 2027-12-31T00:00:00Z
+unlisted_arguments = "allow"
+```
+
+The role `verifier` runs the falsifier probes that check an answer, so a policy that does not allow `probe.run` for it makes every answer that offers a falsifier inconclusive, never verified. A missing policy file denies everything, as for every role.

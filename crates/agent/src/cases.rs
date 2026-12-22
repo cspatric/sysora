@@ -67,12 +67,28 @@ pub fn summaries(directory: &Path, incident: &str) -> Vec<String> {
         .collect()
 }
 
+pub fn latest(directory: &Path, incident: &str) -> Option<CaseFile> {
+    let wanted = format!("{PREFIX}{}-", safe(incident));
+    listing(directory)
+        .into_iter()
+        .rev()
+        .filter(|(_, path)| {
+            path.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with(&wanted))
+        })
+        .find_map(|(_, path)| {
+            let small = fs::metadata(&path)
+                .is_ok_and(|meta| usize::try_from(meta.len()).is_ok_and(|n| n <= MAX_CASE_BYTES));
+            let text = fs::read_to_string(path).ok().filter(|_| small)?;
+            CaseFile::from_json(&text).ok()
+        })
+}
+
 #[cfg(test)]
 mod tests {
-    use sysora_cognition::{CASE_SCHEMA, CaseFile, Mechanism, TABLE_VERSION};
+    use sysora_cognition::{CASE_SCHEMA, CaseFile, MAX_CASE_BYTES, Mechanism, TABLE_VERSION};
     use sysora_telemetry::Timestamp;
 
-    use super::{summaries, write};
+    use super::{latest, summaries, write};
 
     fn case(id: &str) -> CaseFile {
         CaseFile {
@@ -91,6 +107,7 @@ mod tests {
             cpu_micros: 0,
             wall_micros: 0,
             limitations: Vec::new(),
+            scope: sysora_cognition::CaseScope::default(),
         }
     }
 
@@ -114,6 +131,30 @@ mod tests {
         assert_eq!(path.parent().unwrap(), dir.path());
         write(dir.path(), &case("b"), 1).unwrap();
         assert!(dir.path().join("keep.txt").exists());
+    }
+
+    #[test]
+    fn the_latest_case_of_an_incident_is_the_newest_readable_one() {
+        let dir = tempfile::tempdir().unwrap();
+        for belief in [0.2, 0.4, 0.6] {
+            let mut first = case("memory-4");
+            first.leading_belief = belief;
+            write(dir.path(), &first, 10).unwrap();
+        }
+        write(dir.path(), &case("memory-5"), 10).unwrap();
+        let newest = latest(dir.path(), "memory-4").unwrap();
+        assert!((newest.leading_belief - 0.6).abs() < f64::EPSILON);
+        assert!(latest(dir.path(), "memory-6").is_none());
+        std::fs::write(dir.path().join("case-memory-4-9.json"), "{not json").unwrap();
+        assert!(latest(dir.path(), "memory-4").is_some());
+    }
+
+    #[test]
+    fn an_oversized_case_file_is_not_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let big = vec![b' '; MAX_CASE_BYTES + 1];
+        std::fs::write(dir.path().join("case-big-0.json"), big).unwrap();
+        assert!(latest(dir.path(), "big").is_none());
     }
 
     #[test]
