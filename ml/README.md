@@ -25,6 +25,7 @@ The manifest declares each model's tier, domain, input window, per-feature norma
 | `sysora_ml.pack` | `PackBuilder` to write a pack and `verify` to check one |
 | `sysora_ml.fixture` | The deterministic pack used by the cross-language contract test |
 | `sysora_ml.evaluation` | Reads traces, alerts and fault timelines, scores alerts per event with bootstrap intervals, runs the baseline B1 and compares two detectors on the same runs ([evaluating a detector](../docs/evaluation.md)) |
+| `sysora_ml.bench` | Reads a directory of Lab runs and writes the report: baseline tables with intervals, costs, robustness and the faults that could not run ([the Bench](../docs/bench.md)) |
 | `sysora_ml.teacher` | Scores every round of recorded runs with a forecasting model, `amazon/chronos-bolt-tiny`, and writes the teacher file that training mixes into its labels ([distillation](../docs/training.md#distillation-from-a-forecasting-model)) |
 | `sysora_ml.training` | Replays traces into the windows the agent sees, labels them, splits the runs, trains a perceptron with numpy, scores it against two baselines and writes a pack and a report ([training a model](../docs/training.md)) |
 | `sysora_ml.cli` | The `sysora-ml` command |
@@ -79,6 +80,7 @@ every model verified
 | `fixture` | Writes the pack used to test the Rust loader |
 | `verify` | Verifies the digests of a pack |
 | `evaluate` | Scores the alerts of a detector against a fault timeline ([evaluating a detector](../docs/evaluation.md)) |
+| `report` | Scores a directory of Lab runs with B0 to B3 and the oracle and writes `report.md` and `report.json`, and refuses to compare runs of different agents ([the Bench](../docs/bench.md)) |
 | `compare` | Compares the alerts of a detector with a baseline, or with other alerts, on the same runs |
 | `teach` | Scores every round of recorded runs with a forecasting model, for distillation. It needs the `teacher` extra |
 | `train` | Trains a small model on recorded runs and writes it as a model pack. It needs the `train` extra |
