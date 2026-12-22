@@ -7,6 +7,7 @@ use crate::{CliError, ConfigSource, Context, Outcome, logging};
 pub(crate) fn execute(context: Context) -> Result<Outcome, CliError> {
     let Context { config, source } = context;
     logging::init(&config.logging)?;
+    let _log_rotation = crate::logrotate::Housekeeping::from_environment();
     let shutdown = Shutdown::listen()?;
     let explicit = explicit_path(source);
     let exit = run(config, explicit, &shutdown)?;

@@ -10,6 +10,7 @@ mod history;
 mod init;
 mod locations;
 mod logging;
+mod logrotate;
 mod outcome;
 mod process;
 #[cfg(feature = "intelligence")]
