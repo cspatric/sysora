@@ -1588,6 +1588,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "sysora-notify"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sysora-provider",
+ "sysora-provider-http",
+ "sysora-redact",
+ "sysora-secret",
+ "sysora-telemetry",
+ "thiserror",
+ "toml",
+ "tracing",
+ "zeroize",
+]
+
+[[package]]
 name = "sysora-observers"
 version = "0.1.0-alpha.3"
 dependencies = [
