@@ -4,7 +4,29 @@ This page compares the v0.1 agent, as it exists, with the two directions that th
 
 - **Basis:** the repository at commit `83915d6`, read on 2026-12-11, with its 619 tests, its 13 collectors, its 130 commits and the existing documents.
 - **Measurements:** taken on one development host, Linux 7.0.0-44 with 8 logical CPUs. They show orders of magnitude and not guarantees. The [budgets](budgets.md) page says how they will be measured properly.
-- **Nothing here is implemented.** This is the analysis that comes before the work, and the plan waits for approval.
+- **Nothing here is implemented.** This is the analysis that comes before the work, and the plan waits for approval. That was true on 2026-12-11. The [update of 2026-12-22](#update-of-2026-12-22) says which gaps the first wave of work has since built.
+
+## Update of 2026-12-22
+
+The analysis below is kept as it was written. A first wave of work followed it, with the status of each milestone in the [roadmap](roadmap.md), and this table says which gaps it built, with the limits that the roadmap states. A gap that is built is not measured: the experiments and the reference hosts are still open.
+
+| Gaps | State | Where |
+|---|---|---|
+| SC-2 to SC-7 | Built. Schedules by cost class, the governor, bounded sink queues, the caps reported, reload on SIGHUP, and the series about the agent itself | M1, [budgets](budgets.md) |
+| DM-6, DM-7, IN-6 | Built. Per-owner quotas, 1 minute and 10 minute tiers, persisted baselines | M1 |
+| PC-1, PC-2, PC-11 | Built, off by default. The process scan, cgroup discovery and per-core CPU | M2, M3 |
+| PC-4, PC-5, PC-6, PC-7, PC-8, PC-12 | Built as optional collectors, off by default. Journald, D-Bus and netlink `sock_diag` are not built | M3, M4 |
+| PC-9 | The event sources exist as a library and the agent does not start them yet | M5 |
+| PC-10, CG-1 to CG-4 | Built, off by default: the probes, the case file and the bounded investigation. The criterion of E9 on cost is not met | M9, [investigation](investigation.md) |
+| PC-13 | Not built. There is no way to compile and load an eBPF program in the build environment | [ADR 0027](adr/0027-ebpf-not-built-until-it-can-be-compiled-and-run.md) |
+| EN-1, EN-2, EN-4 | Built, off by default. EN-3, the inference of dependencies, is not built | M2, M6 |
+| IN-1, IN-2, IN-4, IN-5 | Built: the feature specification, the GRU, the TCN, the autoencoder, calibration and shadow mode. No model of these architectures is trained | M7 |
+| IN-7 | Not built | M8b |
+| CG-5, HB-1 | Partly built behind features: the Hub, its transport and its store. HB-2, the Console, and HB-3, the OpenTelemetry sink, are not built | M10 |
+| AR-1 to AR-6, TL-1 to TL-4 | Built as libraries and behind features: providers, credentials, the harness, approvals, the audit chain, the tool engine, the policy, the sandbox tiers and the MCP client and server. No adapter ran against a real service | I0 to I2, I4, I5, I7 |
+| TL-3 | Built: an executor with four actions, behind the `harness` feature | I9 |
+| CD-1, CD-4 | Built in part: repository access, search, symbols and patches, and the data side of the trajectories. Linking runtime evidence to code, test execution and the Coder are not built | I4, I6, I8 |
+| TE-4 | Built: the Lab runner and one short campaign. Nothing shows yet that the rules beat a plain threshold on held-out workloads | M8, [the Bench](bench.md) |
 
 ## Summary
 
