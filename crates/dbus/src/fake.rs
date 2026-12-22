@@ -256,21 +256,40 @@ fn property_body(
     Some(written.map(|()| body.into_bytes()))
 }
 
-pub fn serve_systemd(session: &mut Session, units: &[FakeUnit]) -> io::Result<()> {
+pub type SharedUnits = Arc<Mutex<Vec<FakeUnit>>>;
+
+pub fn shared_units(units: Vec<FakeUnit>) -> SharedUnits {
+    Arc::new(Mutex::new(units))
+}
+
+pub fn serve_systemd(session: &mut Session, shared: &SharedUnits) -> io::Result<()> {
+    serve_systemd_refusing(session, shared, None)
+}
+
+pub fn serve_systemd_refusing(
+    session: &mut Session,
+    shared: &SharedUnits,
+    refusal: Option<&str>,
+) -> io::Result<()> {
     loop {
         let call = match session.read_call() {
             Ok(call) => call,
             Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => return Ok(()),
             Err(error) => return Err(error),
         };
+        let units = lock(shared).clone();
         let interface = call.fields.interface.clone().unwrap_or_default();
         let member = call.fields.member.clone().unwrap_or_default();
         match (interface.as_str(), member.as_str()) {
             ("org.freedesktop.systemd1.Manager", "ListUnits") => {
-                let body = list_units_body(units).map_err(io::Error::other)?;
+                let body = list_units_body(&units).map_err(io::Error::other)?;
                 session.reply(&call, "a(ssssssouso)", &body)?;
             }
             ("org.freedesktop.DBus.Properties", "Get") => {
+                if let Some(name) = refusal {
+                    session.error(&call, name, "refused")?;
+                    continue;
+                }
                 let mut decoder = Decoder::new(&call.body, call.endian);
                 let (target, property) = (decoder.string(), decoder.string());
                 let (Ok(target), Ok(property)) = (target, property) else {
@@ -320,6 +339,7 @@ pub struct FakeBus {
     stop: Arc<AtomicBool>,
     calls: Arc<Mutex<Vec<String>>>,
     connections: Arc<AtomicUsize>,
+    units: SharedUnits,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -359,14 +379,45 @@ impl FakeBus {
                 }
             })
         };
-        Ok(Self { path: socket.to_owned(), stop, calls, connections, thread: Some(thread) })
+        Ok(Self {
+            path: socket.to_owned(),
+            stop,
+            calls,
+            connections,
+            units: shared_units(Vec::new()),
+            thread: Some(thread),
+        })
     }
 
     pub fn systemd(socket: &Path, units: Vec<FakeUnit>) -> io::Result<Self> {
-        Self::spawn(socket, move |session| {
+        let shared = shared_units(units);
+        let served = Arc::clone(&shared);
+        let mut bus = Self::spawn(socket, move |session| {
             session.handshake()?;
-            serve_systemd(session, &units)
-        })
+            serve_systemd(session, &served)
+        })?;
+        bus.units = shared;
+        Ok(bus)
+    }
+
+    pub fn systemd_refusing_properties(
+        socket: &Path,
+        units: Vec<FakeUnit>,
+        error: &str,
+    ) -> io::Result<Self> {
+        let shared = shared_units(units);
+        let served = Arc::clone(&shared);
+        let error = error.to_owned();
+        let mut bus = Self::spawn(socket, move |session| {
+            session.handshake()?;
+            serve_systemd_refusing(session, &served, Some(&error))
+        })?;
+        bus.units = shared;
+        Ok(bus)
+    }
+
+    pub fn update_units(&self, change: impl FnOnce(&mut Vec<FakeUnit>)) {
+        change(&mut lock(&self.units));
     }
 
     pub fn path(&self) -> &Path {

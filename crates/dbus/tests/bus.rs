@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use sysora_dbus::fake::{FakeBus, FakeUnit, Session, serve_systemd};
+use sysora_dbus::fake::{FakeBus, FakeUnit, Session, serve_systemd, shared_units};
 use sysora_dbus::systemd::{self, PropertyFailure};
 use sysora_dbus::{Call, Connection, ConnectionSettings, DbusError};
 
@@ -403,7 +403,7 @@ fn serving_stops_when_the_client_closes() {
     let directory = tempfile::tempdir().unwrap();
     let bus = FakeBus::spawn(&socket(&directory), |session| {
         session.handshake()?;
-        serve_systemd(session, &[])
+        serve_systemd(session, &shared_units(Vec::new()))
     })
     .unwrap();
     {
