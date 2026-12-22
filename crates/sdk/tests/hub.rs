@@ -90,6 +90,8 @@ fn an_operator_client_reads_its_own_tenant_over_mutual_tls_and_no_other() {
     let fleet = fleet(2);
     let address = fleet.env.operator_address();
     let client = Client::remote_from_file(&address, "localhost", &fleet.operator).unwrap();
+    assert_eq!(client.credential_tenant(), Some("acme"));
+    assert_eq!(client.tenant(), None);
     let shown = format!("{client:?}");
     assert!(shown.contains("Remote") && shown.contains("acme"), "{shown}");
     for secret in ["PRIVATE", "BEGIN", "CERTIFICATE", "key:"] {

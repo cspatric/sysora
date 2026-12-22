@@ -9,7 +9,7 @@ A typed, bounded and read-only client of the [Sysora Hub](../../docs/hub.md) rea
 | The Unix socket of the Hub, local only | `Client::unix(path, tenant)` | One tenant that the caller names. The socket itself can read every tenant, so only a user who may use it can build this client |
 | The operator listener over mutual TLS 1.3 | `Client::remote(address, server_name, identity)` or `Client::remote_from_file` | The tenant of the operator credential. The Hub takes it from the credential row and answers 403 for another one |
 
-The TLS stack is the one of `sysora-transport`: the Hub is trusted only through the pin in the identity, and the client certificate is the identity. Nothing prints, logs or stores a credential, and `Debug` output of a client shows the fingerprint of the certificate and never the key.
+The TLS stack is the one of `sysora-transport`: the Hub is trusted only through the pin in the identity, and the client certificate is the identity. Nothing prints, logs or stores a credential, and `Debug` output of a client shows the fingerprint of the certificate and never the key. `credential_tenant` returns the tenant that the identity file names, for display; the Hub decides which tenant a request reads.
 
 ```rust,no_run
 use sysora_sdk::{Client, IncidentQuery};

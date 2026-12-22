@@ -111,6 +111,14 @@ impl Client {
     }
 
     #[must_use]
+    pub fn credential_tenant(&self) -> Option<&str> {
+        match &self.target {
+            Target::Remote { identity, .. } => Some(identity.info().tenant.as_str()),
+            Target::Unix { .. } => None,
+        }
+    }
+
+    #[must_use]
     pub fn target(&self) -> &Target {
         &self.target
     }
