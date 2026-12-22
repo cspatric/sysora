@@ -259,7 +259,7 @@ $ sysora reason eval runs/ --format json
 $ sysora reason eval runs/ --provider local-model
 ```
 
-The first two score the two baselines. The third also runs the Reasoner through a configured provider, and it sends case file content derived from the recordings to that provider. The model arm is the experiment, and it was not run: the machine that built this had no model that the project may use, so the model arm was only exercised in tests, with a scripted provider. Every number below is for the two arms that need no model.
+The first two score the two baselines. The third also runs the Reasoner through a configured provider, and it sends case file content derived from the recordings to that provider. The model arm is the experiment, and it was not run: the machine that built this had no model that the project may use, so the model arm was only exercised in tests, with a scripted provider and, through the command, with a local test server. Every number below is for the two arms that need no model.
 
 ### How a case is made
 
