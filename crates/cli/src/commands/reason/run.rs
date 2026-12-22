@@ -11,8 +11,8 @@ use sysora_harness::SessionStore;
 use sysora_policy::{Engine, FsResolver, PolicyStore, Trust};
 use sysora_provider::Cancel;
 use sysora_reasoner::{
-    DryRun, Environment, ModelHandle, Reasoner, Report, Role, Status, TOOL_PROBE_RUN,
-    default_engine, dry_run, redactor,
+    DryRun, Environment, Export, ModelHandle, Reasoner, Report, Role, Status, TOOL_PROBE_RUN,
+    append_trajectory, default_engine, dry_run, redactor, trajectory_line,
 };
 use sysora_telemetry::Timestamp;
 use sysora_tool::{CancelToken, SystemClock};
@@ -158,6 +158,38 @@ fn finish(report: &Report, format: Format, out: &mut dyn Write) -> Result<Outcom
     })
 }
 
+fn export(
+    args: &ReasonArgs,
+    config: &Config,
+    role: &Role,
+    report: &Report,
+    locations: &Locations,
+    out: &mut dyn Write,
+) -> Result<(), CliError> {
+    let (Some(path), Some(source)) = (&args.export_trajectory, args.trajectory_source) else {
+        return Ok(());
+    };
+    let store =
+        SessionStore::new(args.sessions_dir.clone().unwrap_or_else(|| locations.sessions_dir()));
+    let opened = store
+        .open(&report.session)
+        .map_err(|error| fail(format!("cannot read the session back: {error}")))?;
+    let export = Export {
+        report,
+        state: &opened.state,
+        role,
+        source: source.source(),
+        terms: args.trajectory_terms.terms(),
+        created_at: Timestamp::now(),
+    };
+    let line = trajectory_line(&export, &redactor(&config.privacy).map_err(fail)?).map_err(fail)?;
+    append_trajectory(path, &line).map_err(fail)?;
+    if args.format == Format::Text {
+        writeln!(out, "trajectory appended to {}", path.display())?;
+    }
+    Ok(())
+}
+
 fn logs(config: &Config) -> Vec<PathBuf> {
     config.investigation.log_files.iter().map(Into::into).collect()
 }
@@ -173,6 +205,7 @@ pub(super) fn execute(
     let config = &context.config;
     let case = source::load(args, config)?;
     let role = role(args)?;
+    let exported = role.clone();
     let redactor = redactor(&config.privacy).map_err(fail)?;
     if args.dry_run {
         let dry = dry_run(&role, &redactor, &case).map_err(fail)?;
@@ -202,5 +235,7 @@ pub(super) fn execute(
         report
     })
     .map_err(fail)?;
-    finish(&report, args.format, out)
+    let outcome = finish(&report, args.format, out)?;
+    export(args, config, &exported, &report, locations, out)?;
+    Ok(outcome)
 }

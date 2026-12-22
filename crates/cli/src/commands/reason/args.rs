@@ -1,6 +1,8 @@
 use std::path::PathBuf;
 
-use clap::{Args, ValueEnum, ValueHint};
+use clap::{Args, Subcommand, ValueEnum, ValueHint};
+
+use sysora_reasoner::{Source, Terms};
 
 use crate::args::Format;
 
@@ -12,13 +14,78 @@ pub enum SourceChoice {
 }
 
 impl SourceChoice {
-    pub const fn name(self) -> &'static str {
+    pub const fn source(self) -> Source {
         match self {
-            Self::Lab => "lab",
-            Self::Real => "real",
-            Self::Synthetic => "synthetic",
+            Self::Lab => Source::Lab,
+            Self::Real => Source::Real,
+            Self::Synthetic => Source::Synthetic,
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum TermsChoice {
+    OpenWeightsPermissive,
+    OpenWeightsRestricted,
+    HostedForbidsTraining,
+    OperatorOwn,
+    Unknown,
+}
+
+impl TermsChoice {
+    pub const fn terms(self) -> Terms {
+        match self {
+            Self::OpenWeightsPermissive => Terms::OpenWeightsPermissive,
+            Self::OpenWeightsRestricted => Terms::OpenWeightsRestricted,
+            Self::HostedForbidsTraining => Terms::HostedForbidsTraining,
+            Self::OperatorOwn => Terms::OperatorOwn,
+            Self::Unknown => Terms::Unknown,
+        }
+    }
+}
+
+#[derive(Debug, Args)]
+#[command(args_conflicts_with_subcommands = true, subcommand_negates_reqs = true)]
+pub struct ReasonCommand {
+    #[command(subcommand)]
+    pub subcommand: Option<ReasonSubcommand>,
+    #[command(flatten)]
+    pub run: ReasonArgs,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ReasonSubcommand {
+    #[command(
+        about = "Score the baselines on Lab recordings, and the model when a provider is given"
+    )]
+    Eval(EvalArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct EvalArgs {
+    #[arg(
+        value_name = "RUNS",
+        required = true,
+        num_args = 1..,
+        value_hint = ValueHint::DirPath,
+        help = "Lab run directories, or directories that hold them"
+    )]
+    pub runs: Vec<PathBuf>,
+    #[arg(
+        long,
+        value_name = "FILE",
+        value_hint = ValueHint::FilePath,
+        help = "An answer key to use instead of the one built into the binary"
+    )]
+    pub key: Option<PathBuf>,
+    #[arg(
+        long,
+        value_name = "NAME",
+        help = "Also run the model arm through this provider: case file content derived from the recordings is sent to it"
+    )]
+    pub provider: Option<String>,
+    #[arg(long, value_enum, default_value_t = Format::Text, help = "Output format")]
+    pub format: Format,
 }
 
 #[derive(Debug, Args)]
@@ -26,10 +93,11 @@ impl SourceChoice {
 pub struct ReasonArgs {
     #[arg(
         value_name = "CASE",
+        required = true,
         value_hint = ValueHint::FilePath,
         help = "A case file, or the id of an incident whose case file the agent wrote"
     )]
-    pub case: String,
+    pub case: Option<String>,
     #[arg(long, value_enum, default_value_t = Format::Text, help = "Output format")]
     pub format: Format,
     #[arg(
@@ -97,6 +165,15 @@ pub struct ReasonArgs {
         help = "Where the case comes from, recorded in the trajectory: lab, real or synthetic"
     )]
     pub trajectory_source: Option<SourceChoice>,
+    #[arg(
+        long,
+        value_enum,
+        value_name = "TERMS",
+        default_value_t = TermsChoice::Unknown,
+        requires = "export_trajectory",
+        help = "The terms of the model that wrote the session; unknown keeps it out of training"
+    )]
+    pub trajectory_terms: TermsChoice,
     #[cfg(feature = "hub")]
     #[arg(
         long,

@@ -1,6 +1,7 @@
 #![cfg(feature = "reasoner")]
 #![allow(clippy::unwrap_used, clippy::panic)]
 
+use std::fmt::Write as _;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
@@ -345,4 +346,198 @@ fn a_provider_that_answers_nonsense_ends_in_an_escalation_not_a_diagnosis() {
     assert!(
         value["diagnosis"].is_null() || value["escalation"]["unverified_diagnosis"] == json!(false)
     );
+}
+
+fn lab_run(root: &Path, name: &str, mechanism: Option<&str>) -> PathBuf {
+    let directory = root.join(name);
+    std::fs::create_dir_all(&directory).unwrap();
+    let series = [
+        ("mem.total_bytes", "{}", 8_589_934_592.0),
+        ("mem.available_bytes", "{}", 6_442_450_944.0),
+        ("cpu.procs_running", "{}", 1.0),
+        ("cpu.cores", "{}", 4.0),
+        ("pressure.some_avg10", "{\"resource\":\"cpu\"}", 0.0),
+        ("pressure.some_avg10", "{\"resource\":\"memory\"}", 0.5),
+        ("pressure.some_avg10", "{\"resource\":\"io\"}", 0.0),
+        ("cgroup.memory_current_bytes", "{\"cgroup\":\"app/svc\"}", 990_000_000.0),
+        ("cgroup.memory_limit_bytes", "{\"cgroup\":\"app/svc\"}", 1_000_000_000.0),
+        ("cgroup.memory_limit_hits_total", "{\"cgroup\":\"app/svc\"}", 12.0),
+        ("cgroup.memory_oom_kills_total", "{\"cgroup\":\"app/svc\"}", 1.0),
+        ("cgroup.pressure_some_avg10", "{\"cgroup\":\"app/svc\",\"resource\":\"memory\"}", 40.0),
+    ];
+    let mut trace = String::from("{\"trace\":\"header\",\"schema\":1}\n");
+    for (id, (metric, labels, _)) in series.iter().enumerate() {
+        let _ = writeln!(
+            trace,
+            "{{\"trace\":\"series\",\"id\":{id},\"metric\":\"{metric}\",\"labels\":{labels}}}"
+        );
+    }
+    let values: Vec<String> =
+        series.iter().enumerate().map(|(id, (_, _, value))| format!("[{id},{value}]")).collect();
+    let _ =
+        writeln!(trace, "{{\"trace\":\"tick\",\"at\":10000,\"values\":[{}]}}", values.join(","));
+    std::fs::write(directory.join("trace.jsonl"), trace).unwrap();
+    let mut timeline =
+        String::from("schema = 1\n[tolerance]\nbefore_seconds = 5\nafter_seconds = 60\n");
+    if let Some(mechanism) = mechanism {
+        let _ = write!(
+            timeline,
+            "[[fault]]\nid = \"f1\"\nmechanism = \"{mechanism}\"\nonset = 8000\nend = 20000\n"
+        );
+    }
+    std::fs::write(directory.join("timeline.toml"), timeline).unwrap();
+    std::fs::write(
+        directory.join("alerts.jsonl"),
+        "{\"record\":\"finding\",\"at\":10000,\"rule\":\"r\",\"domain\":\"memory\",\"phase\":\"raised\",\"metric\":\"m\",\"labels\":{\"cgroup\":\"app/svc\"}}\n",
+    )
+    .unwrap();
+    directory
+}
+
+#[test]
+fn the_evaluation_scores_the_baselines_on_recordings_and_says_the_model_arm_was_not_run() {
+    let home = tempfile::tempdir().unwrap();
+    let providers = home.path().join("providers.toml");
+    let runs = home.path().join("runs");
+    lab_run(&runs, "run-a", Some("memory_pressure"));
+    lab_run(&runs, "run-b", None);
+    let output = sysora(home.path(), &providers, &["reason", "eval", runs.to_str().unwrap()]);
+    assert_eq!(code(&output), 0, "{}", text(&output));
+    let shown = text(&output);
+    assert!(shown.contains("2 runs, 2 investigated, 0 skipped"), "{shown}");
+    assert!(shown.contains("arm raw_case_dump"), "{shown}");
+    assert!(shown.contains("arm cheapest_first"), "{shown}");
+    assert!(shown.contains("not run") && shown.contains("--provider"), "{shown}");
+    assert!(!shown.contains(runs.to_str().unwrap()), "{shown}");
+    assert!(!providers.exists());
+    let json = sysora(
+        home.path(),
+        &providers,
+        &["reason", "eval", runs.to_str().unwrap(), "--format", "json"],
+    );
+    let value: Value = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!(value["arms"][0]["name"], json!("raw_case_dump"));
+    assert_eq!(value["arms"][0]["groups"]["observable_fault"]["correct"], json!(1));
+    assert_eq!(value["arms"][0]["groups"]["control"]["cases"], json!(1));
+    assert_eq!(value["arms"][2]["ran"], json!(false));
+    assert_eq!(value["cases"], json!(2));
+}
+
+#[test]
+fn an_evaluation_with_a_provider_that_is_not_configured_sends_nothing_and_fails() {
+    let home = tempfile::tempdir().unwrap();
+    let providers = home.path().join("providers.toml");
+    let runs = home.path().join("runs");
+    lab_run(&runs, "run-a", Some("memory_pressure"));
+    let output = sysora(
+        home.path(),
+        &providers,
+        &["reason", "eval", runs.to_str().unwrap(), "--provider", "nowhere"],
+    );
+    assert_eq!(code(&output), 1, "{}", text(&output));
+    assert!(text(&output).contains("nowhere"), "{}", text(&output));
+}
+
+#[test]
+fn an_evaluation_without_runs_or_with_a_bad_key_is_an_error() {
+    let home = tempfile::tempdir().unwrap();
+    let providers = home.path().join("providers.toml");
+    let empty = home.path().join("empty");
+    std::fs::create_dir_all(&empty).unwrap();
+    let none = sysora(home.path(), &providers, &["reason", "eval", empty.to_str().unwrap()]);
+    assert_eq!(code(&none), 1, "{}", text(&none));
+    assert!(text(&none).contains("no Lab run"), "{}", text(&none));
+    let runs = home.path().join("runs");
+    lab_run(&runs, "run-a", None);
+    let key = home.path().join("key.toml");
+    std::fs::write(&key, "schema = 9\n").unwrap();
+    let bad = sysora(
+        home.path(),
+        &providers,
+        &["reason", "eval", runs.to_str().unwrap(), "--key", key.to_str().unwrap()],
+    );
+    assert_eq!(code(&bad), 1, "{}", text(&bad));
+}
+
+#[test]
+fn the_reason_command_still_needs_a_case_and_the_trajectory_options_need_each_other() {
+    let home = tempfile::tempdir().unwrap();
+    let providers = home.path().join("providers.toml");
+    let nothing = sysora(home.path(), &providers, &["reason"]);
+    assert_eq!(code(&nothing), 2, "{}", text(&nothing));
+    let case = case_file(home.path(), "none");
+    let no_source = sysora(
+        home.path(),
+        &providers,
+        &["reason", case.to_str().unwrap(), "--export-trajectory", "out.jsonl"],
+    );
+    assert_eq!(code(&no_source), 2, "{}", text(&no_source));
+    let no_export = sysora(
+        home.path(),
+        &providers,
+        &["reason", case.to_str().unwrap(), "--trajectory-terms", "operator-own"],
+    );
+    assert_eq!(code(&no_export), 2, "{}", text(&no_export));
+}
+
+#[test]
+fn a_session_can_be_exported_as_a_redacted_trajectory_record() {
+    let home = tempfile::tempdir().unwrap();
+    let providers = home.path().join("providers.toml");
+    let proposal = json!({
+        "schema": 1,
+        "summary": "The control group sits at its memory limit.",
+        "confidence": "high",
+        "hypotheses": [{
+            "mechanism": "memory_cgroup_limit",
+            "belief": 0.7,
+            "explanation": "memory use is at the limit of the group",
+            "supporting": ["fact:cgroup_memory_near_limit"],
+            "contradicting": [],
+            "falsifiers": []
+        }],
+        "quotes": [{"evidence": "case:summary", "name": "leading_belief", "value": 0.62}],
+        "unknowns": ["what grew the memory"],
+        "not_examined": []
+    });
+    let action = json!({"tool": "finish", "arguments": {"answer": proposal.to_string()}});
+    let completion = json!({
+        "choices": [{"message": {"role": "assistant", "content": action.to_string()}, "finish_reason": "stop"}],
+        "usage": {"prompt_tokens": 400, "completion_tokens": 80}
+    });
+    configure(home.path(), &providers, &serve(completion.to_string()));
+    let audit = audit(home.path(), &providers);
+    let case = case_file(home.path(), "peer 192.0.2.7 mail ops@example.com");
+    let file = home.path().join("trajectories.jsonl");
+    let output = reason(
+        home.path(),
+        &providers,
+        &case,
+        &audit,
+        &[
+            "--no-probes",
+            "--export-trajectory",
+            file.to_str().unwrap(),
+            "--trajectory-source",
+            "synthetic",
+            "--trajectory-terms",
+            "operator-own",
+        ],
+    );
+    assert_eq!(code(&output), 0, "{}", text(&output));
+    let written = std::fs::read_to_string(&file).unwrap();
+    assert_eq!(written.lines().count(), 1);
+    let record: Value = serde_json::from_str(written.trim_end()).unwrap();
+    assert_eq!(record["identity"]["role"], json!("reasoner"));
+    assert_eq!(record["outcomes"]["verified"], json!(true));
+    assert_eq!(record["outcomes"]["verifier_verdict"], json!("accept"));
+    assert_eq!(record["provenance"]["producer"]["terms"], json!("operator-own"));
+    assert_eq!(record["provenance"]["incident"]["source"], json!("synthetic"));
+    assert_eq!(record["redaction"]["applied"], json!(true));
+    for secret in [KEY, "192.0.2.7", "ops@example.com"] {
+        assert!(!written.contains(secret), "{secret} reached the trajectory");
+    }
+    let mode =
+        std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&file).unwrap().permissions());
+    assert_eq!(mode & 0o777, 0o600);
 }

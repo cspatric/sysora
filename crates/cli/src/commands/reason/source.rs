@@ -31,30 +31,33 @@ fn looks_like_a_path(argument: &str) -> bool {
 }
 
 #[cfg(feature = "hub")]
-fn from_hub(args: &ReasonArgs, tenant: &str, host: &str) -> Result<CaseFile, CliError> {
+fn from_hub(args: &ReasonArgs, case: &str, tenant: &str, host: &str) -> Result<CaseFile, CliError> {
     let client = crate::args::HubClientArgs {
         hub_config: args.hub_config.clone(),
         socket: args.hub_socket.clone(),
         format: crate::args::Format::Json,
     };
-    let content = super::super::hub::case_content(&client, tenant, host, &args.case)?;
+    let content = super::super::hub::case_content(&client, tenant, host, case)?;
     parse(&content.to_string(), "the Hub case file")
 }
 
 pub(super) fn load(args: &ReasonArgs, config: &Config) -> Result<CaseFile, CliError> {
+    let Some(case) = args.case.as_deref() else {
+        return Err(fail("a case file or an incident id is needed"));
+    };
     #[cfg(feature = "hub")]
     if let (Some(tenant), Some(host)) = (&args.hub_tenant, &args.hub_host) {
-        return from_hub(args, tenant, host);
+        return from_hub(args, case, tenant, host);
     }
-    let path = Path::new(&args.case);
+    let path = Path::new(case);
     if path.is_file() {
         return from_file(path);
     }
-    if looks_like_a_path(&args.case) {
+    if looks_like_a_path(case) {
         return Err(fail(format!("{} is not a file", path.display())));
     }
     let directory = &config.investigation.cases_dir;
-    sysora_agent::cases::latest(directory, &args.case).ok_or_else(|| {
-        fail(format!("no case file of the incident `{}` is in {}", args.case, directory.display()))
+    sysora_agent::cases::latest(directory, case).ok_or_else(|| {
+        fail(format!("no case file of the incident `{case}` is in {}", directory.display()))
     })
 }
