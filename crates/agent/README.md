@@ -119,6 +119,8 @@ The agent opens the pack in `models.dir`, verifies every digest, loads what fits
 
 `AgentBuilder::sink` and `AgentBuilder::observer` add your own sinks and observers next to the built-in ones. A custom observer is scheduled, isolated and reported like any other: it shows up in the status file, its findings open incidents, and three panics in a row disable it without stopping the agent.
 
+`AgentBuilder::outbound` installs an `Outbound`, an optional hook that the agent calls once per round to ask whether a status report is due (`status_due`, then `status` with the same report as `sysora status --json`) and with each case file an investigation finished (`case_file`, after the file was written to disk). Every method has an empty default and the agent does nothing for a hook that is not installed, so a build without one has no extra thread, memory or dependency. A hook must only enqueue: it runs inside the round. `sysora-uplink` implements it to send the two documents to a Hub, see [ADR 0063](../../docs/adr/0063-the-agent-sends-status-and-case-files-through-an-outbound-hook.md). The `[hub]` keys `send_status`, `status_period` and `send_cases` are in the [configuration](../../docs/configuration.md#hub).
+
 `examples/custom_observer.rs` is a complete program with an observer and a sink. It runs three rounds against the host it is started on:
 
 ```console
