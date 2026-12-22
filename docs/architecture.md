@@ -44,13 +44,14 @@ The v0.1 release line builds the per-host part of the first diagram, up to the s
 | eBPF, journald and runtime collectors | Conceptual. eBPF is not built because the build environment cannot compile and load a program, see [ADR 0027](adr/0027-ebpf-not-built-until-it-can-be-compiled-and-run.md) | |
 | Optional collectors for kernel log, network depth, units, hardware, HTTP checks and Git metadata, and event-driven sources | Opt-in through `collectors.optional`. The event sources are a library that the agent does not start yet | `collectors` |
 | Redaction, log fingerprints, adaptive sampling, egress policy | Implemented (`[privacy]`, `[sampling]`, `sysora redact`) and measured on a synthetic corpus only | `crates/redact` |
-| Hub, framed protocol over mTLS, bounded spool, embedded store | Implemented behind the `uplink` and `hub` cargo features, see [the Hub](hub.md). Not built: gRPC (rejected in [ADR 0040](adr/0040-hub-wire-protocol.md)), the read API over the network, horizontal scaling | `crates/protocol`, `crates/transport`, `crates/spool`, `crates/uplink`, `crates/hub` |
+| Hub, framed protocol over mTLS, bounded spool, embedded store | Implemented behind the `uplink` and `hub` cargo features, see [the Hub](hub.md). The agent can send its status and case files (off by default), and operators read one tenant over a second mutual-TLS listener. Not built: gRPC (rejected in [ADR 0040](adr/0040-hub-wire-protocol.md)), the local API over the network, a Hub authority for the executor, horizontal scaling | `crates/protocol`, `crates/transport`, `crates/spool`, `crates/uplink`, `crates/hub` |
+| Notifications, OpenTelemetry export | Implemented as optional Hub features `notify` and `otel` (webhook, Slack, Teams, PagerDuty; OTLP/HTTP JSON), see [the Hub](hub.md#notifications). Not built: email, an OTLP sink in the agent, export of host series, and proof of delivery to the real services | `crates/notify`, `crates/otel` |
 | Entity graph, typed read-only probes and a bounded on-host investigation of open incidents | Implemented, off by default. The E9 criterion on cost is not met, see [investigation](investigation.md) | `crates/graph`, `crates/probes`, `crates/cognition` |
 | Hub-side investigation orchestrator, Reasoner, Verifier model | Conceptual. The harness has a version 1 verifier as a library | |
 | Policy engine, typed tools, audit chain, harness, restricted executor | Built as libraries behind the `harness` feature, not wired into the agent. The executor has four actions with dry run and rollback, and nothing acts until the operator writes a policy file, see [security](security.md#built-so-far) | `crates/policy`, `crates/tool`, `crates/audit`, `crates/harness`, `crates/executor` |
 | Model providers and credential references | Built behind the `intelligence` feature: OpenAI-compatible endpoints, Ollama, Anthropic, Bedrock and a supervised GGUF server. No adapter ran against a real service | `crates/provider*`, `crates/secret`, `crates/intelligence` |
 | Code intelligence, sandbox, MCP | Built behind the `code`, `sandbox` and `mcp` features, see [sandbox](sandbox.md) | `crates/code`, `crates/sandbox`, `crates/mcp` |
-| Console, SDK, notifications | Conceptual. Notifications and the OpenTelemetry sink were planned for M10 and are not built | |
+| Console, SDK | Conceptual | |
 | Lab | `sysora-lab` injects the faults of a catalog of 22, 20 of them runnable on a laptop, with unprivileged mechanisms, on a host that is marked disposable, records each run and writes its fault timeline. Two older scripts remain. Two faults of the catalog cannot run on the development laptop, and the virtual machine environments are Conceptual | `crates/lab`, `bench`, `scripts` |
 | Bench | The benchmark definition, the baselines B0 to B3 and B7, the metrics, the report generator and the overhead check are built, and a short campaign on one laptop was run. No result exists for the held-out splits or for another host | `bench`, `crates/lab`, `ml/` |
 | Trained models beyond the first pack | The reference architectures, the versioned feature specification, the pack schema 2 and shadow mode are built, see [models](models.md). The SFT, QLoRA and DPO entry points exist and were tested only on tiny synthetic data, and the torch training never ran. No model beyond the first pack is trained | `ml/`, `crates/models` |
@@ -111,7 +112,7 @@ Sysora must work end to end **without Grafana, Prometheus, an OpenTelemetry Coll
 | Storage | Prometheus TSDB, Loki, Elasticsearch | Agent: in-memory ring buffer + bounded spool. Hub: embedded store (SQLite for incidents and metadata, Parquet for evidence and rollups) |
 | Detection and alerting | Alertmanager rules, Grafana alerts | Micro-agents and statistical detectors on the host; deduplication and correlation in the Hub |
 | Dashboards | Grafana | **Sysora Console** served by the Hub, and the CLI (`sysora status`, `sysora incidents`) |
-| Notifications | Alertmanager | Webhooks, Slack, Teams, email (all optional) |
+| Notifications | Alertmanager | Webhooks, Slack, Teams and PagerDuty, optional and off by default; email is not supported |
 | Diagnosis | A human reading dashboards | Investigation orchestrator with typed read-only tools, plus an optional LLM |
 
 Notes:
@@ -182,7 +183,7 @@ Where the policy engine is enforced (Hub only, host only, or both) is an **open 
 | **Sysora Predictor** | Temporal model for failure and time-to-event prediction. | Conceptual as a model. The forecast detector gives a statistical time-to-limit estimate today. |
 | **Sysora Reasoner / Cortex** | Specialized LLM (1.5B–4B) for diagnosis and tool calling. Has no authority of its own. | Conceptual. |
 | **Sysora Verifier** | Classifier estimating the success chance or risk of a proposed action. Does not replace deterministic policy, tests or approval. | Conceptual as a model. The harness has a version 1 verifier as a library. |
-| **Sysora Hub** | Gateway, cross-host correlation, investigation orchestration. | Partly built behind the `hub` feature: the transport, the store and the read API. Correlation and investigation orchestration are Conceptual. |
+| **Sysora Hub** | Gateway, cross-host correlation, investigation orchestration. | Partly built behind the `hub` feature: the transport, the store, the local and the operator read APIs, notifications and OpenTelemetry export. Correlation and investigation orchestration are Conceptual. |
 | **Sysora Lab** | Isolated, reproducible fault-injection environment that produces labeled data. | Partly built: `sysora-lab` injects 20 faults of a catalog of 22 with unprivileged mechanisms on a host that is marked disposable, and records labeled runs. Two scripts remain. The virtual machine environments are Conceptual. |
 | **Sysora Bench** | Benchmark suite and methodology. | Partly built: the definition, five baselines, the metrics and the report exist and one laptop campaign was run, see [bench.md](bench.md). The held-out splits and other hosts are Conceptual. |
 | **Sysora SDK / Console** | Subscribe to predictions and incidents; inspect evidence, risk, action and before/after history. | Conceptual. |
@@ -314,12 +315,15 @@ Every tool limits scope, time window, data volume and tokens. Logs and file cont
 
 ## The Hub
 
-The transport, identity, resilience and store parts below are implemented and described in [the Hub](hub.md). Correlation, reuse and the LLM options are Conceptual.
+The transport, identity, resilience, store, producer, reader and outbound parts below are implemented and described in [the Hub](hub.md). Correlation, reuse and the LLM options are Conceptual.
 
 - **Transport:** a framed Protobuf-wire protocol over mutual TLS 1.3, outbound from the agent ([ADR 0040](adr/0040-hub-wire-protocol.md)). gRPC was measured and not chosen.
 - **Identity:** per-host certificates from the Hub's own CA, one-time enrollment, revocation, renewal and tenant isolation ([ADR 0041](adr/0041-hub-credentials-and-enrollment.md)).
 - **Resilience:** a bounded on-disk spool, idempotent retries with deduplication on `(host, boot_id, seq)`, bounded queues. Batches are not compressed.
 - **Store:** SQLite, a tenant in every key, retention and quotas ([ADR 0042](adr/0042-hub-store.md)).
+- **Producers:** an agent can also send its status snapshot and the case files of finished investigations, through an optional `Outbound` hook that adds no thread and no memory when it is off ([ADR 0063](adr/0063-the-agent-sends-status-and-case-files-through-an-outbound-hook.md)).
+- **Readers:** a local Unix-socket API for the administrator and a second listener, off by default, where an operator with a client certificate reads one tenant ([ADR 0065](adr/0065-operators-read-the-hub-over-a-second-listener.md)).
+- **Outbound, optional:** notifications (webhook, Slack, Teams, PagerDuty) and OpenTelemetry export, in the crates `sysora-notify` and `sysora-otel`, linked into the Hub only with the `notify` and `otel` features, on the HTTP client of the model providers ([ADR 0064](adr/0064-notifications-and-opentelemetry-export-are-optional-hub-features.md)). The agent never depends on them.
 - **Correlation:** windows, deploys and cross-machine dependencies; group alerts with the same cause.
 - **Reuse:** consult similar past investigations without assuming the cause is identical.
 - **LLM options:** a local central endpoint (llama.cpp), an endpoint you run, an explicitly configured external API, or no LLM. The Reasoner is configured on the Hub only; agents never contact it ([ADR 0006](adr/0006-ship-small-models-with-the-install.md)).
