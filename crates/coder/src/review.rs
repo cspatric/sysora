@@ -702,6 +702,8 @@ mod tests {
             &ReviewOptions::default(),
         );
         assert!(found.has(Rule::Secret));
+        assert!(!found.passed());
+        assert!(found.blocking().iter().any(|finding| finding.rule == Rule::Secret));
         let json = serde_json::to_string(&found).unwrap();
         assert!(!json.contains(&token));
         let begin = format!("{}{}", "-----BEGIN ", "PRIVATE KEY-----");
@@ -736,6 +738,26 @@ mod tests {
         let found =
             review(&sysora_code::Patch { files: Vec::new() }, None, &ReviewOptions::default());
         assert!(found.has(Rule::EmptyPatch));
+    }
+
+    #[test]
+    fn a_patch_that_only_applies_with_an_offset_is_not_clean() {
+        let directory = tempfile::tempdir().unwrap();
+        let base = WorkspaceRoot::create(&directory.path().join("base")).unwrap();
+        base.write_file(
+            &RelativePath::parse("src/a.rs").unwrap(),
+            b"first\nsecond\nfn a() {}\ntail\n",
+            false,
+            WriteMode::CreateNew,
+        )
+        .unwrap();
+        let patch = parse_patch(
+            modify("src/a.rs", &["fn a() {}"], &["fn b() {}"]).as_bytes(),
+            &PatchLimits::default(),
+        )
+        .unwrap();
+        let finding = applies_cleanly(&patch, &base, &PatchLimits::default()).unwrap();
+        assert_eq!(finding.rule, Rule::DoesNotApply);
     }
 
     #[test]

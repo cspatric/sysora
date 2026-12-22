@@ -1,8 +1,12 @@
 use std::sync::Arc;
 
 use serde_json::{Value, json};
-use sysora_code::{RelativePath, WorkspaceRoot, WriteMode};
-use sysora_tool::{CancelToken, Capability, Handle, Scope, ToolError};
+use sysora_code::{
+    ApplyOptions, PatchLimits, RelativePath, WorkspaceRoot, WriteMode, apply_patch, parse_patch,
+};
+use sysora_tool::{
+    CancelToken, Capability, Execution, Handle, ManualClock, Scope, Tool, ToolError,
+};
 
 use super::{Blame, DiffShow, Outline, PatchApply, ReadFile, Search, Symbols, TestsList, TestsRun};
 use crate::copy::CopyLimits;
@@ -315,6 +319,62 @@ fn patch_apply_refuses_unsafe_targets_before_touching_anything() {
         fixture.shared.workspace.tree().read_file(&rel("src/value.txt"), 100).unwrap(),
         b"bad\n"
     );
+}
+
+#[test]
+fn patch_apply_checks_the_grant_itself_when_no_registry_stands_in_front() {
+    let fixture = demo();
+    let handle = handle_for(&Role::coder());
+    let apply = PatchApply::new(Arc::clone(&fixture.shared));
+    let before = fixture.shared.workspace.current_digest().unwrap();
+    let manifest = "--- a/Cargo.toml\n+++ b/Cargo.toml\n@@ -1,2 +1,3 @@\n [package]\n name = \"demo\"\n+version = \"2\"\n";
+    let mode = "diff --git a/src/value.txt b/src/value.txt\nold mode 100644\nnew mode 100755\n";
+    let wanted_in_each = [
+        (manifest, "the grant does not allow changing it"),
+        (mode, "the grant does not allow changing executable bits"),
+    ];
+    for (patch, wanted) in wanted_in_each {
+        let arguments = json!({ "patch": patch });
+        let clock = ManualClock::new(1);
+        let execution =
+            Execution { call: "c", arguments: &arguments, handle: &handle, clock: &clock };
+        let message = denied(apply.execute(&execution));
+        assert!(message.contains(wanted), "{message}");
+    }
+    assert_eq!(fixture.shared.workspace.current_digest().unwrap(), before);
+}
+
+#[test]
+fn hunks_that_overlap_or_are_out_of_order_are_refused_and_adjacent_ones_are_not() {
+    let overlapping = "--- a/src/value.txt\n+++ b/src/value.txt\n@@ -1,2 +1,2 @@\n-a\n-b\n+A\n+B\n@@ -2,2 +2,2 @@\n-b\n-c\n+B\n+C\n";
+    assert!(parse_patch(overlapping.as_bytes(), &PatchLimits::default()).is_err());
+    let behind_an_insertion = "--- a/src/value.txt\n+++ b/src/value.txt\n@@ -3,0 +4,1 @@\n+inserted\n@@ -3,1 +5,1 @@\n-three\n+THREE\n";
+    assert!(parse_patch(behind_an_insertion.as_bytes(), &PatchLimits::default()).is_err());
+    let adjacent = "--- a/src/value.txt\n+++ b/src/value.txt\n@@ -1,2 +1,2 @@\n-a\n-b\n+A\n+B\n@@ -3,2 +3,2 @@\n-c\n-d\n+C\n+D\n";
+    assert!(parse_patch(adjacent.as_bytes(), &PatchLimits::default()).is_ok());
+}
+
+#[test]
+fn a_hunk_found_above_its_stated_line_applies_with_a_negative_offset() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = WorkspaceRoot::create(&directory.path().join("tree")).unwrap();
+    let target = rel("src/a.txt");
+    root.write_file(&target, b"one\ntwo\nthree\nfour\nfive\n", false, WriteMode::CreateNew)
+        .unwrap();
+    let parsed = parse_patch(
+        b"--- a/src/a.txt\n+++ b/src/a.txt\n@@ -4,1 +4,1 @@\n-two\n+TWO\n",
+        &PatchLimits::default(),
+    )
+    .unwrap();
+    let options = ApplyOptions {
+        dry_run: false,
+        reverse: false,
+        max_offset: 5,
+        limits: PatchLimits::default(),
+    };
+    let report = apply_patch(&parsed, &root, &options).unwrap();
+    assert_eq!(report.files[0].offsets, vec![-2]);
+    assert_eq!(root.read_file(&target, 100).unwrap(), b"one\nTWO\nthree\nfour\nfive\n");
 }
 
 #[test]
