@@ -249,12 +249,151 @@ It is the same host, the same two faults and five runs of each. The rule was cha
 
 Not done yet: repeat the campaign on a host with no other work, and count incidents and not findings.
 
+## Forecast backtest
+
+`crates/observers/tests/backtest` scores the [forecasting core](observers.md#the-forecasting-core) on three kinds of data. It trains nothing and changes no default. It exists to say where a forecast can be trusted and where it cannot. It runs the shipped code, the same `trend::forecast` that `sysora predict` and the forecast rules call, through a real series store with the retention tiers, so a defect in the history or the tiers shows up in the numbers.
+
+Three methods are compared with the core. The linear fit is an ordinary least squares line through the same points, the trend of the first forecast rule, with no range and none of the gates of a rule. The last value is the forecast "the series stays where it is". The core runs as `auto`, which is the default, as `robust` alone and as `damped` alone. The truth is computed from the noise-free process that made the series, never from the observed values.
+
+### Synthetic series
+
+Nine classes of 400 cases each, with fixed seeds, so the run is reproducible. The history is 6 hours at one sample a minute, or 3 days at one sample every 5 minutes for the two daily classes, the noise is autocorrelated at 0.5, and the horizon is 24 hours. The time to the limit of the cases that fill is between 6 hours and 4 days, and between about 1 and 6 days for the daily cycle with a trend.
+
+| Class | What the series does |
+| --- | --- |
+| linear fill | Available bytes fall in a straight line to zero, with noise of 0.05% to 1% of the level. |
+| exponential growth | A percentage grows exponentially to 100. |
+| saturating | A percentage rises toward an asymptote of 55% to 95% and never reaches the limit. |
+| sawtooth with cleanup | A percentage climbs 3 to 12 points an hour and is cleaned up every 3 to 9 hours before it reaches 96%. |
+| daily cycle | A swing of 5 to 25 points around a mean, with a period of one day. It never reaches the limit. |
+| daily cycle with trend | The same swing, 4 to 12 points, on a line that reaches 100 in about 1 to 6 days. |
+| step, then flat | A step of 8 to 25 points, up or down, then flat. |
+| step, then climb | A step of 5 to 20 points, then a climb that reaches 100 inside 6 hours to 4 days. |
+| counter reset | A line that is interrupted by a reset, flagged as the store flags it, and goes on. |
+
+What the default method answered:
+
+| class | cases | truly exhausting | forecast | not exhausting | no trend | no answer | flagged accelerating |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| linear fill | 400 | 52% | 52% | 48% | 0% | 0% | 0% |
+| exponential growth | 400 | 46% | 22% | 78% | 0% | 0% | 8% |
+| saturating | 400 | 0% | 8% | 92% | 0% | 0% | 0% |
+| sawtooth with cleanup | 400 | 0% | 22% | 2% | 67% | 0% | 3% |
+| daily cycle | 400 | 0% | 0% | 10% | 90% | 0% | 0% |
+| daily cycle with trend | 400 | 2% | 2% | 98% | 0% | 0% | 0% |
+| step, then flat | 400 | 0% | 13% | 22% | 66% | 0% | 6% |
+| step, then climb | 400 | 54% | 100% | 0% | 0% | 0% | 69% |
+| counter reset | 400 | 52% | 50% | 42% | 0% | 8% | 1% |
+
+How often the truth fell inside the 80% range. A good range holds it about 80% of the time. `-` means there is no true time to the limit to cover. The value at the horizon is covered whether or not the series reaches the limit:
+
+| class | time to limit: auto | robust | damped | value at horizon: auto | robust | damped |
+| --- | --- | --- | --- | --- | --- | --- |
+| linear fill | 95% (n=400) | 95% (n=400) | 6% (n=78) | 95% (n=400) | 95% (n=400) | 0% (n=400) |
+| exponential growth | 0% (n=400) | 0% (n=400) | 0% (n=9) | 2% (n=400) | 2% (n=400) | 2% (n=400) |
+| saturating | - | - | - | 100% (n=400) | 0% (n=400) | 100% (n=400) |
+| sawtooth with cleanup | - | - | - | 73% (n=400) | 73% (n=400) | 96% (n=400) |
+| daily cycle | - | - | - | 100% (n=400) | 100% (n=400) | 83% (n=400) |
+| daily cycle with trend | 60% (n=400) | 60% (n=400) | 99% (n=108) | 99% (n=400) | 99% (n=400) | 91% (n=400) |
+| step, then flat | - | - | - | 94% (n=400) | 94% (n=400) | 100% (n=400) |
+| step, then climb | 100% (n=400) | 100% (n=400) | 100% (n=9) | 100% (n=400) | 100% (n=400) | 59% (n=400) |
+| counter reset | 83% (n=368) | 83% (n=369) | - | 82% (n=369) | 82% (n=369) | 4% (n=369) |
+
+Exhaustion inside the horizon, as a call: a false alarm is a series that does not exhaust inside the horizon and was forecast to, a miss is one that does and was not. The last value never calls an exhaustion, so it misses every one:
+
+| class | false alarms: auto | robust | damped | linear fit | misses: auto | robust | damped | linear fit | last value |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| linear fill | 0% | 0% | 0% | 0% | 0% | 0% | 68% | 0% | 100% |
+| exponential growth | 0% | 0% | 0% | 0% | 56% | 56% | 97% | 55% | 100% |
+| saturating | 7% | 99% | 7% | 100% | - | - | - | - | - |
+| sawtooth with cleanup | 22% | 22% | 3% | 19% | - | - | - | - | - |
+| daily cycle | 0% | 0% | 16% | 0% | - | - | - | - | - |
+| daily cycle with trend | 0% | 0% | 19% | 0% | 0% | 0% | 71% | 100% | 100% |
+| step, then flat | 5% | 5% | 0% | 39% | - | - | - | - | - |
+| step, then climb | 55% | 55% | 0% | 99% | 5% | 5% | 96% | 0% | 100% |
+| counter reset | 2% | 2% | 0% | 0% | 8% | 8% | 100% | 92% | 100% |
+
+Median error. The time is the error of the median time to the limit as a fraction of the true time. The value is the error at the end of the horizon as a fraction of the headroom, the distance from the level to the limit:
+
+| class | time: auto | linear fit | value: auto | linear fit | last value |
+| --- | --- | --- | --- | --- | --- |
+| linear fill | 0.002 | 0.002 | 0.002 | 0.002 | 1.103 |
+| exponential growth | 0.770 | 0.767 | 0.331 | 0.330 | 0.830 |
+| saturating | - | - | 0.122 | 4.291 | 0.190 |
+| sawtooth with cleanup | - | - | 0.405 | 0.872 | 0.199 |
+| daily cycle | - | - | 0.010 | 0.181 | 0.003 |
+| daily cycle with trend | 0.006 | 0.166 | 0.009 | 0.175 | 0.325 |
+| step, then flat | - | - | 0.185 | 1.310 | 0.001 |
+| step, then climb | 0.298 | 0.630 | 0.430 | 1.714 | 1.102 |
+| counter reset | 0.007 | 2.384 | 0.008 | 3.169 | 1.064 |
+
+The confidence label of the default method against what happened, over the classes that have a true time to the limit:
+
+| label | cases | covered by the 80% interval | median time error |
+| --- | --- | --- | --- |
+| high | 585 | 71% (n=585) | 0.003 |
+| medium | 766 | 55% (n=766) | 0.013 |
+| low | 617 | 78% (n=617) | 0.325 |
+
+Read it as follows, and only for these synthetic series.
+
+- **A clean line is forecast as well as a line can be.** On the linear fill the median time error is 0.2%, as for the linear fit, there are no false alarms and no misses, and the value at the horizon is off by 0.2% of the headroom where the last value is off by 110%. The range holds the truth 95% of the time, which is more than the 80% it aims at: on a straight line it is wider than it needs to be.
+- **It does not mistake a level for a slope.** A daily cycle gives no false alarm, and 90% of its answers are `no_trend`. With a trend under the cycle the median time error is 0.6% where the linear fit has 16.6%, because the daily pattern is removed. A flagged counter reset is never averaged into the trend: the misses are 8% where the linear fit's are 92%, and the time error 0.7% where theirs is 238%.
+- **A series that levels off is not called exhausting, because `auto` switches to the damped trend.** The false alarms on the saturating class are 7%, where the robust trend alone has 99% and the linear fit 100%, and the value at the horizon is off by 12% of the headroom where the linear fit is off by 429%. The damped trend alone misses 68% of the linear fills and 71% of the daily cycles with a trend, since a trend that slows down by construction does not hold one. This is why it is not the default.
+- **Growth that speeds up is not seen.** On exponential growth the range holds the truth in none of the 400 cases, the median time error is 77% and 56% of the series that do exhaust are missed, about as many as for the linear fit (55%). Only 8% of them are flagged as accelerating. A straight line, even with a range, cannot see this, and the confidence label does not warn about it.
+- **A step inside the window reads as a slope.** After a step and a climb, 55% of the cases that do not exhaust inside the horizon are called exhausting, where the linear fit calls 99%. The step looks like part of the climb. A step followed by a flat line gives 5% false alarms, from 39% for the linear fit.
+- **The last value is hard to beat for a level.** On the sawtooth, the daily cycle and the step then flat, "the series stays where it is" has the lower value error (20%, 0.3% and 0.1%, against 40%, 1.0% and 18.5% for the core), and on the sawtooth the core gives 22% false alarms, no better than the linear fit's 19%. The core earns its keep when there is a trend.
+- **The confidence label orders the error of the time and not the coverage.** `high` cases have a median time error of 0.3%, `medium` 1.3% and `low` 32.5%, but the range covers 71%, 55% and 78% of them. It is a label, not a probability.
+
+### A recording of a real server
+
+A recording of a real server, 27.4 hours long and 275 series, of which 70 have a built-in limit, is replayed as a rolling backtest. At each origin the core and the linear fit see only the history before it, and are scored against what the series did next. An origin is every 30 minutes for the one hour forecast from the last 4 hours, and every hour for the 6 hour forecast from the last 12 hours. A limit counts as reached when the value is within 0.5 percentage points of 100, or within 1 MiB of 0 bytes. The columns are aggregated over every series, and no label of the recording is printed.
+
+| Forecast | Origins | No trend | Alarms: core | Alarms: linear fit | Limit reached | Core beats last value | Linear fit beats last value | Median error ÷ last value | 80% range at the horizon covered |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 h from the last 4 h | 898 | 61% | 0 | 0 | 2 | 42% (n=522) | 21% (n=808) | 1.05 | 79% |
+| 6 h from the last 12 h | 198 | 59% | 0 | 0 | 0 | 41% (n=117) | 22% (n=178) | 1.05 | 67% |
+
+- **No false alarm, and no true one either.** Neither method raised an alarm, and the limit was reached in two origins only, both on the memory of a container, which neither method had announced. The recording holds no exhaustion that a forecast could have caught, so this says nothing about recall, and the shipped rules are not changed on it.
+- **The core is not better than the last value on this host.** It beats it in 42% of the origins where the two differ, the linear fit in 21%, and the median error is 1.05 times that of the last value. On a series that mostly stays where it is, a trend is mostly noise, and the core says so by answering `no_trend` in about 60% of the origins.
+- **The range at the horizon is close to its aim for one hour (79%) and short for six (67%).**
+
+### The Lab recordings
+
+The 13 runs of [the first measurement](#first-measurement), 300 seconds at one second, are replayed 30 seconds ahead from the last 2 minutes, with an origin every 5 seconds and a history of at least 20 points over 20 seconds.
+
+| Condition | Runs | Origins | No trend | Alarms: core | Alarms: linear fit | Core beats last value | Linear fit beats last value | 80% range at the horizon covered |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `none` | 3 | 1,209 | 49% | 0 | 0 | 62% (n=991) | 52% (n=1,116) | 68% |
+| `cpu-burn` | 5 | 2,015 | 43% | 0 | 0 | 40% (n=1,621) | 32% (n=1,854) | 65% |
+| `memory-cgroup` | 5 | 2,325 | 56% | 0 | 70 | 45% (n=1,855) | 36% (n=2,170) | 63% |
+
+In `memory-cgroup` the linear fit raised 70 alarms for the memory of the container and none of them was right: the series never came within 0.5 points of its limit, and the core said `no_trend` at all 155 origins of that series. The same series is where the range at the horizon covers 13% of the cases, because it is flat in the two minutes before it moves. A fault that arrives as a step is not a trend, and the core answers `no_trend` instead of guessing.
+
+### What the backtest does not show
+
+- The synthetic classes are shapes that were written down, and a real series mixes them. A result on a class says what the core does with that shape, not how often the shape occurs.
+- The recording of the server holds no exhaustion, so recall on real data is not measured, and the Lab runs are 5 minutes each and last 30 seconds ahead. One recording of one machine is not a population of hosts.
+- The ranges are not calibrated. They are wide on clean lines, they are short for steps, cycles and growth, and the confidence label does not repair that.
+- The shipped forecast rules, which keep `least_squares` on raw points, are not run here. Their detection is measured on fixtures by [the experiment E5](observers.md#what-the-experiment-e5-shows-on-synthetic-fixtures). Whether they should read the tiers or the robust trend is to be decided on a recording that holds a real exhaustion.
+
+To repeat the runs, which take seconds in release mode once built:
+
+```sh
+cargo test --release -p sysora-observers --test backtest -- --ignored --nocapture the_full_synthetic
+SYSORA_BACKTEST_SERVER_TRACE=/path/to/trace.jsonl cargo test --release -p sysora-observers --test backtest -- --ignored --nocapture real_server
+SYSORA_BACKTEST_LAB_RUNS=/path/to/runs cargo test --release -p sysora-observers --test backtest -- --ignored --nocapture lab_recordings
+```
+
+A smaller run of the same code is part of the normal test suite. It checks that the generators are deterministic, that the run is reproducible and covers every class, and that a clean line gets an honest range, a saturating series is not called exhausting, a flagged reset is never averaged into the trend and a series without a trend keeps the value it has.
+
 ## What is not built
 
 - Scoring by incident, so that one disturbance counts once.
 - The metrics of diagnosis, culprit and mechanism. B6 has an interface and an evaluation hook, and no reasoner is bundled.
 - B4, the foundation model, beyond its interface and hook, and B5, which is not built. No number exists for either.
 - The environments that are virtual machines, the validation and sealed workloads, and any result on them. See [the Bench](bench.md).
+- A forecast scored on a recording that holds a real exhaustion. The [forecast backtest](#forecast-backtest) has none, so the recall of a forecast on a real host is not measured.
 
 Built since the first two campaigns, and described in [the Bench](bench.md): the runner and the catalog, B2, B3 and the oracle B7, calibration, flapping and the false alarms at a fixed recall, and the report, `sysora-ml report`.
 
