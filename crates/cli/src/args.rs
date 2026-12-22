@@ -405,8 +405,36 @@ pub enum HubCommand {
     Case(HubCaseArgs),
     #[command(about = "Print the last `sysora status` report a host sent")]
     AgentStatus(HubAgentStatusArgs),
+    #[command(about = "Test or inspect the notification channels of a Hub")]
+    Notify(HubNotifyArgs),
     #[command(about = "Enroll this host, or an operator, with a Hub using a one-time token")]
     Join(HubJoinArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct HubNotifyArgs {
+    #[command(subcommand)]
+    pub command: HubNotifyCommand,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum HubNotifyCommand {
+    #[command(
+        about = "Send a test notification through one channel, or only render it with --dry-run"
+    )]
+    Test(HubNotifyTestArgs),
+    #[command(about = "Show the counters and the last error of every notification channel")]
+    Status(HubClientArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct HubNotifyTestArgs {
+    #[command(flatten)]
+    pub client: HubClientArgs,
+    #[arg(value_name = "CHANNEL", help = "The channel name from [[notify.channels]]")]
+    pub channel: String,
+    #[arg(long, help = "Render the message and show it without sending anything")]
+    pub dry_run: bool,
 }
 
 const HUB_CONFIG: &str = "/etc/sysora/hub.toml";

@@ -8,7 +8,7 @@ use sysora_hub::{ApiListen, Hub, HubSettings, encode_component, request_remote, 
 use sysora_telemetry::Timestamp;
 use sysora_transport::Identity;
 
-use crate::args::{Format, HubClientArgs, HubCommand};
+use crate::args::{Format, HubClientArgs, HubCommand, HubNotifyCommand};
 use crate::render::{self, Table};
 use crate::{CliError, Outcome};
 
@@ -68,6 +68,19 @@ pub(super) fn execute(command: HubCommand, out: &mut dyn Write) -> Result<Outcom
             let value = get(&args.client, &target)?;
             show(&args.client, &value, out, operators_text)
         }
+        HubCommand::Notify(args) => match args.command {
+            HubNotifyCommand::Test(test) => {
+                let body = json!({"channel": test.channel, "dry_run": test.dry_run});
+                let value = call(&test.client, "POST", "/v1/notify/test", Some(&body))?;
+                let outcome = show(&test.client, &value, out, notify_test_text)?;
+                let failed = value["dry_run"] != true && value["delivered"] != true;
+                Ok(if failed { Outcome::Failure } else { outcome })
+            }
+            HubNotifyCommand::Status(client) => {
+                let value = get(&client, "/v1/notify")?;
+                show(&client, &value, out, notify_status_text)
+            }
+        },
         HubCommand::Enroll(args) => {
             let body = json!({"tenant": args.tenant, "name": args.name, "role": args.role.name()});
             let value = call(&args.client, "POST", "/v1/enroll", Some(&body))?;
@@ -134,7 +147,7 @@ fn remote(
     method: &str,
     target: &str,
 ) -> Result<(u16, Value), CliError> {
-    if method != "GET" || target.starts_with("/v1/operators") {
+    if method != "GET" || target.starts_with("/v1/operators") || target.starts_with("/v1/notify") {
         return Err(CliError::Hub(
             "this command changes or administers the Hub and needs the local API socket, --remote only reads"
                 .into(),
@@ -317,6 +330,70 @@ fn operators_text(value: &Value, out: &mut dyn Write) -> std::io::Result<()> {
         ]);
     }
     table.write(out, 0)
+}
+
+fn notify_test_text(value: &Value, out: &mut dyn Write) -> std::io::Result<()> {
+    writeln!(out, "channel   {} ({})", word(&value["channel"]), word(&value["kind"]))?;
+    let result = if value["dry_run"] == true {
+        "dry run, nothing was sent"
+    } else if value["delivered"] == true {
+        "delivered"
+    } else {
+        "not delivered"
+    };
+    writeln!(out, "result    {result}")?;
+    if !value["status"].is_null() {
+        writeln!(out, "status    HTTP {}", word(&value["status"]))?;
+    }
+    if !value["error"].is_null() {
+        writeln!(out, "error     {}", word(&value["error"]))?;
+    }
+    writeln!(out, "message   {}", word(&value["rendered"]))
+}
+
+fn notify_status_text(value: &Value, out: &mut dyn Write) -> std::io::Result<()> {
+    let channels = value["channels"].as_array().map_or(&[][..], Vec::as_slice);
+    if channels.is_empty() {
+        return writeln!(out, "No notification channels.");
+    }
+    let mut table = Table::new(&[
+        "CHANNEL",
+        "KIND",
+        "MODE",
+        "QUEUED",
+        "SENT",
+        "FAILED",
+        "RETRIED",
+        "DROPPED",
+        "LIMITED",
+        "DEDUP",
+        "FILTERED",
+        "LAST SENT",
+    ]);
+    for channel in channels {
+        let counter = |name: &str| word(&channel[name]);
+        table.row(vec![
+            word(&channel["name"]),
+            word(&channel["kind"]),
+            if channel["dry_run"] == true { "dry run" } else { "live" }.to_owned(),
+            counter("queue_depth"),
+            counter("sent"),
+            counter("failed"),
+            counter("retried"),
+            counter("dropped"),
+            counter("rate_limited"),
+            counter("deduplicated"),
+            counter("filtered"),
+            when(&channel["last_sent_ms"]),
+        ]);
+    }
+    table.write(out, 0)?;
+    for channel in channels {
+        if let Some(error) = channel["last_error"].as_str() {
+            writeln!(out, "{}: last error: {error}", word(&channel["name"]))?;
+        }
+    }
+    Ok(())
 }
 
 fn revoke_text(value: &Value, out: &mut dyn Write) -> std::io::Result<()> {

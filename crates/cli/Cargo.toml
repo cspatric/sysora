@@ -65,12 +65,13 @@ harness = ["dep:sysora-audit", "dep:sysora-evidence", "dep:sysora-executor", "de
 intelligence = ["dep:sysora-intelligence", "dep:sysora-provider", "dep:sysora-secret"]
 uplink = ["dep:sysora-uplink", "dep:sysora-transport", "dep:sysora-protocol"]
 hub = ["uplink", "dep:sysora-hub"]
+notify = ["hub", "sysora-hub/notify"]
 registry-http = ["sysora-registry/http"]
 
 [dev-dependencies]
 sysora-registry = { workspace = true, features = ["http"] }
 sysora-trust = { workspace = true, features = ["sign"] }
-sysora-cli = { path = ".", features = ["code", "sandbox", "mcp", "hub", "harness"] }
+sysora-cli = { path = ".", features = ["code", "sandbox", "mcp", "hub", "notify", "harness"] }
 rustix = { workspace = true, features = ["event", "pty", "termios"] }
 safetensors.workspace = true
 tempfile.workspace = true
