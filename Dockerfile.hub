@@ -1,4 +1,4 @@
-ARG RUST_VERSION=1.88
+ARG RUST_VERSION=1.89
 
 FROM rust:${RUST_VERSION}-alpine AS build
 RUN apk add --no-cache musl-dev
