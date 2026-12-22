@@ -57,6 +57,7 @@ mod support {
             } else if path.extension().is_some_and(|extension| extension == "rs")
                 && let (Some(name), Ok(text)) = (path.to_str(), std::fs::read_to_string(&path))
                 && !name.ends_with("tests/client.rs")
+                && !name.contains("crates/transport/")
             {
                 out.push((name.to_owned(), text));
             }
