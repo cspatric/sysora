@@ -1147,7 +1147,7 @@ Without `--series` it takes the five series that can run out: `fs.avail_bytes`, 
 
 ### How it reads the history
 
-It rebuilds each series in the same bounded store the agent keeps: raw samples, plus the one minute and ten minute [retention tiers](configuration.md#storetiers). A series that is shorter than the raw ring is read in raw samples whatever the lookback is. When the raw ring has dropped samples and the lookback is longer than what it still holds, the finest tier that covers the lookback is read instead, which is how a seven day lookback stays cheap, as [ADR 0053](adr/0053-forecasts-read-the-retention-tiers-after-the-raw-ring-drops-a-point.md) decides. The `BASIS` column of the report says which one was used.
+It rebuilds each series in the same kind of bounded store the agent keeps, raw samples plus the one minute and ten minute [retention tiers](configuration.md#storetiers), with a raw ring of 4,320 samples where the default of the agent is 360. A series that is shorter than the raw ring is read in raw samples whatever the lookback is. When the raw ring has dropped samples and the lookback is longer than what it still holds, the finest tier that covers the lookback is read instead, which is how a seven day lookback stays cheap, as [ADR 0053](adr/0053-forecasts-read-the-retention-tiers-after-the-raw-ring-drops-a-point.md) decides. The `BASIS` column of the report says which one was used.
 
 The reading is bounded. It reads at most 1 GiB of trace files, 256 series, 4,320 raw samples per series, and remembers at most 64 mounts. A trace over the byte limit is an error, and series past the limit are counted in a note and left out.
 
@@ -1265,7 +1265,7 @@ A pattern that matches no series is listed with the state `series_missing`, and 
 | `not_in_trace` | The trace holds no samples with that name and the status file does not explain it, or there is no status file. |
 | `no_series_on_mounts` | The trace has the metric, but only for mounts that `--mount` left out. The line lists the mounts it has. |
 
-When the status file cannot be read, a note on stderr says so, and the cause is `not_in_trace`.
+When the status file cannot be read, a note on stderr says so, and the cause is `not_in_trace`. The status file describes the host where `predict` runs. For a trace that was recorded on another host, a cause that comes from it may not apply to the host of the trace.
 
 ### What the agent said
 
