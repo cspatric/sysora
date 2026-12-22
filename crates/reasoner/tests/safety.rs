@@ -127,7 +127,8 @@ fn secrets_and_addresses_are_redacted_before_anything_reaches_the_provider() {
     let mut scenario = Scenario::new();
     scenario.case.limitations = vec![
         "token ghp_abcdefghijklmnopqrstuvwxyz0123456789 was seen".to_owned(),
-        "key AKIAIOSFODNN7EXAMPLE and sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789".to_owned(),
+        concat!("key AKIAIOSFODNN7EXAMPLE and sk-ant-", "api03-abcdefghijklmnopqrstuvwxyz0123456789")
+            .to_owned(),
         "peer 192.0.2.77 mail ops@example.com password=hunter2hunter2".to_owned(),
     ];
     let built = build(scenario, |_, index, _| Ok(finish(index, &good_proposal())));
