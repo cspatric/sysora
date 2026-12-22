@@ -61,6 +61,7 @@ struct Patterns {
     quoted_frame: Regex,
     path: Regex,
     identifier: Regex,
+    compound: Regex,
     call: Regex,
     errorish: Regex,
     stamp: Regex,
@@ -82,6 +83,9 @@ impl Patterns {
                 r"(?P<path>(?:\.{0,2}/)?(?:[A-Za-z0-9_.@+~-]+/)*[A-Za-z0-9_@+~-][A-Za-z0-9_.@+~-]*\.[A-Za-z][A-Za-z0-9]{0,5})(?::(?P<line>[0-9]{1,7}))?(?::[0-9]{1,5})?",
             )?,
             identifier: Regex::new(r"[A-Za-z_][A-Za-z0-9_]{2,63}")?,
+            compound: Regex::new(
+                r"\b(?:[a-z][a-z0-9]*(?:_[a-z0-9]+)+|[a-z][a-z0-9]*(?:[A-Z][a-z0-9]+)+|(?:[A-Z][a-z0-9]+){2,})\b",
+            )?,
             call: Regex::new(r"(?P<name>[A-Za-z_][A-Za-z0-9_]{2,63})\(")?,
             errorish: Regex::new(
                 r"(?i)\b(error|err|fatal|panic(?:ked)?|exception|traceback|failed|failure|warn(?:ing)?|critical|denied|refused|timeout|timed out|cannot|can't|unable|invalid|unexpected|overflow|leak|exhausted|out of memory)\b",
@@ -256,9 +260,14 @@ impl<'a> Collector<'a> {
         for captures in self.patterns.call.captures_iter(line) {
             self.add_identifier(&captures["name"]);
         }
+        let without_paths = self.patterns.path.replace_all(line, " ");
         if frame {
-            let without_paths = self.patterns.path.replace_all(line, " ");
             for found in self.patterns.identifier.find_iter(&without_paths) {
+                self.add_identifier(found.as_str());
+            }
+        }
+        for found in self.patterns.compound.find_iter(&without_paths) {
+            if found.len() >= 4 && found.len() <= MAX_WORD_BYTES {
                 self.add_identifier(found.as_str());
             }
         }
@@ -381,6 +390,24 @@ mod tests {
         assert!(found.identifiers.contains(&"refresh_cache".to_owned()));
         assert!(found.identifiers.contains(&"flushBuffers".to_owned()));
         assert!(!found.identifiers.contains(&"quick".to_owned()));
+    }
+
+    #[test]
+    fn compound_names_in_an_error_line_are_identifiers_and_plain_words_are_not() {
+        let found = extract(
+            "error: window_total returned 5, ConnectionPool exhausted, flushBuffers failed, the Pool is full",
+        );
+        for expected in ["window_total", "ConnectionPool", "flushBuffers"] {
+            assert!(
+                found.identifiers.contains(&expected.to_owned()),
+                "{expected}: {:?}",
+                found.identifiers
+            );
+        }
+        for prose in ["returned", "Pool", "exhausted", "error", "full"] {
+            assert!(!found.identifiers.contains(&prose.to_owned()), "{prose}");
+        }
+        assert_eq!(extract("window_total changed yesterday").identifiers.len(), 0);
     }
 
     #[test]
