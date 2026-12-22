@@ -10,8 +10,24 @@ use crate::models::MODEL_PREFIX;
 pub const RELOADABLE_SECTIONS: [&str; 6] =
     ["schedule", "budget", "flow", "sinks", "observers", "models"];
 
-pub const RESTART_SECTIONS: [&str; 7] =
-    ["agent", "paths", "store", "collectors", "status", "recorder", "logging"];
+pub const RESTART_SECTIONS: [&str; 13] = [
+    "agent",
+    "paths",
+    "store",
+    "collectors",
+    "graph",
+    "investigation",
+    "status",
+    "recorder",
+    "hub",
+    "logging",
+    "privacy",
+    "sampling",
+    "trust",
+];
+
+#[cfg(test)]
+const OMITTED_WHEN_DEFAULT: [&str; 1] = ["hub"];
 
 pub type ReloadSource = Box<dyn FnMut() -> Result<Config, String> + Send>;
 
@@ -123,9 +139,15 @@ impl Differences {
             ("paths", running.paths != wanted.paths),
             ("store", running.store != wanted.store),
             ("collectors", running.collectors != wanted.collectors),
+            ("graph", running.graph != wanted.graph),
+            ("investigation", running.investigation != wanted.investigation),
             ("status", running.status != wanted.status),
             ("recorder", running.recorder != wanted.recorder),
+            ("hub", running.hub != wanted.hub),
             ("logging", running.logging != wanted.logging),
+            ("privacy", running.privacy != wanted.privacy),
+            ("sampling", running.sampling != wanted.sampling),
+            ("trust", running.trust != wanted.trust),
         ];
         Self { reloadable: names(reloadable), restart: names(restart) }
     }
@@ -156,7 +178,8 @@ mod tests {
     use sysora_observers::ObserverStats;
 
     use super::{
-        Differences, RELOADABLE_SECTIONS, RESTART_SECTIONS, Reload, ReloadOutcome, Retired,
+        Differences, OMITTED_WHEN_DEFAULT, RELOADABLE_SECTIONS, RESTART_SECTIONS, Reload,
+        ReloadOutcome, Retired,
     };
     use crate::{Config, SinkConfig};
 
@@ -179,7 +202,8 @@ mod tests {
     fn every_section_of_the_configuration_is_classified_as_reloadable_or_needing_a_restart() {
         let printed = Config::default().to_toml().unwrap();
         let table: toml::Table = toml::from_str(&printed).unwrap();
-        let sections: BTreeSet<&str> = table.keys().map(String::as_str).collect();
+        let sections: BTreeSet<&str> =
+            table.keys().map(String::as_str).chain(OMITTED_WHEN_DEFAULT).collect();
         let classified: BTreeSet<&str> =
             RELOADABLE_SECTIONS.into_iter().chain(RESTART_SECTIONS).collect();
         assert_eq!(sections, classified);

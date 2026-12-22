@@ -52,7 +52,7 @@ unknown field `agnet`, expected one of `agent`, `paths`, `store`, `collectors`, 
 | `flow` and `sinks` | Applied. The sinks that come from the file are replaced and the ones that an embedding program added are kept. What was queued for a replaced sink is delivered before it is closed, up to `flow.flush_timeout`. |
 | `observers` | Applied. The statistical observers are built again, so a finding that one held open is cleared once, with the reason `the configuration was reloaded`, and they learn again. The history in the store stays. |
 | `models` | Applied. The pack is read and every digest checked at every reload, even when the table did not change, so a pack that you replaced on disk is picked up by a reload. If only the pack changed, only the model observers are replaced. A pack that fails its checks, or a model that stops verifying, is not swapped in while models run. |
-| `agent`, `paths`, `store`, `collectors`, `status`, `recorder`, `logging` | Not applied. They are read at start, so change them and restart. A reload lists them as needing a restart, and the running values stay. |
+| `agent`, `paths`, `store`, `collectors`, `graph`, `investigation`, `status`, `recorder`, `hub`, `logging`, `privacy`, `sampling`, `trust` | Not applied. They are read at start, so change them and restart. A reload lists them as needing a restart, and the running values stay. |
 
 The result of the last reload is in the `reload` section of the status file and in the output of `sysora reload`. A reload is refused while the agent replays a trace. The series `agent.reloads_total` and `agent.reload_failures_total` count the attempts ([observability.md](observability.md#configuration-reloads)).
 
