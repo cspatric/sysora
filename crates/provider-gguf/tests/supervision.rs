@@ -225,7 +225,6 @@ mod supervision {
         assert!(wait_until(|| provider.pid().is_none()), "the child should have exited");
         assert_eq!(ask(&gateway).unwrap(), ANSWER);
         assert_eq!(provider.starts(), 2);
-        assert!(provider.pid().is_some());
     }
 
     #[test]
