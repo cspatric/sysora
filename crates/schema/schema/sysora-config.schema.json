@@ -162,6 +162,17 @@
           "time_budget": "50ms",
           "top_k": 8
         },
+        "systemd_units": {
+          "flap_restarts": 3,
+          "flap_window": "10m",
+          "max_named_units": 16,
+          "max_property_units": 64,
+          "max_tracked_units": 1024,
+          "max_units": 4096,
+          "socket": "/run/dbus/system_bus_socket",
+          "timeout": "2s",
+          "unit_names": false
+        },
         "units": {
           "max_units": 1024
         }
@@ -788,6 +799,20 @@
             "sockets": true,
             "time_budget": "50ms",
             "top_k": 8
+          }
+        },
+        "systemd_units": {
+          "$ref": "#/$defs/SystemdUnitsSettings",
+          "default": {
+            "flap_restarts": 3,
+            "flap_window": "10m",
+            "max_named_units": 16,
+            "max_property_units": 64,
+            "max_tracked_units": 1024,
+            "max_units": 4096,
+            "socket": "/run/dbus/system_bus_socket",
+            "timeout": "2s",
+            "unit_names": false
           }
         },
         "units": {
@@ -1663,7 +1688,8 @@
         "units",
         "hardware",
         "http-checks",
-        "git-changes"
+        "git-changes",
+        "systemd-units"
       ]
     },
     "PeerAddresses": {
@@ -2150,6 +2176,58 @@
               "agent.memory_rss_bytes"
             ]
           }
+        }
+      },
+      "additionalProperties": false
+    },
+    "SystemdUnitsSettings": {
+      "type": "object",
+      "properties": {
+        "flap_restarts": {
+          "type": "integer",
+          "format": "uint32",
+          "default": 3,
+          "minimum": 0
+        },
+        "flap_window": {
+          "type": "string",
+          "default": "10m"
+        },
+        "max_named_units": {
+          "type": "integer",
+          "format": "uint",
+          "default": 16,
+          "minimum": 0
+        },
+        "max_property_units": {
+          "type": "integer",
+          "format": "uint",
+          "default": 64,
+          "minimum": 0
+        },
+        "max_tracked_units": {
+          "type": "integer",
+          "format": "uint",
+          "default": 1024,
+          "minimum": 0
+        },
+        "max_units": {
+          "type": "integer",
+          "format": "uint",
+          "default": 4096,
+          "minimum": 0
+        },
+        "socket": {
+          "type": "string",
+          "default": "/run/dbus/system_bus_socket"
+        },
+        "timeout": {
+          "type": "string",
+          "default": "2s"
+        },
+        "unit_names": {
+          "type": "boolean",
+          "default": false
         }
       },
       "additionalProperties": false

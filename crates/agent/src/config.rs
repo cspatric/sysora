@@ -331,6 +331,11 @@ impl Config {
                 ConfigProblem::CollectorSetting(format!("collectors.git.{message}"))
             })?;
         }
+        if collectors.optional.contains(&OptionalKind::SystemdUnits) {
+            collectors.systemd_units.validate().map_err(|message| {
+                ConfigProblem::CollectorSetting(format!("collectors.systemd_units.{message}"))
+            })?;
+        }
         Ok(())
     }
 }
@@ -342,6 +347,20 @@ mod tests {
 
     use super::{Config, LogFormat, SinkConfig};
     use crate::{ConfigError, ConfigProblem};
+
+    #[test]
+    fn listed_systemd_units_settings_are_validated_and_unlisted_ones_are_not() {
+        let bad = "[collectors.systemd_units]\nmax_units = 0\n";
+        assert!(Config::from_toml(bad).is_ok());
+        let listed = format!("[collectors]\noptional = [\"systemd-units\"]\n{bad}");
+        assert!(matches!(
+            Config::from_toml(&listed),
+            Err(ConfigError::Invalid(ConfigProblem::CollectorSetting(message)))
+                if message.contains("collectors.systemd_units.max_units")
+        ));
+        let good = "[collectors]\noptional = [\"systemd-units\"]\n[collectors.systemd_units]\nunit_names = true\n";
+        assert!(Config::from_toml(good).is_ok());
+    }
 
     #[test]
     fn listed_http_checks_and_git_settings_are_validated_and_unlisted_ones_are_not() {
