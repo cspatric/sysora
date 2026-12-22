@@ -140,6 +140,7 @@ These commands exist. [docs/cli.md](docs/cli.md) has the options, the output and
 | `sysora models list`, `sysora models verify` | List the models of the pack, or verify their digests |
 | `sysora models install` | Verify a pack in a directory and copy it to the model directory |
 | `sysora models pull` | Fetch a pack from a pinned source, verify its signature and digests and install it. A remote source needs the `registry-http` feature |
+| `sysora models keygen`, `sysora models sign` | Make an Ed25519 signing key, and sign the manifest of a pack with it. Builds with the `sign` feature only |
 | `sysora replay` | Run the analysis again over a recorded trace |
 | `sysora trace` | Summarise a recorded trace |
 | `sysora redact` | Mask secrets in text read from standard input |

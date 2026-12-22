@@ -51,6 +51,8 @@ sysora [--config <PATH>] <COMMAND>
 | [`models verify`](#models-list-models-verify-and-models-install) | Verify the SHA-256 digest of every model file. |
 | [`models install`](#models-install) | Verify a pack and copy it to the model directory. |
 | [`models pull`](#models-pull) | Fetch a pack from a pinned source, verify it and install it. |
+| [`models keygen`](#models-keygen-and-models-sign) | Create the Ed25519 key that signs model packs. Builds with the `sign` feature only. |
+| [`models sign`](#models-keygen-and-models-sign) | Sign the manifest of a pack with that key. Builds with the `sign` feature only. |
 | [`redact`](#redact) | Mask secrets in text from standard input. |
 | [`replay`](#replay-and-trace) | Run the analysis again over a recorded trace. |
 | [`trace`](#replay-and-trace) | Summarise a recorded trace. |
@@ -947,7 +949,7 @@ A model whose `interval_ms` is not `agent.interval` shows as `rejected: it was t
 
 `models verify` checks the SHA-256 digest of every model file against the manifest, and prints `ok <id>` or `rejected <id>: <reason>` for each. It does not judge the interval. It exits 1 when any model is rejected, and when the pack is missing.
 
-It also checks the signature of the manifest against `trust.keys`, see [`trust`](configuration.md#trust). A pack with no signature prints nothing more unless `trust.require_signed_models` is set. Otherwise the last line is `signature ok       key <id>`, `signature rejected: <reason>`, `signature missing: <reason>` or `signature present, not checked: trust.keys lists no key`, and the command exits 1 for a rejected or missing one.
+It also checks the signature of the manifest against the keys that the build trusts, which are the project key that the binary carries and `trust.keys`, see [`trust`](configuration.md#trust). A pack with no signature prints nothing more unless `trust.require_signed_models` is set. Otherwise the last line is `signature ok       key <id>`, `signature rejected: <reason>`, `signature missing: <reason>` or `signature present, not checked: trust.keys lists no key`, and the command exits 1 for a rejected or missing one. The last of these cannot happen in a build that carries a project key, because its key ring is never empty.
 
 The values here are those of the pack in [`models/sysora-trained`](../models/sysora-trained/README.md), as `models install` puts it in `/usr/share/sysora/models`.
 
@@ -978,10 +980,11 @@ Verifies the model pack in `<DIR>` and copies it to `models.dir`. A pack is a di
 The command works in this order, and a step that fails ends it with exit 1 before it changes `models.dir`:
 
 1. **Verify the pack.** It checks the SHA-256 digest of every model file against the manifest. A pack that does not verify is not installed. A directory without `manifest.toml` is not a pack.
-2. **Check the target.** It refuses when `<DIR>` is `models.dir` itself, when `models.dir` is a file, and when `models.dir` holds files and `--force` is not given. An empty directory is filled without `--force`.
-3. **Copy.** It copies `manifest.toml` and the files that the manifest lists, and nothing else in `<DIR>`, to a staging directory next to `models.dir`, named `.<name>.installing-<pid>`. It creates the parent directory when it is missing. Files get mode 0644 and the directory 0755, whatever the source had, and each file is synced.
-4. **Verify the copy.** It checks the digests again, on the copy.
-5. **Put it in place.** It renames the staging directory to `models.dir`. With `--force` on a directory that holds files, it first renames the old directory to `<models.dir>.bak-YYYYMMDD-HHMMSS`, in UTC, as `init` does for a file.
+2. **Check the signature.** It checks `manifest.toml.sig` against the project key and `trust.keys`, see [`trust`](configuration.md#trust). A signature that does not verify refuses the pack whatever `trust.require_signed_models` says, and a pack with no signature is refused only when that option is set.
+3. **Check the target.** It refuses when `<DIR>` is `models.dir` itself, when `models.dir` is a file, and when `models.dir` holds files and `--force` is not given. An empty directory is filled without `--force`.
+4. **Copy.** It copies `manifest.toml`, its signature when it has one, and the files that the manifest lists, and nothing else in `<DIR>`, to a staging directory next to `models.dir`, named `.<name>.installing-<pid>`. It creates the parent directory when it is missing. Files get mode 0644 and the directory 0755, whatever the source had, and each file is synced.
+5. **Verify the copy.** It checks the digests again, on the copy.
+6. **Put it in place.** It renames the staging directory to `models.dir`. With `--force` on a directory that holds files, it first renames the old directory to `<models.dir>.bak-YYYYMMDD-HHMMSS`, in UTC, as `init` does for a file.
 
 It then prints the pack and the models in the form of `models list`. The pack in this example is the test pack of the repository, `ml/tests/fixtures/pack`, which has synthetic weights:
 
@@ -995,7 +998,7 @@ $ sysora models verify --config /home/me/sysora.toml
 ok       nano-contract
 ```
 
-When `--force` replaced a directory, a line `Kept the previous pack as /home/me/models.bak-20261214-212615` follows the first line. When `models.enabled` is `false`, the line `models.enabled is false, so the agent does not load this pack` follows it.
+When the pack is signed, the last line is `The manifest is signed by key <id>`. When `--force` replaced a directory, a line `Kept the previous pack as /home/me/models.bak-20261214-212615` follows the first line. When `models.enabled` is `false`, the line `models.enabled is false, so the agent does not load this pack` follows it.
 
 The errors name the cause:
 
@@ -1013,7 +1016,7 @@ error: the pack does not verify, so nothing was installed: nano-contract: the di
 - A source without a manifest ends with `error: cannot open the model pack: cannot read <DIR>/manifest.toml: No such file or directory (os error 2)`.
 - The agent reads the pack once, when it starts. Restart it to use the new pack, see [Installing a model pack](deployment.md#installing-a-model-pack).
 
-**What it does not do.** It does not show who made a pack. The digests are in the pack's own manifest, so a pack whose files and manifest were both changed still verifies. The check finds a damaged copy, and nothing is signed. It downloads nothing: a pack comes from a directory that you provide, and `models pull` does not exist. It does not restart the agent.
+**What it does not do.** It does not decide who made a pack unless the pack is signed. The digests are in the pack's own manifest, so a pack whose files and manifest were both changed still verifies, and a pack with no signature installs unless `trust.require_signed_models` is set. It downloads nothing, [`models pull`](#models-pull) does. It does not restart the agent.
 
 
 ### `models pull`
@@ -1031,7 +1034,7 @@ Fetches a pack, verifies it and installs it with the steps of [`models install`]
 | `--revision` | A commit id of 40 or 64 hexadecimal digits, or a version such as `1.2.3`. Required for `hf:` and URL sources, ignored for a directory or an archive. A branch name, `latest` and `HEAD` are refused. The files of a URL source are read from `<url>/<revision>/<file>`. |
 | `--allow-host` | A host that a redirect may lead to besides the host of the source. Repeatable. Hugging Face serves large files from a different host, so a pull from `hf:` is expected to need it. **Verify:** this was never run against Hugging Face. |
 | `--trusted-key` | A public key, `ed25519:` and 64 hexadecimal digits, that may sign this pack, in addition to `trust.keys`. Repeatable. |
-| `--allow-unsigned` | Accept a pack with no signature, or signed by a key that is not trusted but not one that fails, when the manifest has the digest of `--manifest-sha256`. The two options go together, and `--allow-unsigned` is refused while `trust.require_signed_models` is set. |
+| `--allow-unsigned` | Accept a pack with no signature when the manifest has the digest of `--manifest-sha256`. The two options go together, and `--allow-unsigned` is refused while `trust.require_signed_models` is set. A signature that is present and made by a key that is not trusted is refused with or without this option: pass that key with `--trusted-key`. |
 | `--manifest-sha256` | The SHA-256 of the `manifest.toml` that is expected, in 64 hexadecimal digits. |
 | `--cache-dir` | Keep a verified pack here, under a key made of the source and the revision, and reuse it. A restored copy is verified again, and a copy that fails is deleted. |
 | `--offline` | Use the cache only. It needs `--cache-dir` and fails when the pack is not cached. |
@@ -1057,6 +1060,64 @@ nano-contract  nano  memory                      rejected: it was trained on rea
 $ sysora models pull hf:example/pack --revision main
 error: "main" is not a pinned revision: use a commit id of 40 or 64 hexadecimal digits or a version such as 1.2.3, never a branch name or `latest`
 ```
+
+### `models keygen` and `models sign`
+
+```console
+$ sysora models keygen --out <FILE>
+$ sysora models sign <DIR> --key <FILE>
+```
+
+These two make the signature that [`models verify`](#models-list-models-verify-and-models-install), [`models install`](#models-install), [`models pull`](#models-pull) and the agent check. They exist only in a build with the `sign` cargo feature (`cargo build --release -p sysora-cli --features sign`). The release binaries and the image do not have it, because a host only checks signatures and the feature keeps the signing code out of the agent.
+
+| Command | Meaning |
+| --- | --- |
+| `models keygen --out <FILE>` | Make an Ed25519 key and write its private half to `<FILE>`, which must not exist: the command never overwrites a file. The file is created with mode 0600 and holds the 32 byte seed as 64 hexadecimal digits and a newline. The command prints the public key, written `ed25519:` and 64 hexadecimal digits, and the key id. |
+| `models sign <DIR> --key <FILE>` | Sign the exact bytes of `<DIR>/manifest.toml` and write `<DIR>/manifest.toml.sig`, 128 hexadecimal digits and a newline, with mode 0644. It then checks the file it wrote against the key and removes it when that check fails. It prints the key id and never the private key. |
+
+The manifest lists the SHA-256 of every weight file, so one signature covers the pack, and any edit of the manifest, even a trailing newline, needs a new signature. `models sign` refuses a key file that is a link, is not a regular file, can be read by other users, is larger than a key file can be or is not 64 hexadecimal digits, and a manifest of more than 1 MiB. It writes the signature through a temporary file and a rename.
+
+The output of a run with a throwaway key, on a copy of `models/sysora-trained` without its signature:
+
+```console
+$ sysora models keygen --out ./demo.key
+wrote the signing key to ./demo.key
+public key  ed25519:a2558389385628fdb961767ce243f2dff3688ebd04dd4a02dfcd7bc0b201da69
+key id      02eb3e3368880fd5
+keep the file private and back it up, and publish only the public key, in trust.keys or in PROJECT_KEYS
+$ sysora models sign ./pack --key ./demo.key
+signed ./pack/manifest.toml with key 02eb3e3368880fd5
+```
+
+That key is not the project key, so a build that trusts only the project key refuses the pack, and `trust.keys` accepts it. The `1` in the first message is the project key that the binary carries:
+
+```console
+$ sysora models verify --config plain.toml
+ok       nano-memory
+ok       nano-cpu
+ok       nano-io
+signature rejected: the signature does not match any of the 1 trusted keys
+$ sysora models verify --config trusting.toml
+ok       nano-memory
+ok       nano-cpu
+ok       nano-io
+signature ok       key 02eb3e3368880fd5
+```
+
+`plain.toml` only sets `models.dir`. `trusting.toml` also has `trust.keys = ["ed25519:a2558389385628fdb961767ce243f2dff3688ebd04dd4a02dfcd7bc0b201da69"]`. On the pack of the repository, with no `[trust]` table at all, `models verify` ends with `signature ok       key 9d99c37a9d7e5069`, and `models install` of the same pack with `trust.require_signed_models` set prints `The manifest is signed by key 9d99c37a9d7e5069`.
+
+The errors name the cause and exit 1, and a missing `--out` or `--key` is a usage error with exit 2:
+
+```console
+$ sysora models keygen --out ./demo.key
+error: ./demo.key already exists, so no key was written
+$ sysora models sign ./pack --key ./demo.key
+error: ./demo.key can be read by other users (mode 644), run chmod 600 on it
+$ sysora models sign ./nowhere --key ./demo.key
+error: ./nowhere has no manifest.toml, so it is not a model pack
+```
+
+**What they do not do.** They do not publish a key, rotate one or keep one for you, and they contact no network. They sign a manifest and nothing else. How the project signs `sysora-trained`, and what to do when its key is rotated or lost, is in [Releasing](releasing.md#signing-the-model-pack). The output above is from a debug build of this branch.
 
 ## `redact`
 
