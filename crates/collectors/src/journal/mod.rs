@@ -6,6 +6,8 @@ mod event;
 #[cfg(feature = "journal")]
 mod runner;
 mod settings;
+#[cfg(test)]
+mod tests;
 
 use crate::Collector;
 #[cfg(not(feature = "journal"))]
