@@ -820,7 +820,7 @@ mod tests {
             .unwrap();
         root.write_file(
             &rel("src/pool/worker.rs"),
-            format!("{POOL}// tweak\n").as_bytes(),
+            format!("{POOL}fn tweak() {{}}\n").as_bytes(),
             false,
             WriteMode::Replace,
         )
