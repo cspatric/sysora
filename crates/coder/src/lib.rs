@@ -7,7 +7,10 @@ mod fingerprint;
 mod gitwrite;
 mod incident;
 mod locate;
+mod parse;
 mod source;
+mod testplan;
+mod testrun;
 mod util;
 mod workspace;
 
@@ -21,5 +24,11 @@ pub use locate::{
     Candidate, CommitNote, LocateOptions, LocateStatus, Location, Signal, SignalKind, Strength,
     locate,
 };
+pub use parse::{MAX_TESTS, OutputFormat, Parsed, TestResult, TestStatus, parse};
 pub use source::{Source, SourceKind, SourceSummary};
+pub use testplan::{Runner, TestCommand, TestPlan, detect_runner, plan};
+pub use testrun::{
+    ExecutorInfo, RunSettings, RunStatus, SEED_VARIABLE, SUITE, SandboxExecutor, TestExecutor,
+    TestRun, build_argv, build_env, classify,
+};
 pub use workspace::{RunTree, Workspace};
