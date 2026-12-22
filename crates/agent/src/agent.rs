@@ -18,6 +18,7 @@ use tracing::{debug, info, warn};
 use crate::announce::finding_of;
 use crate::caps::{self, Caps};
 use crate::history::{self, Baselines};
+use crate::investigation::Investigations;
 use crate::meter::SelfMeter;
 use crate::metric::{
     BUDGET_RATIO, GovernorVitals, Labeled, LastTick, MODEL_INFERENCES_TOTAL, MODEL_LATENCY_SECONDS,
@@ -27,7 +28,6 @@ use crate::models::MODEL_PREFIX;
 use crate::planner::Planner;
 use crate::privacy::Guard;
 use crate::profile::{Profile, Stage, Stopwatch};
-use crate::investigation::Investigations;
 use crate::publisher::Publisher;
 use crate::recorder::Recorder;
 use crate::reload::{ReloadSource, ReloadState, Retired};

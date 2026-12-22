@@ -10,8 +10,8 @@ use crate::{
     FilesystemCollector, FilesystemSettings, GitChangesCollector, GitSettings, HardwareCollector,
     HttpChecksCollector, HttpChecksSettings, KernelLogCollector, KernelLogSettings,
     LimitsCollector, LoadCollector, MemoryCollector, MemoryDepthCollector, NetworkCollector,
-    NetworkDepthCollector, NetworkSettings, PressureCollector, ProcessCollector, ProcessSettings, RaidCollector,
-    SocketsCollector, TcpCollector, UnitsCollector, UnitsSettings, UptimeCollector,
+    NetworkDepthCollector, NetworkSettings, PressureCollector, ProcessCollector, ProcessSettings,
+    RaidCollector, SocketsCollector, TcpCollector, UnitsCollector, UnitsSettings, UptimeCollector,
     VmstatCollector,
 };
 

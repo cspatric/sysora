@@ -1,12 +1,12 @@
 #![doc = include_str!("../README.md")]
 
 mod agent;
-pub mod cases;
 mod announce;
 mod bounds;
 mod budget;
 mod cadence;
 mod caps;
+pub mod cases;
 mod config;
 mod error;
 mod flow;
@@ -19,8 +19,8 @@ mod meter;
 pub mod metric;
 mod models;
 mod planner;
-mod profile;
 mod privacy;
+mod profile;
 mod publisher;
 mod queue;
 mod recorder;
@@ -57,8 +57,8 @@ pub use history::{
 pub use hub::{HubConfig, Redaction};
 pub use jsonl::{JsonLinesSink, RotatingFile};
 pub use models::ModelsStatus;
-pub use profile::{EMA_WEIGHT, Stage, StageReport};
 pub use privacy::PrivacyStatus;
+pub use profile::{EMA_WEIGHT, Stage, StageReport};
 pub use publisher::SinkStatus;
 pub use queue::DropPolicy;
 pub use recorder::RecorderStatus;
