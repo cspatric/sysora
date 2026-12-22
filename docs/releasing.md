@@ -64,7 +64,7 @@ $ docker run --rm ghcr.io/cspatric/sysora:<version> models list
 $ npm view sysora@<version> version
 ```
 
-Then install the launcher into an empty directory with `npm install sysora@next`, and run `./node_modules/.bin/sysora doctor` and `./node_modules/.bin/sysora models list` there. From `0.1.0-alpha.3` both `models list` show the three models of `sysora-trained`, and a list that says there is no pack means that the pack was left out of the image or of the platform packages.
+Then install the launcher into an empty directory with `npm install sysora@next`, and run `./node_modules/.bin/sysora doctor` and `./node_modules/.bin/sysora models list` there. From `0.1.0-alpha.3` both `models list` show the three models of `sysora-trained`, and a list that says there is no pack means that the pack was left out of the image or of the platform packages. In a version whose packs carry `manifest.toml.sig`, `models verify` there also ends with `signature ok       key 9d99c37a9d7e5069`.
 
 ### 5a. Check the signatures and the provenance
 
@@ -73,6 +73,22 @@ The commands are in [Distribution](distribution.md#verifying-a-release). The job
 ### 6. Record it
 
 Update the documents that say what is published: the status lines of `README.md` and [Distribution](distribution.md), and the release item of the [roadmap](roadmap.md).
+
+## Signing the model pack
+
+`models/sysora-trained` carries `manifest.toml.sig`, the signature of its manifest by the project key `ed25519:e7b29ec01bb40d7c575cd4f86d90eb08748e44b41063a4e84b558d02add5ebc7`, id `9d99c37a9d7e5069`, which is written in `PROJECT_KEYS` of [`sysora-trust`](../crates/trust/README.md). The tarballs, the image and the npm platform packages copy the file. The release workflow then runs `sysora models verify` with `require_signed_models = true` on the pack before it packages it, and the image build does the same on the copy that it installs, so a release without a valid signature stops there. **Verify:** no tag has run those two steps. The local equivalent is the test `crates/trust/tests/project_pack.rs`, which fails when the manifest and the signature disagree.
+
+The private key is a file on the maintainer's machine, in no repository and in no CI secret. So the pack is signed by hand, once for each change of the manifest:
+
+```console
+$ cargo build --release -p sysora-cli --features sign
+$ target/release/sysora models sign models/sysora-trained --key <private key file>
+signed models/sysora-trained/manifest.toml with key 9d99c37a9d7e5069
+```
+
+Commit `manifest.toml` and `manifest.toml.sig` together. Any edit of the manifest, even a trailing newline, invalidates the signature. The `sign` feature is off in the release binaries, so the signer is built from the checkout.
+
+**Rotating or losing the key.** `sysora models keygen --out <file>` makes a new key. Add its public key to `PROJECT_KEYS` beside the old one, sign the pack with the new key, and release. Remove the old key in a later release. A binary from before the rotation trusts only the old key and refuses a pack signed by the new one until its operator lists the new key in `trust.keys`, because the agent makes no network call and so has no revocation list. If the old key leaked, say so in the release notes of the version that replaces it. Back the file up offline: a lost key cannot sign, and the next release then needs a new key.
 
 ## Pinned actions
 

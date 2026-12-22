@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Model pack schema 2 with named outputs, calibration, shadow mode and shadow records, a versioned feature specification shared with Python, and a GRU, a causal TCN and an autoencoder in the model runtime. In `sysora-ml`: data cards, trajectories, and entry points for SFT, QLoRA, distillation and DPO that were tested only on tiny synthetic data.
 - Behind Cargo features that are off by default, and so not in the release binaries: the Hub and the agent link to it (`hub`, `uplink`) with `sysora hub`; model providers and `sysora config provider` (`intelligence`); the audit chain, the operator policy, typed tools, sessions and an executor with four actions with `sysora audit`, `policy`, `action` and `session` (`harness`); and `sysora code`, `sandbox` and `mcp`.
 - The Lab runner `sysora-lab` for a fault catalog of 22 faults, the Bench with baselines B0 to B3 and B7, `sysora-ml report`, an overhead runner, a weekly bench workflow, and ADRs 0022 to 0051.
+- A project signing key, `ed25519:e7b29ec01bb40d7c575cd4f86d90eb08748e44b41063a4e84b558d02add5ebc7` with id `9d99c37a9d7e5069`, built into the binary as `PROJECT_KEYS`, and a signature of `models/sysora-trained` by it. `sysora models keygen` and `sysora models sign` make and apply an Ed25519 key, in a build with the `sign` feature, which the release binaries do not have. The tarballs, the image and the npm platform packages carry `manifest.toml.sig`, and the release workflow and the image build verify the pack with `require_signed_models = true`.
 
 ### Changed
 
@@ -24,6 +25,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The minimum supported Rust version is 1.89, and the Hub store uses `rusqlite` 0.44 with the bundled SQLite 3.55.0. That fixes RUSTSEC-2026-0459, so `deny.toml` carries no advisory exceptions. The two image builds use Rust 1.89 as well.
 - `sysora config check`, `sysora models list` and `sysora doctor` report the new tables, the model mode, architecture and version, and the shadow models. The budgets page was rewritten around what is built. ADR 0014 and ADR 0018 are Accepted.
 - `deny.toml` allows the ISC, BSD-3-Clause and CDLA-Permissive-2.0 licenses. Every action in `release.yml` is pinned to a commit.
+- The key ring is no longer empty, so a model pack that carries a signature by a key that is neither built in nor in `trust.keys` is refused whatever `trust.require_signed_models` says. Before, such a signature was accepted unchecked. A pack with no signature still loads unless `require_signed_models` is set, and `models pull --allow-unsigned` no longer accepts a pack that carries a signature by an untrusted key.
 
 ### Fixed
 

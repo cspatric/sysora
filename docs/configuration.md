@@ -936,10 +936,10 @@ Which signatures the agent accepts on a model pack. A pack is signed by one deta
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `keys` | array of strings | `[]` | Up to 16 public keys, each `ed25519:` and 64 hexadecimal digits, that may sign a pack. The keys that this build of Sysora carries are added to them, and that built-in list is empty today because no project signing key has been published. |
+| `keys` | array of strings | `[]` | Up to 16 public keys, each `ed25519:` and 64 hexadecimal digits, that may sign a pack. The keys that this build of Sysora carries are added to them. That built-in list holds the project key `ed25519:e7b29ec01bb40d7c575cd4f86d90eb08748e44b41063a4e84b558d02add5ebc7` (id `9d99c37a9d7e5069`), which signs the pack in `models/sysora-trained`, so the pack that releases ship needs no setting. |
 | `require_signed_models` | boolean | `false` | Refuse a pack that has no valid signature by a trusted key. The agent then runs without it, as it does for any pack that fails the check. |
 
-A signature that is present and does not verify refuses the pack whatever `require_signed_models` says. A pack with no signature file loads as before unless `require_signed_models` is set. To rotate a key, list the new key beside the old one, sign new packs with the new key, and remove the old key once no pack that it signed remains in use. `sysora models pull` adds `--trusted-key` for the keys of a single pull, see [cli.md](cli.md#models-pull). The key id that the commands print is the first 8 bytes of the SHA-256 of the key, in hexadecimal.
+A signature that is present and does not verify refuses the pack whatever `require_signed_models` says, and that includes a signature by a key that is neither built in nor listed in `keys`: a pack that you signed yourself with `sysora models sign` needs your public key in `keys`. A pack with no signature file loads as before unless `require_signed_models` is set. To rotate a key, list the new key beside the old one, sign new packs with the new key, and remove the old key once no pack that it signed remains in use. `sysora models pull` adds `--trusted-key` for the keys of a single pull, see [cli.md](cli.md#models-pull). The key id that the commands print is the first 8 bytes of the SHA-256 of the key, in hexadecimal.
 
 ## Tooling file
 
