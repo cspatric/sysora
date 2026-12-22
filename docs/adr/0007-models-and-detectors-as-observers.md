@@ -16,7 +16,7 @@ Sysora finds problems with two kinds of component. **Statistical detectors** are
 
 [ADR 0006](0006-ship-small-models-with-the-install.md) ships the small models inside the install and requires the agent to fall back to statistical detection when a model is rejected. The research question in [vision.md](../vision.md) requires models to be compared against statistical baselines. Both are easier when the two kinds of component share one contract.
 
-There are no trained weights yet. The pack format, the loader, the integrity checks and the observer exist and are tested with synthetic weights. This ADR fixes how models plug into the agent. It does not claim that any model beats a threshold.
+When this ADR was written there were no trained weights: the pack format, the loader, the integrity checks and the observer existed and were tested with synthetic weights. The first trained pack, `sysora-trained`, ships from `0.1.0-alpha.3`, with Lab evidence only. This ADR fixes how models plug into the agent. It does not claim that any model beats a threshold.
 
 ## Decision
 

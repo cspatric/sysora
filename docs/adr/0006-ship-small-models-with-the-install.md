@@ -37,8 +37,8 @@ We will ship every model except the Reasoner **inside the release**, and make th
 - **Positive:** the first start works offline and needs no model setup. The one optional step is connecting the Reasoner. Binary and weights are released and tested as a unit, so they cannot drift apart.
 - **Negative:** packages get larger (a few MB on a host at the starting sizes, tens of MB for the Hub's models; both are estimates). A model fix needs a new release. Bundling third-party weights creates redistribution obligations. The pipeline has to build the weights reproducibly from pinned inputs.
 - **Follow-ups:**
-  - There are **no trained weights yet**. Until the first models exist (v0.2), an install contains tier 0 only. This ADR fixes how models are delivered, not that they exist.
-  - Decide whether weights are **embedded in the binary or shipped as files** next to it. Files make `sysora models list` and verification easy and let the Lab swap weights without a rebuild. Embedding gives a single executable.
+  - The first trained weights exist: the three Nano models of [`sysora-trained`](../../models/sysora-trained/README.md), which an install carries from `0.1.0-alpha.3`, with Lab evidence only. A build from source contains tier 0 only until a pack is installed, and no Predictor exists. This ADR fixes how models are delivered, not that they are good.
+  - Decide whether weights are **embedded in the binary or shipped as files** next to it. Files make `sysora models list` and verification easy and let the Lab swap weights without a rebuild. Embedding gives a single executable. [ADR 0021](0021-model-pack-next-to-the-binary.md) proposes files next to the binary, and the npm packages, the release tarballs and the container image carry the pack that way from `0.1.0-alpha.3`.
   - Split the weights into a **host pack** and a **Hub pack**, so that a monitored host does not carry the Hub's models. Set a download-size budget for the host pack.
-  - Define the manifest format, and decide whether to add a signature to the hash (the specification says "hash/signature").
+  - The manifest format is defined ([the model pack](../observers.md#the-model-pack)). Whether to add a signature to the hash is still open (the specification says "hash/signature").
   - Define the Reasoner settings and its health check, and how `sysora doctor` reports them.
