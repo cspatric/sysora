@@ -826,6 +826,11 @@ The uplink to a [Hub](hub.md). It is off by default, and a section that is left 
 | `backoff_min` | duration | `"1s"` | First wait after a failure. |
 | `backoff_max` | duration, up to 1h | `"5m"` | Longest wait between attempts. |
 | `redaction` | string | `"strict"` | `"strict"` or `"none"`, see [what leaves the host](hub.md#what-leaves-the-host). |
+| `send_status` | boolean | `false` | Send the status snapshot of the agent to the Hub every `status_period`, only while the link is up. |
+| `status_period` | duration, 10s to 24h | `"60s"` | How often a status snapshot is due. |
+| `send_cases` | boolean | `false` | Send each case file an investigation finishes, at most 60 per minute. |
+
+`send_status` and `send_cases` carry more host detail than findings do, so they need the [egress policy](#privacy) to allow the Hub address: an address on the local machine always passes, and any other must be listed in `privacy.allowed_destinations` or `privacy.external_upload` must be `true`. Otherwise the configuration is refused with a message that names the key and the address. Findings and incidents are forwarded without this check, as they were before the two keys existed. Both keys do nothing unless `enabled` is `true`, and the bounds are in [status and case files](hub.md#status-and-case-files).
 
 A `[hub]` table with an unknown key is an error like any other.
 
@@ -1351,6 +1356,81 @@ $ sysora config show --config sysora.toml
 `sysora config schema` prints the JSON Schema of the file. It is generated from the Rust types by the `sysora-schema` crate, committed at [`crates/schema/schema/sysora-config.schema.json`](../crates/schema/schema/sysora-config.schema.json) and embedded in the binary, so it needs no configuration file and no network. A test fails when the committed file differs from what the types generate. The schema gives an editor the keys, the types, the enumerations, the defaults and the refusal of unknown keys, and it does not carry the ranges and cross checks that `config check` makes. Taplo (the TOML language server) uses it for files named `sysora.toml` through the `.taplo.toml` of the repository, and for any other editor a first line `#:schema <url or path>` does the same. Both `deploy/config/sysora.toml` and `deploy/kubernetes/sysora.toml` were checked against it with a general JSON Schema validator on 2026-12-18, and a misspelled key was rejected.
 
 `sysora doctor` runs the same validation, and also reports the collectors, the model pack and the status path of the host it runs on. Its first line says where the configuration came from: a loaded file is a pass that names the path, and the built-in defaults are information that points to `sysora init`.
+
+## The Hub file
+
+The Hub reads `hub.toml`, a strict file of its own: an unknown key is an error and every key has a default. The base keys, including the operator listener, are in [the Hub](hub.md#the-hub-side). Two optional tables turn on outbound paths of the Hub. Both are off until they are written, both are checked when the Hub starts, secrets included, and a Hub built without the matching cargo feature (`notify` or `otel`) refuses the table with a message that names the feature instead of ignoring it.
+
+A URL that carries a secret, a token and a routing key are never written in the file. They are references: `env:NAME`, `file:/absolute/path` or `credential:name` (a systemd credential). They are resolved when the Hub starts, which fails when one does not resolve, and again for every delivery, so a rotated file works without a restart. The `allow` list of a destination holds egress rules: a host name, a `*.suffix`, an address or a CIDR range, each with an optional port. The check is default deny and always allows the local machine. It compares the host in the URL with the rules and does not resolve the name, so list only names you control. See [security](security.md#the-hub).
+
+### `[notify]`
+
+Notification channels for incidents. The behavior is in [the Hub](hub.md#notifications) and the crate README is [`crates/notify`](../crates/notify/README.md).
+
+```toml
+[notify]
+queue = 256
+
+[[notify.channels]]
+name = "ops-chat"
+kind = "slack"
+url_ref = "credential:slack-webhook"
+allow = ["hooks.slack.com"]
+min_severity = "warning"
+tenants = ["acme"]
+```
+
+| Key | Type | Default | Meaning and limit |
+| --- | --- | --- | --- |
+| `queue` | integer, 1 to 10000 | `256` | Events a channel holds before it refuses new ones. |
+| `channels` | list of tables | none | At most 16, names unique. |
+| `name` | string | required | 1 to 32 characters: lower case letters, digits, dash and underscore, starting with a letter or digit. |
+| `kind` | string | required | `webhook`, `slack`, `teams` or `pagerduty`. |
+| `url` | string | none | The destination, at most 2048 bytes, `https://` or `http://` to the local machine, no user name, query or fragment. Exactly one of `url` and `url_ref`. Refused for `slack` and `teams`. |
+| `url_ref` | secret reference | none | The same, read from a secret. Required for `slack` and `teams`, whose webhook URL is a credential. |
+| `token_ref` | secret reference | none | A bearer token, for `webhook` only. |
+| `routing_key_ref` | secret reference | none | The PagerDuty routing key. Required for `pagerduty` and refused for the other kinds. |
+| `allow` | list of strings | required | 1 to 32 egress rules. The destination must match one. |
+| `min_severity` | string | `"warning"` | `info`, `warning` or `critical`. |
+| `tenants` | list of strings | all | At most 64 tenant names. |
+| `rate_per_minute` | integer, 1 to 600 | `30` | Events admitted in any sliding 60 seconds. |
+| `retries` | integer, 0 to 5 | `3` | Attempts after the first, for a connection failure, a timeout, a 429 and a 5xx. |
+| `retry_backoff` | duration, 10ms to 30s | `"1s"` | Doubled per attempt, capped at 60s, jittered, and `Retry-After` is honored up to 60s. |
+| `timeout` | duration, 1s to 60s | `"10s"` | The whole request, reply included. |
+| `dry_run` | boolean | `false` | Render and count, send nothing. |
+
+A redirect is never followed and a reply of more than 16 KiB is a failure. The tracker of announced incidents holds at most 10,000 and lives in memory.
+
+### `[otel]`
+
+OpenTelemetry export over OTLP/HTTP with JSON. The behavior is in [the Hub](hub.md#opentelemetry-export) and the crate README is [`crates/otel`](../crates/otel/README.md).
+
+```toml
+[otel]
+endpoint = "https://collector.example.com:4318"
+allow = ["collector.example.com"]
+token_ref = "credential:otlp-token"
+resource = { "deployment.environment" = "prod" }
+```
+
+| Key | Type | Default | Meaning and limit |
+| --- | --- | --- | --- |
+| `endpoint` | string | required | `https://`, or `http://` to the local machine, at most 2048 bytes, no user name, query or fragment. Logs go to `<endpoint>/v1/logs` and metrics to `<endpoint>/v1/metrics`. |
+| `allow` | list of strings | required | 1 to 32 egress rules. The endpoint must match one. |
+| `token_ref` | secret reference | none | Sent as a bearer token, or as the value of `token_header`. |
+| `token_header` | string | none | A lower case header name, for example `x-api-key`. Needs `token_ref`. |
+| `service_name` | string | `"sysora-hub"` | 1 to 64 letters, digits, dots, dashes and underscores. |
+| `resource` | table of strings | none | At most 16 attributes with lower case dotted keys and values of 1 to 128 characters, never `service.name`. |
+| `queue` | integer, 1 to 100000 | `2048` | Items held. When it is full the **oldest** is dropped and counted. |
+| `batch` | integer, 1 to 1000 | `200` | Items per request, not above `queue`. |
+| `flush_interval` | duration, 500ms to 60s | `"5s"` | The longest an item waits for a batch to fill. |
+| `timeout` | duration, 1s to 60s | `"10s"` | The whole request, reply included. |
+| `retries` | integer, 0 to 5 | `3` | Attempts after the first, with `retry_backoff` as above. |
+| `retry_backoff` | duration, 10ms to 30s | `"1s"` | Doubled per attempt and capped at 60s. |
+| `signals` | list of strings | all three | `findings`, `incidents` and `metrics`, each at most once and at least one. |
+| `dry_run` | boolean | `false` | Render and count, send nothing. |
+
+Text is redacted and cut at 2048 characters before it is encoded, a redirect is never followed, a reply is read up to 64 KiB, and an OTLP `partialSuccess` is counted as rejected.
 
 ## The providers file
 
