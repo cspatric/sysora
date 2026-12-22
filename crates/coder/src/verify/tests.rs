@@ -5,7 +5,7 @@ use std::time::Duration;
 use sysora_code::{RelativePath, WriteMode};
 use sysora_harness::{Answer, ProbeRunner, State, Verdict, Verifier};
 
-use super::{CheckOutcome, DiffVerifier, Judge, JudgeParts, Judgement, Proof};
+use super::{Attempts, CheckOutcome, DiffVerifier, Judge, JudgeParts, Judgement, Proof};
 use crate::measure::{MeasureOptions, measure};
 use crate::parse::TestStatus;
 use crate::testkit::{Fixture, RuleExecutor, command, fixture, run_of};
@@ -304,7 +304,7 @@ fn observed(references: &[&str]) -> State {
 #[test]
 fn the_verifier_passes_only_a_verified_change_that_cites_the_current_diff() {
     let (fixture, judge) = setup(BASE_FILES, Arc::new(RuleExecutor::new(behaviour)));
-    let verifier = DiffVerifier::new(Arc::clone(&judge));
+    let verifier = DiffVerifier::new(Arc::clone(&judge), Arc::new(Attempts::default()));
     edit(&fixture, "src/value.txt", "good\n");
     let reference = fixture.shared.diff().unwrap().reference();
     let state = observed(&[&reference, "diff:stale"]);
@@ -323,7 +323,7 @@ fn the_verifier_passes_only_a_verified_change_that_cites_the_current_diff() {
 #[test]
 fn the_verifier_fails_a_rejected_change_and_defers_an_inconclusive_one() {
     let (fixture, judge) = setup(BASE_FILES, Arc::new(RuleExecutor::new(behaviour)));
-    let verifier = DiffVerifier::new(Arc::clone(&judge));
+    let verifier = DiffVerifier::new(Arc::clone(&judge), Arc::new(Attempts::default()));
     edit(&fixture, "src/extra.txt", "still broken\n");
     let reference = fixture.shared.diff().unwrap().reference();
     let state = observed(&[&reference]);
@@ -332,9 +332,27 @@ fn the_verifier_fails_a_rejected_change_and_defers_an_inconclusive_one() {
 
     let none = RuleExecutor::runs(|_| TestRun::not_runnable("t1", "no sandbox".to_owned()));
     let (fixture, judge) = setup(BASE_FILES, Arc::new(none));
-    let verifier = DiffVerifier::new(judge);
+    let verifier = DiffVerifier::new(judge, Arc::new(Attempts::default()));
     edit(&fixture, "src/value.txt", "good\n");
     let reference = fixture.shared.diff().unwrap().reference();
     let deferred = verifier.verify(&answer(&[&reference]), &observed(&[&reference]), &NoProbes);
     assert_eq!(deferred.verdict, Verdict::Inconclusive);
+}
+
+#[test]
+fn an_answer_without_a_change_passes_as_no_patch_and_every_attempt_is_recorded() {
+    let (fixture, judge) = setup(BASE_FILES, Arc::new(RuleExecutor::new(behaviour)));
+    let attempts = Arc::new(Attempts::default());
+    let verifier = DiffVerifier::new(Arc::clone(&judge), Arc::clone(&attempts));
+    let state = observed(&["file:src/value.txt"]);
+    let accepted = verifier.verify(&answer(&["file:src/value.txt"]), &state, &NoProbes);
+    assert_eq!(accepted.verdict, Verdict::Pass, "{:?}", accepted.checks);
+    assert!(accepted.checks.iter().any(|check| check.name == "change"));
+    assert!(fixture.shared.diff().unwrap().is_empty());
+    let uncited = verifier.verify(&answer(&[]), &state, &NoProbes);
+    assert_eq!(uncited.verdict, Verdict::Fail);
+    let recorded = attempts.all();
+    assert_eq!(recorded.len(), 2);
+    assert_eq!(recorded[0].verdict, "pass");
+    assert_eq!(attempts.latest().unwrap().verdict, "fail");
 }

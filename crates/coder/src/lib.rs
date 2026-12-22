@@ -1,5 +1,6 @@
 #![doc = include_str!("../README.md")]
 
+mod bridge;
 mod candidates;
 mod compare;
 mod copy;
@@ -10,8 +11,11 @@ mod incident;
 mod locate;
 mod measure;
 mod parse;
+mod prepare;
+mod report;
 mod review;
 mod role;
+mod session;
 mod source;
 #[cfg(test)]
 mod testkit;
@@ -23,6 +27,10 @@ mod util;
 mod verify;
 mod workspace;
 
+pub use bridge::{
+    Discovery, Fault, FaultKind, GatewayModel, ModelStats, SharedStats, TargetFacts, discover,
+    new_stats,
+};
 pub use candidates::{Extracted, PathMention, extract};
 pub use compare::{Change, Comparison, TestChange, compare};
 pub use copy::{CopyLimits, CopyReport, copy_tree, link_stays_inside};
@@ -39,20 +47,28 @@ pub use measure::{
     measure,
 };
 pub use parse::{MAX_TESTS, OutputFormat, Parsed, TestResult, TestStatus, parse};
+pub use prepare::{DryRun, JobSettings, Prepared, ToolInfo, dry_run, goal, prepare};
+pub use report::{
+    ArtifactNames, CommandView, Escalation, IncidentView, Integrity, MeasurementView, ModelView,
+    PatchView, REPORT_SCHEMA, Reason, Report, SessionView, SourceView, SpendView, Status,
+    TestsView, VerificationView,
+};
 pub use review::{
     Finding, Review, ReviewOptions, Rule, Severity, applies_cleanly, changes_mode,
     is_protected_path, review, review_diff,
 };
 pub use role::{Permissions, Role, SessionLimits};
+pub use session::{Coder, Environment, ModelHandle, Run, default_engine, session_id};
 pub use source::{Source, SourceKind, SourceSummary};
 pub use testplan::{Runner, TestCommand, TestPlan, detect_runner, plan};
 pub use testrun::{
     ExecutorInfo, RunSettings, RunStatus, SEED_VARIABLE, SUITE, SandboxExecutor, TestExecutor,
     TestRun, build_argv, build_env, classify,
 };
-pub use tools::{RunRecord, Shared, SharedParts, registry};
+pub use tools::{RunRecord, Shared, SharedParts, descriptors, registry};
 pub use treediff::{ChangeKind, ChangedFile, TreeDiff, diff_trees};
 pub use verify::{
-    Assessment, Check, CheckOutcome, DiffVerifier, Judge, JudgeParts, Judgement, Proof,
+    Assessment, Attempt, Attempts, Check, CheckOutcome, DiffVerifier, Judge, JudgeParts, Judgement,
+    Proof,
 };
 pub use workspace::{RunTree, Workspace};

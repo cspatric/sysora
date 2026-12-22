@@ -463,57 +463,112 @@ fn describe(change: Change) -> &'static str {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Attempt {
+    pub verdict: String,
+    pub checks: Vec<Check>,
+}
+
+#[derive(Debug, Default)]
+pub struct Attempts {
+    records: Mutex<Vec<Attempt>>,
+}
+
+impl Attempts {
+    pub fn record(&self, attempt: Attempt) {
+        self.records.lock().unwrap_or_else(PoisonError::into_inner).push(attempt);
+    }
+
+    pub fn all(&self) -> Vec<Attempt> {
+        self.records.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    pub fn latest(&self) -> Option<Attempt> {
+        self.records.lock().unwrap_or_else(PoisonError::into_inner).last().cloned()
+    }
+}
+
+fn outcome_of(label: &str) -> CheckOutcome {
+    match label {
+        "pass" => CheckOutcome::Pass,
+        "fail" => CheckOutcome::Fail,
+        _ => CheckOutcome::Inconclusive,
+    }
+}
+
 #[derive(Debug)]
 pub struct DiffVerifier {
     judge: Arc<Judge>,
     pipeline: PipelineV1,
+    attempts: Arc<Attempts>,
 }
 
 impl DiffVerifier {
-    pub fn new(judge: Arc<Judge>) -> Self {
-        Self { judge, pipeline: PipelineV1::default() }
+    pub fn new(judge: Arc<Judge>, attempts: Arc<Attempts>) -> Self {
+        Self { judge, pipeline: PipelineV1::default(), attempts }
+    }
+
+    fn judge_diff(
+        &self,
+        answer: &Answer,
+        verdict: HarnessVerdict,
+        checks: &mut Vec<CheckRecord>,
+    ) -> HarnessVerdict {
+        let assessment = match self.judge.assess() {
+            Ok(found) => found,
+            Err(error) => {
+                checks.push(CheckRecord::new(
+                    "assessment",
+                    "inconclusive",
+                    &clip(&error.to_string(), DETAIL_BYTES),
+                ));
+                return merge(verdict, Judgement::Inconclusive);
+            }
+        };
+        if assessment.diff.is_empty() {
+            checks.push(CheckRecord::new(
+                "change",
+                "pass",
+                "the answer proposes no change, so it is recorded as no patch",
+            ));
+            return verdict;
+        }
+        let reference = assessment.diff.reference();
+        let mut verdict = verdict;
+        if answer.citations.contains(&reference) {
+            checks.push(CheckRecord::new("diff", "pass", &reference));
+        } else {
+            verdict = HarnessVerdict::Fail;
+            checks.push(CheckRecord::new(
+                "diff",
+                "fail",
+                &format!("the answer must cite the current change as {reference}"),
+            ));
+        }
+        for check in &assessment.checks {
+            checks.push(CheckRecord::new(&check.name, check.outcome.label(), &check.detail));
+        }
+        merge(verdict, assessment.judgement)
     }
 }
 
 impl Verifier for DiffVerifier {
     fn verify(&self, answer: &Answer, state: &State, probes: &dyn ProbeRunner) -> Verification {
         let mut verification = self.pipeline.verify(answer, state, probes);
-        let mut verdict = verification.verdict;
-        match self.judge.assess() {
-            Err(error) => {
-                verification.checks.push(CheckRecord::new(
-                    "assessment",
-                    "inconclusive",
-                    &clip(&error.to_string(), DETAIL_BYTES),
-                ));
-                if verdict == HarnessVerdict::Pass {
-                    verdict = HarnessVerdict::Inconclusive;
-                }
-            }
-            Ok(assessment) => {
-                let reference = assessment.diff.reference();
-                if answer.citations.contains(&reference) {
-                    verification.checks.push(CheckRecord::new("diff", "pass", &reference));
-                } else {
-                    verdict = HarnessVerdict::Fail;
-                    verification.checks.push(CheckRecord::new(
-                        "diff",
-                        "fail",
-                        &format!("the answer must cite the current change as {reference}"),
-                    ));
-                }
-                for check in &assessment.checks {
-                    verification.checks.push(CheckRecord::new(
-                        &check.name,
-                        check.outcome.label(),
-                        &check.detail,
-                    ));
-                }
-                verdict = merge(verdict, assessment.judgement);
-            }
-        }
-        verification.verdict = verdict;
-        verification
+        let mut checks = std::mem::take(&mut verification.checks);
+        let verdict = self.judge_diff(answer, verification.verdict, &mut checks);
+        self.attempts.record(Attempt {
+            verdict: verdict.name().to_owned(),
+            checks: checks
+                .iter()
+                .map(|record| Check {
+                    name: record.name.clone(),
+                    outcome: outcome_of(&record.outcome),
+                    detail: record.detail.clone(),
+                })
+                .collect(),
+        });
+        Verification { verdict, checks }
     }
 }
 
