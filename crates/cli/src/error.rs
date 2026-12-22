@@ -74,6 +74,9 @@ pub enum CliError {
     Hub(#[source] Box<dyn Error + Send + Sync>),
     #[error("the Hub answered {status}: {message}")]
     HubAnswer { status: u16, message: String },
+    #[cfg(feature = "hub")]
+    #[error("cannot run the Console")]
+    Console(#[source] Box<dyn Error + Send + Sync>),
     #[error("the configuration did not read back as intended, so nothing was written")]
     Mismatch,
     #[error(

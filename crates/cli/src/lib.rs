@@ -23,10 +23,11 @@ mod testing;
 
 pub use args::{
     AgentCommand, Cli, Command, CompletionsArgs, ConfigCommand, DiagnoseArgs, Format, FormatArgs,
-    HubAgentStatusArgs, HubCaseArgs, HubClientArgs, HubCommand, HubEnrollArgs, HubIncidentsArgs,
-    HubJoinArgs, HubNotifyArgs, HubNotifyCommand, HubNotifyTestArgs, HubOtelArgs, HubOtelCommand,
-    HubOtelTestArgs, HubRevokeArgs, HubRole, HubStartArgs, HubTenantArgs, IncidentsArgs, InitArgs,
-    InstallArgs, ModelsCommand, RedactArgs, ReloadArgs, SinkChoice, SnapshotArgs, StopArgs,
+    HubAgentStatusArgs, HubCaseArgs, HubClientArgs, HubCommand, HubConsoleArgs, HubEnrollArgs,
+    HubIncidentsArgs, HubJoinArgs, HubNotifyArgs, HubNotifyCommand, HubNotifyTestArgs, HubOtelArgs,
+    HubOtelCommand, HubOtelTestArgs, HubRevokeArgs, HubRole, HubStartArgs, HubTenantArgs,
+    IncidentsArgs, InitArgs, InstallArgs, ModelsCommand, RedactArgs, ReloadArgs, SinkChoice,
+    SnapshotArgs, StopArgs,
 };
 pub use commands::{InstallError, execute};
 pub use context::{ConfigSource, Context, DEFAULT_CONFIG_PATH};

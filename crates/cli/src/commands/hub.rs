@@ -4,6 +4,8 @@ use std::path::Path;
 use crate::args::HubCommand;
 use crate::{CliError, Outcome};
 
+#[cfg(feature = "hub")]
+mod console;
 #[cfg(feature = "uplink")]
 mod join;
 #[cfg(feature = "hub")]
