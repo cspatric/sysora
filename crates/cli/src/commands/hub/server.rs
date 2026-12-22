@@ -8,7 +8,7 @@ use sysora_hub::{ApiListen, Hub, HubSettings, encode_component, request_remote, 
 use sysora_telemetry::Timestamp;
 use sysora_transport::Identity;
 
-use crate::args::{Format, HubClientArgs, HubCommand, HubNotifyCommand};
+use crate::args::{Format, HubClientArgs, HubCommand, HubNotifyCommand, HubOtelCommand};
 use crate::render::{self, Table};
 use crate::{CliError, Outcome};
 
@@ -81,6 +81,19 @@ pub(super) fn execute(command: HubCommand, out: &mut dyn Write) -> Result<Outcom
                 show(&client, &value, out, notify_status_text)
             }
         },
+        HubCommand::Otel(args) => match args.command {
+            HubOtelCommand::Test(test) => {
+                let body = json!({"dry_run": test.dry_run});
+                let value = call(&test.client, "POST", "/v1/otel/test", Some(&body))?;
+                let outcome = show(&test.client, &value, out, otel_test_text)?;
+                let failed = value["dry_run"] != true && value["delivered"] != true;
+                Ok(if failed { Outcome::Failure } else { outcome })
+            }
+            HubOtelCommand::Status(client) => {
+                let value = get(&client, "/v1/otel")?;
+                show(&client, &value, out, otel_status_text)
+            }
+        },
         HubCommand::Enroll(args) => {
             let body = json!({"tenant": args.tenant, "name": args.name, "role": args.role.name()});
             let value = call(&args.client, "POST", "/v1/enroll", Some(&body))?;
@@ -147,7 +160,8 @@ fn remote(
     method: &str,
     target: &str,
 ) -> Result<(u16, Value), CliError> {
-    if method != "GET" || target.starts_with("/v1/operators") || target.starts_with("/v1/notify") {
+    let administrative = ["/v1/operators", "/v1/notify", "/v1/otel"];
+    if method != "GET" || administrative.iter().any(|prefix| target.starts_with(prefix)) {
         return Err(CliError::Hub(
             "this command changes or administers the Hub and needs the local API socket, --remote only reads"
                 .into(),
@@ -392,6 +406,49 @@ fn notify_status_text(value: &Value, out: &mut dyn Write) -> std::io::Result<()>
         if let Some(error) = channel["last_error"].as_str() {
             writeln!(out, "{}: last error: {error}", word(&channel["name"]))?;
         }
+    }
+    Ok(())
+}
+
+fn otel_test_text(value: &Value, out: &mut dyn Write) -> std::io::Result<()> {
+    let result = if value["dry_run"] == true {
+        "dry run, nothing was sent"
+    } else if value["delivered"] == true {
+        "delivered"
+    } else {
+        "not delivered"
+    };
+    writeln!(out, "result    {result}")?;
+    if !value["status"].is_null() {
+        writeln!(out, "status    HTTP {}", word(&value["status"]))?;
+    }
+    if !value["error"].is_null() {
+        writeln!(out, "error     {}", word(&value["error"]))?;
+    }
+    writeln!(out, "request   {}", word(&value["rendered"]))
+}
+
+fn otel_status_text(value: &Value, out: &mut dyn Write) -> std::io::Result<()> {
+    let export = &value["export"];
+    writeln!(out, "endpoint     {}", word(&export["endpoint"]))?;
+    let mode = if export["dry_run"] == true { "dry run" } else { "live" };
+    writeln!(out, "mode         {mode}")?;
+    for (label, name) in [
+        ("queue", "queue_depth"),
+        ("queued", "queued"),
+        ("exported", "exported"),
+        ("failed", "failed"),
+        ("rejected", "rejected"),
+        ("dropped", "dropped"),
+        ("retried", "retried"),
+        ("requests", "requests"),
+        ("rehearsed", "rehearsed"),
+    ] {
+        writeln!(out, "{label:<12} {}", word(&export[name]))?;
+    }
+    writeln!(out, "last export  {}", when(&export["last_export_ms"]))?;
+    if let Some(error) = export["last_error"].as_str() {
+        writeln!(out, "last error   {error}")?;
     }
     Ok(())
 }

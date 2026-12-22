@@ -45,6 +45,7 @@ fn the_hub_help_lists_every_subcommand() {
         "case",
         "agent-status",
         "notify",
+        "otel",
         "join",
     ] {
         assert!(help.contains(name), "{name} missing from {help}");
@@ -485,7 +486,7 @@ raise_after = 1
         assert!(exit.is_some_and(|status| status.success()));
     }
 
-    #[cfg(feature = "notify")]
+    #[cfg(any(feature = "notify", feature = "otel"))]
     fn webhook_sink() -> (u16, std::sync::Arc<std::sync::Mutex<Vec<Value>>>) {
         use std::io::{Read, Write};
 
@@ -525,7 +526,7 @@ raise_after = 1
                     seen.lock().unwrap().push(value);
                 }
                 let _ = stream.write_all(
-                    b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok",
+                    b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
                 );
             }
         });
@@ -607,6 +608,81 @@ raise_after = 1
             sysora(&["hub", "notify", "status", "--hub-config", hub_arg, "--format", "json"]);
         let after: Value = serde_json::from_slice(&after.stdout).unwrap();
         assert_eq!(after["channels"][0]["sent"], 0);
+
+        terminate(&server.0);
+        let exit = wait_for_exit(&mut server.0, Duration::from_secs(10));
+        assert!(exit.is_some_and(|status| status.success()));
+    }
+
+    #[cfg(feature = "otel")]
+    #[test]
+    fn the_opentelemetry_export_is_inspected_and_tested_through_the_cli() {
+        let (collector_port, bodies) = webhook_sink();
+        let fixture = Fixture::new();
+        let root = fixture.root().to_path_buf();
+        let socket = root.join("api.sock");
+        let hub_config = root.join("hub.toml");
+        fs::write(
+            &hub_config,
+            format!(
+                "data_dir = \"{}\"\nlisten = \"127.0.0.1:{}\"\nserver_names = [\"localhost\"]\napi_listen = \"unix:{}\"\n\n[otel]\nendpoint = \"http://127.0.0.1:{collector_port}\"\nallow = [\"collector.example.com\"]\nretry_backoff = \"10ms\"\n",
+                root.join("hub").display(),
+                free_port(),
+                socket.display()
+            ),
+        )
+        .unwrap();
+        let hub_arg = hub_config.to_str().unwrap();
+        let mut server = Server(
+            Command::new(env!("CARGO_BIN_EXE_sysora"))
+                .args(["hub", "start", "--hub-config", hub_arg])
+                .env_remove("SYSORA_CONFIG")
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap(),
+        );
+        assert!(wait_until(Duration::from_secs(20), || socket.exists()));
+
+        let listing = sysora(&["hub", "otel", "status", "--hub-config", hub_arg]);
+        assert_eq!(listing.status.code(), Some(0), "{}", text(&listing.stderr));
+        let listing = text(&listing.stdout);
+        assert!(
+            listing.contains(&format!("127.0.0.1:{collector_port}")) && listing.contains("live"),
+            "{listing}"
+        );
+
+        let sent = sysora(&["hub", "otel", "test", "--hub-config", hub_arg]);
+        assert_eq!(sent.status.code(), Some(0), "{}", text(&sent.stderr));
+        let sent = text(&sent.stdout);
+        assert!(sent.contains("delivered") && sent.contains("HTTP 200"), "{sent}");
+        assert_eq!(bodies.lock().unwrap().len(), 1);
+        assert!(bodies.lock().unwrap()[0]["resourceLogs"].is_array());
+
+        let dry = sysora(&["hub", "otel", "test", "--dry-run", "--hub-config", hub_arg]);
+        assert_eq!(dry.status.code(), Some(0), "{}", text(&dry.stderr));
+        assert!(text(&dry.stdout).contains("dry run, nothing was sent"), "{}", text(&dry.stdout));
+        assert_eq!(bodies.lock().unwrap().len(), 1);
+
+        let json = sysora(&["hub", "otel", "test", "--hub-config", hub_arg, "--format", "json"]);
+        let json: Value = serde_json::from_slice(&json.stdout).unwrap();
+        assert_eq!((json["delivered"].as_bool(), json["status"].as_u64()), (Some(true), Some(200)));
+
+        let remote = sysora(&[
+            "hub",
+            "otel",
+            "status",
+            "--remote",
+            "127.0.0.1:1",
+            "--identity",
+            "/nonexistent/operator.pem",
+        ]);
+        assert_eq!(remote.status.code(), Some(1));
+        assert!(text(&remote.stderr).contains("local API socket"), "{}", text(&remote.stderr));
+
+        let after = sysora(&["hub", "otel", "status", "--hub-config", hub_arg, "--format", "json"]);
+        let after: Value = serde_json::from_slice(&after.stdout).unwrap();
+        assert_eq!(after["export"]["queued"], 0);
 
         terminate(&server.0);
         let exit = wait_for_exit(&mut server.0, Duration::from_secs(10));

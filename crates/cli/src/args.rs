@@ -407,6 +407,8 @@ pub enum HubCommand {
     AgentStatus(HubAgentStatusArgs),
     #[command(about = "Test or inspect the notification channels of a Hub")]
     Notify(HubNotifyArgs),
+    #[command(about = "Test or inspect the OpenTelemetry export of a Hub")]
+    Otel(HubOtelArgs),
     #[command(about = "Enroll this host, or an operator, with a Hub using a one-time token")]
     Join(HubJoinArgs),
 }
@@ -434,6 +436,28 @@ pub struct HubNotifyTestArgs {
     #[arg(value_name = "CHANNEL", help = "The channel name from [[notify.channels]]")]
     pub channel: String,
     #[arg(long, help = "Render the message and show it without sending anything")]
+    pub dry_run: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct HubOtelArgs {
+    #[command(subcommand)]
+    pub command: HubOtelCommand,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum HubOtelCommand {
+    #[command(about = "Send a test log record to the collector, or only render it with --dry-run")]
+    Test(HubOtelTestArgs),
+    #[command(about = "Show the counters and the last error of the OpenTelemetry export")]
+    Status(HubClientArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct HubOtelTestArgs {
+    #[command(flatten)]
+    pub client: HubClientArgs,
+    #[arg(long, help = "Render the request and show it without sending anything")]
     pub dry_run: bool,
 }
 
