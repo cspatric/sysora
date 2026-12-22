@@ -4,6 +4,7 @@ import tempfile
 import tomllib
 import unittest
 from pathlib import Path
+from typing import Any, cast
 
 from sysora_ml.architectures import pack2_fixture
 from sysora_ml.calibration import Calibration, CalibrationError, baseline_json, fit_percentile
@@ -92,7 +93,7 @@ class Pack2Tests(unittest.TestCase):
             "blob": b"x",
         }
         values.update(changes)
-        return Entry2(**values)  # type: ignore[arg-type]
+        return Entry2(**cast("dict[str, Any]", values))
 
     def test_invalid_entries_are_refused(self) -> None:
         changes: list[dict[str, object]] = [
