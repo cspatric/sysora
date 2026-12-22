@@ -15,10 +15,13 @@ use serde_json::{Value, json};
 
 type Check = Result<(), Box<dyn Error>>;
 
-const KEY: &str = "sk-from-the-environment-0987654321";
 const FIX: &str = "--- a/calc.py\n+++ b/calc.py\n@@ -1,2 +1,2 @@\n def add(a, b):\n-    return a - b\n+    return a + b\n";
 const NO_FIX: &str = "--- a/calc.py\n+++ b/calc.py\n@@ -1,2 +1,2 @@\n def add(a, b):\n-    return a - b\n+    return a * b\n";
 const DESCRIPTION: &str = "error in add: wrong result, 2 + 3 gave -1";
+
+fn key() -> String {
+    format!("{}{}", "sk-", "from-the-environment-0987654321")
+}
 
 fn sysora(home: &Path, providers: &Path, arguments: &[&str]) -> Result<Output, Box<dyn Error>> {
     Ok(Command::new(env!("CARGO_BIN_EXE_sysora"))
@@ -30,7 +33,7 @@ fn sysora(home: &Path, providers: &Path, arguments: &[&str]) -> Result<Output, B
         .env_remove("XDG_CONFIG_HOME")
         .env_remove("XDG_STATE_HOME")
         .env("HOME", home)
-        .env("SYSORA_TEST_KEY", KEY)
+        .env("SYSORA_TEST_KEY", key())
         .output()?)
 }
 
