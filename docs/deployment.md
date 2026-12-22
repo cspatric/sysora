@@ -267,7 +267,7 @@ images:
     newTag: 0.1.0
 ```
 
-Image tags from the release workflow are the version without the leading `v`. For the pre-release `v0.1.0-alpha.1` the registry lists one tag, `0.1.0-alpha.1`, with no `latest` and no `major.minor`. The workflow also asks for `major.minor` and `latest=auto`, which a release that is not a pre-release should produce. That has not run, so **Verify** it on the first stable release. Apply it:
+Image tags from the release workflow are the version without the leading `v`. For the pre-releases `v0.1.0-alpha.1` to `v0.1.0-alpha.3` the registry lists one tag for each, `0.1.0-alpha.1`, `0.1.0-alpha.2` and `0.1.0-alpha.3`, with no `latest` and no `major.minor`. The workflow also asks for `major.minor` and `latest=auto`, which a release that is not a pre-release should produce. That has not run, so **Verify** it on the first stable release. Apply it:
 
 ```console
 $ kubectl apply -k deploy/kubernetes

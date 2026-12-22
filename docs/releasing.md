@@ -1,6 +1,6 @@
 # Releasing
 
-How a version of Sysora gets from `main` to GitHub, `ghcr.io` and npm. It follows what the first release, `v0.1.0-alpha.1`, did, and it says which parts have not run yet.
+How a version of Sysora gets from `main` to GitHub, `ghcr.io` and npm. It follows what the releases `v0.1.0-alpha.1` to `v0.1.0-alpha.3` did, and it says which parts have not run yet.
 
 A release has one version. The `version` in `[workspace.package]` of `Cargo.toml` is also the version of the tarballs, of the image tag and of the three npm packages. A version with a hyphen, such as `0.1.0-alpha.2`, is a pre-release: GitHub marks the release as one, and npm publishes it under the dist-tag `next`.
 
@@ -50,7 +50,7 @@ The order is `verify`, then `build` for both architectures, then `image` and `re
 
 The `npm` job runs only when the repository variable `NPM_PUBLISH` is `true`. It waits for the approval of the environment `npm`, stages the packages from the release tarballs and publishes them with a provenance statement. That needs the one-time setup in [Publishing to npm](distribution.md#publishing-to-npm). This path has not run yet, so **Verify** each screen against npm's current documentation.
 
-Without that setup, publish by hand from the release tarballs, as the first version did. The commands are in the same section. `publish.js` waits for each package to be served before it publishes the next. The first package of `0.1.0-alpha.1` was served about two minutes after the upload, and npm asked for the second factor at that upload. While a package is processed, the registry already answers for its name with a placeholder version, `0.0.0-stage`, so an answer for the name does not show that the version is served: ask for `<name>@<version>`.
+Without that setup, publish by hand from the release tarballs, as every version so far was. The commands are in the same section. `publish.js` waits for each package to be served before it publishes the next. The first package of `0.1.0-alpha.1` was served about two minutes after the upload, and npm asked for the second factor at that upload. While a package is processed, the registry already answers for its name with a placeholder version, `0.0.0-stage`, so an answer for the name does not show that the version is served: ask for `<name>@<version>`.
 
 ### 5. Check what was published
 
