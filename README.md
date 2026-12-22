@@ -10,7 +10,7 @@ It is also meant to be a showcase of applied engineering: systems programming, a
 
 ## What works today
 
-The v0.1 observer agent is one Rust binary, `sysora`. It only reads the host. A few commands write, and only when you run them: `sysora init` writes a configuration file after you confirm it, `sysora agent start` writes the log of the agent it starts, and `sysora models install` and `sysora models pull` copy a model pack. `sysora reload` and `sysora stop` send a signal to the running agent.
+The v0.1 observer agent is one Rust binary, `sysora`. It only reads the host. A few commands write, and only when you run them: `sysora init` writes a configuration file after you confirm it, `sysora agent start` writes the log of the agent it starts, `sysora service install` writes a systemd unit in the home directory of the user, and `sysora models install` and `sysora models pull` copy a model pack. `sysora reload` and `sysora stop` send a signal to the running agent.
 
 - **Collects.** 13 collectors read procfs, sysfs and cgroup v2, every 10 seconds by default: memory, vmstat, pressure, load, uptime, CPU, filesystems, disks, network interfaces, TCP, kernel limits, cgroups and the agent's own process. They produce 82 metrics, listed in [docs/observability.md](docs/observability.md#what-the-v01-agent-collects). Optional collectors for the kernel log, deeper memory, CPU, disk and network data, systemd units derived from cgroups, hardware, HTTP checks and Git metadata, an opt-in scan of the processes and the discovery of cgroups are off by default, see [Optional collectors](docs/observability.md#optional-collectors) and [The process scan](docs/observability.md#the-process-scan). A governor gives each source its own cadence and a budget, see [docs/budgets.md](docs/budgets.md).
 - **Detects.** Threshold, forecast, anomaly and shift detectors, with 47 default rules, hysteresis and incidents grouped by domain. The rules are in [docs/configuration.md](docs/configuration.md#default-rules) and can be changed in the configuration file.
@@ -84,7 +84,7 @@ Then run `sysora run --config sysora.toml` in one terminal, and `sysora status -
 
 **Kubernetes.** `deploy/kubernetes/` holds a DaemonSet that observes each node, with a kustomization that points to the pre-release image. Run `kubectl apply -k deploy/kubernetes`. Read [the security trade-offs of host mounts](docs/deployment.md#security-trade-offs-of-host-mounts) first.
 
-**systemd.** `deploy/systemd/sysora.service` runs `sysora run` with hardening. [docs/deployment.md](docs/deployment.md#bare-metal-or-vm-with-systemd) lists the install steps.
+**systemd.** `deploy/systemd/sysora.service` runs `sysora run` with hardening. [docs/deployment.md](docs/deployment.md#bare-metal-or-vm-with-systemd) lists the install steps. With no root access, `sysora service install` makes a systemd service of your user instead, see [docs/cli.md](docs/cli.md#service).
 
 ## Core principles
 
@@ -128,6 +128,7 @@ These commands exist. [docs/cli.md](docs/cli.md) has the options, the output and
 | `sysora` | With no argument, on a terminal, before any configuration file exists: a menu to set up, check the host or list the commands. Otherwise it prints the help |
 | `sysora agent start` | Start the agent in the background and wait until it reports |
 | `sysora agent stop`, `sysora stop` | Ask the agent to stop and wait until it has |
+| `sysora service install`, `sysora service uninstall`, `sysora service status` | Run the agent as a systemd service of the current user, with no root access |
 | `sysora run` | Run the agent until SIGINT or SIGTERM |
 | `sysora reload` | Ask the running agent to read its configuration again and report the result |
 | `sysora snapshot` | Collect twice and print what the collectors see |
@@ -147,7 +148,7 @@ These commands exist. [docs/cli.md](docs/cli.md) has the options, the output and
 | `sysora completions` | Print the completion script of bash, elvish, fish, PowerShell or zsh |
 | `sysora version` | Print the version and the build target |
 
-`sysora agent start`, `sysora stop`, `sysora reload`, `sysora status` and `sysora health` find the agent through the status file, so they need `[status] enabled = true`, which is the default. `sysora init`, the menu, `sysora agent start`, `sysora stop`, `sysora incidents`, `sysora diagnose`, `sysora models install` and `sysora completions` came in `0.1.0-alpha.2`, and the `0.1.0-alpha.1` binaries do not have them.
+`sysora agent start`, `sysora stop`, `sysora reload`, `sysora status` and `sysora health` find the agent through the status file, so they need `[status] enabled = true`, which is the default. `sysora init`, the menu, `sysora agent start`, `sysora stop`, `sysora incidents`, `sysora diagnose`, `sysora models install` and `sysora completions` came in `0.1.0-alpha.2`, and the `0.1.0-alpha.1` binaries do not have them. `sysora service` is newer than `0.1.0-alpha.3`.
 
 ### Commands of builds with features
 

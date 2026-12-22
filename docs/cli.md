@@ -6,7 +6,7 @@ The version is `0.1.0-alpha.3`, a pre-release. Install it with `npm install -g s
 
 This page describes the repository. These came in `0.1.0-alpha.2`, and the `0.1.0-alpha.1` binaries do not have them: the commands `init`, `agent start`, `agent stop`, `stop`, `incidents`, `diagnose`, `models install` and `completions`, the first-run menu, the user configuration file, exit code 130, the `pid` field of the status file, and the `[info]` line that `doctor` prints when no configuration file exists.
 
-The command `predict` and exit code 3 are newer than `0.1.0-alpha.3`, and the binaries of that release do not have them.
+The commands `predict` and `service`, exit code 3, and the rotation of the agent log while the agent runs are newer than `0.1.0-alpha.3`, and the binaries of that release do not have them.
 
 ## Conventions
 
@@ -38,6 +38,9 @@ sysora [--config <PATH>] <COMMAND>
 | [`agent start`](#agent-start) | Start the agent in the background and wait until it reports. |
 | [`agent stop`](#agent-stop-and-stop) | Ask the agent to stop and wait until it has. |
 | [`stop`](#agent-stop-and-stop) | The same as `agent stop`. |
+| [`service install`](#service-install) | Install the agent as a systemd service of the current user, and start it. |
+| [`service uninstall`](#service-uninstall) | Stop that service and remove its unit. |
+| [`service status`](#service-status) | Show whether that service is installed and running. |
 | [`reload`](#reload) | Ask the running agent to read its configuration again and report the result. |
 | [`incidents`](#incidents) | List the incidents the agent opened, or show one in detail. |
 | [`diagnose`](#diagnose) | Run a short check of this host and print what the observers find. |
@@ -246,7 +249,7 @@ Esc and Ctrl-C leave the menu with exit 130. The menu opens only for `sysora` al
 $ sysora agent start
 ```
 
-Starts the agent in the background and returns when the agent has reported its status. It runs this binary again as [`sysora run`](#run), with the same configuration file. Use it to run the agent as the current user without a service manager. [Deployment](deployment.md#without-root-access) shows how to do the same by hand, and [the unit](deployment.md#bare-metal-or-vm-with-systemd) for systemd.
+Starts the agent in the background and returns when the agent has reported its status. It runs this binary again as [`sysora run`](#run), with the same configuration file. Use it to try the agent as the current user, or for a short run: nothing starts the agent again after a crash, a logout or a reboot. To keep it running without root access, [`sysora service install`](#service) makes a systemd service of your user. [Deployment](deployment.md#without-root-access) shows how to do the same by hand, and [the unit](deployment.md#bare-metal-or-vm-with-systemd) for systemd.
 
 The command has no options of its own. `--config` and `SYSORA_CONFIG` choose the configuration, as for every command. It works in this order, and a step that fails ends it with exit 1:
 
@@ -313,16 +316,21 @@ The agent's output goes to `agent.log` in the state directory. For a regular use
 
 It holds what `run` writes to stderr, which is the logs, in the level and the format of `[logging]`. It also holds what `run` writes to stdout, which is the records of a `stdout` sink. That sink is the default, so without `[[sinks]]` every finding and incident record is a JSON line in this file. Add a file sink to keep the records apart, and to let [`incidents`](#incidents) read the incidents that are resolved.
 
-A start that finds the log larger than 16 MiB first moves it to `agent.log.1`, and replaces an older `agent.log.1`. Nothing rotates the log while the agent runs.
+The log is kept to 16 MiB with three numbered copies, `agent.log.1` to `agent.log.3`, the newest first. Two things rotate it:
+
+- **A start** that finds the log larger than 16 MiB moves `agent.log.2` to `agent.log.3` and `agent.log.1` to `agent.log.2`, which drops an older `agent.log.3`, and then moves the log to `agent.log.1`.
+- **The running agent.** `agent start` gives the agent the variable `SYSORA_AGENT_LOG` with the path of the log, and `run` then starts a thread named `sysora-log-rotation`. Once a minute the thread looks at the size of that file. When it is over 16 MiB, it shifts the copies as above, copies the log to `agent.log.1` and truncates the log in place. The agent keeps its handle, which was opened for appending, so it goes on writing at the start of the same file. A line written between the copy and the truncation is in neither file. The log can grow past 16 MiB for up to a minute, and when a rotation fails the thread says nothing and tries again a minute later.
+
+An agent that `agent start` did not start has neither the variable nor the thread, so Sysora does not rotate its output. That includes an agent that [`service install`](#service) made, whose output goes to the journal, and one that you start by hand with `sysora run`.
 
 ### What it does not do
 
 - It writes no pid file and does not daemonize with a double fork. The agent is an ordinary process of the same binary, and the status file is what names it.
-- It does not restart the agent after a failure, a logout or a reboot. A service manager does that, see [Deployment](deployment.md#bare-metal-or-vm-with-systemd).
+- It does not restart the agent after a failure, a logout or a reboot. A service manager does that, see [Deployment](deployment.md#bare-metal-or-vm-with-systemd), and [`sysora service install`](#service) sets one up for your user without root.
 - It sets no priority and no limit. The commands in [Without root access](deployment.md#without-root-access) start the agent with `nice`, `ionice` and `ulimit`.
 - It does not stop or replace an agent that runs. Run `sysora stop` first.
 
-**Verify.** One check by hand, on one host, showed that closing the terminal does not stop the agent. An interactive shell on a pseudo-terminal ran `sysora agent start` and was closed. The agent kept running, `sysora status` still showed it, and `sysora stop` stopped it. No test covers this and it is not a guarantee. It was not checked on a host where systemd-logind has `KillUserProcesses=yes`, which may end the agent when the user logs out, nor when a service manager starts `sysora agent start`. The command was not run through the npm launcher either: the launcher starts the platform binary, and that binary starts `run` from its own path.
+**Verify.** One check by hand, on one host, showed that closing the terminal does not stop the agent. An interactive shell on a pseudo-terminal ran `sysora agent start` and was closed. The agent kept running, `sysora status` still showed it, and `sysora stop` stopped it. No test covers this and it is not a guarantee. It was not checked on a host where systemd-logind has `KillUserProcesses=yes`, which may end the agent when the user logs out, nor when a service manager starts `sysora agent start`. The command was not run through the npm launcher either: the launcher starts the platform binary, and that binary starts `run` from its own path. The rotation of the running agent is covered by tests with small limits, and an agent that `agent start` launched was seen to carry the variable and the thread. No agent has run until its log reached 16 MiB.
 
 ## `agent stop` and `stop`
 
@@ -408,6 +416,114 @@ error: the agent (pid 1521173) was asked to stop and still runs after 2s, it was
 - It does not kill an agent that does not exit, and it does not send any signal other than SIGTERM.
 - It does not look for processes called `sysora`, as `pkill` would. The agent that the status file names is the only one it can stop.
 - It does not delete the status file or the log.
+
+## `service`
+
+```console
+$ sysora service install
+$ sysora service status
+$ sysora service uninstall
+```
+
+Runs the agent as a systemd service of the current user, with no root access and no `sudo`. [`agent start`](#agent-start) is for a try or a short run, and nothing starts its agent again after a crash, a logout or a reboot. systemd restarts a user service after a failure, and with [lingering](#lingering) it also starts it at boot. The unit for the whole host, which needs root, is in [Deployment](deployment.md#bare-metal-or-vm-with-systemd).
+
+`--config` and `SYSORA_CONFIG` choose the configuration, as for every command.
+
+### `service install`
+
+```console
+$ sysora service install --config ~/sysora/sysora.toml
+```
+
+It works in this order, and a step that fails ends it with exit 1:
+
+1. **Not root.** The service runs as the user who installs it, so the command refuses to run as root. [The unit for the whole host](deployment.md#bare-metal-or-vm-with-systemd) is for that.
+2. **A configuration file.** It refuses to install with the built-in defaults, because a service has to read a file again every time it starts. Pass `--config <file>`, or run [`sysora init`](#init) first.
+3. **A unit that is not ours.** The unit is `sysora.service` in `$XDG_CONFIG_HOME/systemd/user`, or in `~/.config/systemd/user`. A unit that an earlier `service install` wrote is replaced, so running the command again is safe. A unit that something else wrote stops the command, unless `--force` is given, and then the old file is kept as a backup next to it.
+4. **`--dry-run` ends here.** It prints the unit and the commands that would run, and changes nothing. Steps 1 to 3 still apply to it.
+5. **The status file can be written.** The same check as step 3 of [`agent start`](#agent-start). It is skipped when `[status] enabled` is `false`.
+6. **No other agent.** Unless `--no-start` is given, and unless the status file is turned off, the command stops when the status file names an agent that runs and is not this service, with the message of `agent start`: `an agent is already running (pid N), stop it first with sysora stop`. Two agents would write the same status file and the same record files, so stop the one that `agent start` made, then install. An agent that the status file names but that cannot be identified, for example one in another pid namespace, also stops the command.
+7. **Write, reload, enable, start.** It writes the unit to a temporary file and renames it, with mode 0644. Then it runs `systemctl --user daemon-reload`, `systemctl --user enable sysora.service` and `systemctl --user restart sysora.service`. It uses `restart` so that a second `install` makes the service read the new unit.
+8. **Lingering.** It asks `loginctl` whether lingering is on and says so, see [Lingering](#lingering).
+
+| Option | What it does |
+| --- | --- |
+| `--dry-run` | Print the unit and the steps, and change nothing. |
+| `--no-start` | Write and enable the unit but do not start it. The output says how to start it. |
+| `--force` | Replace a unit that this command did not write, and keep a backup of it. |
+| `--enable-linger` | Also run `loginctl enable-linger` for your user, when lingering is off. |
+
+On a development host it printed this, with the paths replaced:
+
+```console
+$ sysora service install --config ~/sysora/sysora.toml
+Installed /home/me/.config/systemd/user/sysora.service.
+  runs     /usr/local/bin/sysora run --config /home/me/sysora/sysora.toml
+  limits   256M of memory and 64 tasks
+  started  yes
+  next     sysora service status
+Lingering is off, so the service stops when you log out and does not start at boot. Run `loginctl enable-linger` once to change that, or run this command again with --enable-linger. Some hosts let only an administrator do it.
+```
+
+### The user unit
+
+```ini
+[Unit]
+Description=Sysora observer agent (installed by sysora service install)
+Documentation=https://github.com/cspatric/sysora
+
+[Service]
+Type=simple
+ExecStart="/usr/local/bin/sysora" run --config "/home/me/sysora/sysora.toml"
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=15s
+NoNewPrivileges=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+MemoryMax=256M
+TasksMax=64
+
+[Install]
+WantedBy=default.target
+```
+
+- **The paths.** `ExecStart` names the binary that ran the command and the configuration file by absolute path, quoted for the unit syntax. A path with a control character is refused. If you replace the binary, restart the service with `systemctl --user restart sysora`, and if you move it, run `service install` again.
+- **The limits.** `MemoryMax` and `TasksMax` are the values of the unit in `deploy/systemd`. A cgroup limit applies only when the controller is available to the user manager, and `cat /sys/fs/cgroup/user.slice/user-$(id -u).slice/user@$(id -u).service/cgroup.controllers` lists the controllers it has. `memory` has to be in that list for `MemoryMax` to work. On the development host the list was `cpu memory pids`.
+- **The hardening.** The unit keeps four of the options of the unit in `deploy/systemd`: `NoNewPrivileges`, `LockPersonality`, `RestrictRealtime` and `RestrictSUIDSGID`. It does not set `DynamicUser`, `ProtectSystem`, `ProtectHome`, `PrivateTmp`, `PrivateDevices`, the other `Protect*` options, `RestrictAddressFamilies`, `IPAddressDeny`, `RestrictNamespaces`, `MemoryDenyWriteExecute`, `SystemCallFilter` or the empty capability sets. A user manager can apply some of them only on some hosts, and none was tried here. The agent runs with everything that your user can do, and it only reads. Add what your host allows with `systemctl --user edit sysora`.
+- **The output.** The agent's output goes to the journal, which is where systemd sends the output of a service by default, and not to `agent.log`. `journalctl --user -u sysora.service` showed it on the development host. The [log rotation](#the-log) of `agent start` does not run there.
+
+### Lingering
+
+A user manager runs only while the user has a session, unless lingering is on. Without it the service starts at the first login and stops at the last logout, and it does not start at boot. `service install` and `service status` read the state with `loginctl show-user <uid> --property=Linger --value` and print one of three lines: that lingering is on, that it is off with the commands to change it, or that they could not tell.
+
+`--enable-linger` runs `loginctl enable-linger <uid>` when it is off. That changes a setting of the host that stays after the command ends, which is why Sysora does it only when you ask. On some hosts polkit lets only an administrator do it. Then an administrator runs `loginctl enable-linger <user>` once, and the service needs nothing else from them.
+
+### `service status`
+
+```console
+$ sysora service status
+unit     /home/me/.config/systemd/user/sysora.service (written by sysora service install)
+state    active (running), enabled, pid 2176067
+Lingering is off, so the service stops when you log out and does not start at boot. Run `loginctl enable-linger` once to change that, or run this command again with --enable-linger. Some hosts let only an administrator do it.
+```
+
+It prints the path of the unit and who wrote it, `written by sysora service install` or `not written by sysora`, then the state that systemd reports, then the lingering line. It exits 0 when the service is active and 1 in every other case. With no unit it prints `none at <path>` and says how to create one.
+
+### `service uninstall`
+
+It runs `systemctl --user disable --now sysora.service`, removes the unit and runs `systemctl --user daemon-reload`. It prints `No user service is installed at <path>.` and exits 0 when there is no unit, and it refuses to touch a unit that it did not write. `--dry-run` prints the steps and changes nothing. It leaves the configuration, the data of the agent and lingering as they are.
+
+### What `service` does not do
+
+- It does not install the unit for the whole host, and it never calls `sudo`.
+- It does not change lingering unless you pass `--enable-linger`.
+- It does not copy or install the binary. If you run it from a build directory, the unit names that path.
+- It does not work on a host without systemd, or in a session that has no user manager, for example after `su` or `sudo -u`, or in most containers. `systemctl --user` fails there, and the command prints what it said with a hint and exits 1. Use `agent start`, or run `sysora run` under your own supervisor.
+
+**Verify.** It was run end to end twice, on one Ubuntu 24.04 host with systemd 255 and a user manager, lingering off, with a debug build. `install --dry-run` printed the unit and wrote nothing. `install` wrote the unit and started the service, `status` showed `active (running), enabled`, and `systemctl --user show` reported `MemoryMax=268435456`, `TasksMax=64` and `NoNewPrivileges=yes`. `sysora status` read the status file of the service agent, and `install` again replaced the running service with a new process. `install` next to an agent that `agent start` had made stopped with the message of step 6 and wrote no unit, and with `--no-start` it went through. `agent start` next to the service refused too. `uninstall` stopped the service and removed the unit. The tests drive the same steps with a fake manager. Not checked: a reboot, lingering on, `--enable-linger`, `--force` against a real manager, another systemd version, a user manager without the memory controller, and a build installed through npm.
 
 ## `reload`
 
