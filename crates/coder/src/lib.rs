@@ -11,9 +11,13 @@ mod locate;
 mod measure;
 mod parse;
 mod review;
+mod role;
 mod source;
+#[cfg(test)]
+mod testkit;
 mod testplan;
 mod testrun;
+mod tools;
 mod treediff;
 mod util;
 mod workspace;
@@ -35,13 +39,16 @@ pub use measure::{
 };
 pub use parse::{MAX_TESTS, OutputFormat, Parsed, TestResult, TestStatus, parse};
 pub use review::{
-    Finding, Review, ReviewOptions, Rule, Severity, applies_cleanly, is_protected_path, review,
+    Finding, Review, ReviewOptions, Rule, Severity, applies_cleanly, changes_mode,
+    is_protected_path, review, review_diff,
 };
+pub use role::{Permissions, Role, SessionLimits};
 pub use source::{Source, SourceKind, SourceSummary};
 pub use testplan::{Runner, TestCommand, TestPlan, detect_runner, plan};
 pub use testrun::{
     ExecutorInfo, RunSettings, RunStatus, SEED_VARIABLE, SUITE, SandboxExecutor, TestExecutor,
     TestRun, build_argv, build_env, classify,
 };
+pub use tools::{RunRecord, Shared, SharedParts, registry};
 pub use treediff::{ChangeKind, ChangedFile, TreeDiff, diff_trees};
 pub use workspace::{RunTree, Workspace};

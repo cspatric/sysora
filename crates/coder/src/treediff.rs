@@ -42,6 +42,14 @@ impl TreeDiff {
         self.files.is_empty() && self.unsupported.is_empty()
     }
 
+    pub fn short(&self) -> &str {
+        self.digest.get(..16).unwrap_or(&self.digest)
+    }
+
+    pub fn reference(&self) -> String {
+        format!("diff:{}", self.short())
+    }
+
     pub fn patch_text(&self) -> String {
         String::from_utf8_lossy(&self.patch).into_owned()
     }

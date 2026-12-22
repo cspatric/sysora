@@ -4,10 +4,11 @@ use regex::Regex;
 use serde::Serialize;
 use sysora_code::{
     ApplyOptions, FileKind, FilePatch, HunkLine, LineOp, Patch, PatchLimits, RelativePath,
-    WorkspaceRoot, apply_patch, is_ci_path, is_test_path,
+    WorkspaceRoot, apply_patch, is_ci_path, is_test_path, parse_patch,
 };
 use sysora_redact::{Kind, PrivacySettings, Redactor};
 
+use crate::error::CoderError;
 use crate::treediff::TreeDiff;
 
 const PROTECTED_NAMES: [&str; 40] = [
@@ -90,11 +91,40 @@ pub enum Rule {
     DoesNotApply,
 }
 
+impl Rule {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::EmptyPatch => "empty_patch",
+            Self::ProtectedPath => "protected_path",
+            Self::TestDeleted => "test_deleted",
+            Self::TestRemoved => "test_removed",
+            Self::AssertionRemoved => "assertion_removed",
+            Self::TestSkipped => "test_skipped",
+            Self::TrivialAssertion => "trivial_assertion",
+            Self::Secret => "secret",
+            Self::PersonalData => "personal_data",
+            Self::TooLarge => "too_large",
+            Self::ModeChange => "mode_change",
+            Self::UnsupportedChange => "unsupported_change",
+            Self::DoesNotApply => "does_not_apply",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Severity {
     Block,
     Warn,
+}
+
+impl Severity {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Block => "block",
+            Self::Warn => "warn",
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -112,6 +142,17 @@ pub struct Review {
     pub files: usize,
     pub added_lines: usize,
     pub removed_lines: usize,
+}
+
+impl Finding {
+    pub fn describe(&self) -> String {
+        let place = match (&self.path, self.line) {
+            (Some(path), Some(line)) => format!(" {path}:{line}"),
+            (Some(path), None) => format!(" {path}"),
+            _ => String::new(),
+        };
+        format!("{}{}: {}", self.rule.label(), place, self.detail)
+    }
 }
 
 impl Review {
@@ -368,15 +409,18 @@ fn test_findings(
     }
 }
 
+pub fn changes_mode(file: &FilePatch) -> bool {
+    let changed = matches!((file.old_mode, file.new_mode), (Some(old), Some(new)) if old != new);
+    changed || (file.kind == FileKind::Create && file.new_mode == Some(0o100_755))
+}
+
 fn mode_findings(
     file: &FilePatch,
     path: &RelativePath,
     options: &ReviewOptions,
     findings: &mut Vec<Finding>,
 ) {
-    let changed = matches!((file.old_mode, file.new_mode), (Some(old), Some(new)) if old != new);
-    let executable_created = file.kind == FileKind::Create && file.new_mode == Some(0o100_755);
-    if (changed || executable_created) && !options.allow_mode_changes {
+    if changes_mode(file) && !options.allow_mode_changes {
         push(
             findings,
             Rule::ModeChange,
@@ -429,6 +473,16 @@ fn file_findings(
     test_findings(file, target, &counted, findings);
     secret_findings(redactor, target, &counted, findings);
     Some((counted.added, counted.removed))
+}
+
+pub fn review_diff(
+    diff: &TreeDiff,
+    limits: &PatchLimits,
+    options: &ReviewOptions,
+) -> Result<Review, CoderError> {
+    let patch =
+        if diff.patch.is_empty() { Patch::default() } else { parse_patch(&diff.patch, limits)? };
+    Ok(review(&patch, Some(diff), options))
 }
 
 pub fn review(changes: &Patch, diff: Option<&TreeDiff>, options: &ReviewOptions) -> Review {

@@ -24,6 +24,18 @@ pub enum RunStatus {
     NotRunnable,
 }
 
+impl RunStatus {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Passed => "passed",
+            Self::Failed => "failed",
+            Self::Error => "error",
+            Self::TimedOut => "timed_out",
+            Self::NotRunnable => "not_runnable",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct TestRun {
     pub command_id: String,
