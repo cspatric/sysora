@@ -32,6 +32,7 @@ sysora-mcp = { path = "crates/mcp" }
 sysora-models = { path = "crates/models" }
 sysora-notify = { path = "crates/notify" }
 sysora-observers = { path = "crates/observers" }
+sysora-otel = { path = "crates/otel" }
 sysora-policy = { path = "crates/policy" }
 sysora-probes = { path = "crates/probes" }
 sysora-prompt = { path = "crates/prompt" }

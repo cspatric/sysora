@@ -1620,6 +1620,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "sysora-otel"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sysora-provider",
+ "sysora-provider-http",
+ "sysora-redact",
+ "sysora-secret",
+ "sysora-telemetry",
+ "thiserror",
+ "toml",
+ "tracing",
+]
+
+[[package]]
 name = "sysora-policy"
 version = "0.1.0-alpha.3"
 dependencies = [
