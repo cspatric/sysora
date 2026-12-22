@@ -7,6 +7,7 @@ use sysora_observers::{
 fn produced() -> BTreeSet<String> {
     sysora_collectors::catalog()
         .iter()
+        .chain(sysora_collectors::optional_catalog())
         .chain(sysora_agent::metric::catalog())
         .map(|metric| metric.name().to_owned())
         .collect()
@@ -28,8 +29,9 @@ fn every_default_rule_watches_a_metric_the_agent_produces() {
 #[test]
 fn collector_and_agent_metric_names_never_collide() {
     let collectors = sysora_collectors::catalog().len();
+    let optional = sysora_collectors::optional_catalog().len();
     let agent = sysora_agent::metric::catalog().len();
-    assert_eq!(produced().len(), collectors + agent);
+    assert_eq!(produced().len(), collectors + optional + agent);
 }
 
 #[test]

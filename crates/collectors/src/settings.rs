@@ -5,10 +5,14 @@ use serde::{Deserialize, Serialize};
 use sysora_telemetry::{CapabilityState, Reason, ReasonCode, Timestamp};
 
 use crate::{
-    CgroupCollector, CgroupSettings, Collector, CollectorSet, CpuCollector, DiskCollector,
-    DiskSettings, FilesystemCollector, FilesystemSettings, LimitsCollector, LoadCollector,
-    MemoryCollector, NetworkCollector, NetworkSettings, PressureCollector, ProcessCollector,
-    TcpCollector, UptimeCollector, VmstatCollector,
+    CgroupCollector, CgroupSettings, Collector, CollectorSet, ConntrackCollector, CpuCollector,
+    CpuCoresCollector, CpuCoresSettings, DiskCollector, DiskDepthCollector, DiskSettings,
+    FilesystemCollector, FilesystemSettings, GitChangesCollector, GitSettings, HardwareCollector,
+    HttpChecksCollector, HttpChecksSettings, KernelLogCollector, KernelLogSettings,
+    LimitsCollector, LoadCollector, MemoryCollector, MemoryDepthCollector, NetworkCollector,
+    NetworkDepthCollector, NetworkSettings, PressureCollector, ProcessCollector, RaidCollector,
+    SocketsCollector, TcpCollector, UnitsCollector, UnitsSettings, UptimeCollector,
+    VmstatCollector,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -71,24 +75,93 @@ impl fmt::Display for CollectorKind {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum OptionalKind {
+    MemoryDepth,
+    CpuCores,
+    DiskDepth,
+    Raid,
+    KernelLog,
+    NetworkDepth,
+    Sockets,
+    Conntrack,
+    Units,
+    Hardware,
+    HttpChecks,
+    GitChanges,
+}
+
+impl OptionalKind {
+    pub const ALL: [Self; 12] = [
+        Self::MemoryDepth,
+        Self::CpuCores,
+        Self::DiskDepth,
+        Self::Raid,
+        Self::KernelLog,
+        Self::NetworkDepth,
+        Self::Sockets,
+        Self::Conntrack,
+        Self::Units,
+        Self::Hardware,
+        Self::HttpChecks,
+        Self::GitChanges,
+    ];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::MemoryDepth => "memory-depth",
+            Self::CpuCores => "cpu-cores",
+            Self::DiskDepth => "disk-depth",
+            Self::Raid => "raid",
+            Self::KernelLog => "kernel-log",
+            Self::NetworkDepth => "network-depth",
+            Self::Sockets => "sockets",
+            Self::Conntrack => "conntrack",
+            Self::Units => "units",
+            Self::Hardware => "hardware",
+            Self::HttpChecks => "http-checks",
+            Self::GitChanges => "git-changes",
+        }
+    }
+}
+
+impl fmt::Display for OptionalKind {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct CollectorsSettings {
     pub enabled: BTreeSet<CollectorKind>,
+    pub optional: BTreeSet<OptionalKind>,
     pub filesystem: FilesystemSettings,
     pub disk: DiskSettings,
     pub network: NetworkSettings,
     pub cgroup: CgroupSettings,
+    pub cpu_cores: CpuCoresSettings,
+    pub kernel_log: KernelLogSettings,
+    pub units: UnitsSettings,
+    pub http_checks: HttpChecksSettings,
+    pub git: GitSettings,
 }
 
 impl Default for CollectorsSettings {
     fn default() -> Self {
         Self {
             enabled: CollectorKind::ALL.into_iter().collect(),
+            optional: BTreeSet::new(),
             filesystem: FilesystemSettings::default(),
             disk: DiskSettings::default(),
             network: NetworkSettings::default(),
             cgroup: CgroupSettings::default(),
+            cpu_cores: CpuCoresSettings::default(),
+            kernel_log: KernelLogSettings::default(),
+            units: UnitsSettings::default(),
+            http_checks: HttpChecksSettings::default(),
+            git: GitSettings::default(),
         }
     }
 }
@@ -106,7 +179,31 @@ impl CollectorsSettings {
                 set.declare(kind.as_str(), CapabilityState::Disabled, reason, at);
             }
         }
+        for kind in OptionalKind::ALL {
+            if self.optional.contains(&kind) {
+                set.push(self.optional_collector(kind));
+            }
+        }
         set
+    }
+
+    fn optional_collector(&self, kind: OptionalKind) -> Box<dyn Collector> {
+        match kind {
+            OptionalKind::MemoryDepth => Box::new(MemoryDepthCollector::new()),
+            OptionalKind::CpuCores => Box::new(CpuCoresCollector::new(self.cpu_cores.clone())),
+            OptionalKind::DiskDepth => Box::new(DiskDepthCollector::new(self.disk.clone())),
+            OptionalKind::Raid => Box::new(RaidCollector::new()),
+            OptionalKind::KernelLog => Box::new(KernelLogCollector::new(self.kernel_log.clone())),
+            OptionalKind::NetworkDepth => Box::new(NetworkDepthCollector::new()),
+            OptionalKind::Sockets => Box::new(SocketsCollector::new()),
+            OptionalKind::Conntrack => Box::new(ConntrackCollector::new()),
+            OptionalKind::Units => Box::new(UnitsCollector::new(self.units.clone())),
+            OptionalKind::Hardware => Box::new(HardwareCollector::new()),
+            OptionalKind::HttpChecks => {
+                Box::new(HttpChecksCollector::new(self.http_checks.clone()))
+            }
+            OptionalKind::GitChanges => Box::new(GitChangesCollector::new(self.git.clone())),
+        }
     }
 
     fn collector(&self, kind: CollectorKind) -> Box<dyn Collector> {
@@ -134,13 +231,59 @@ impl CollectorsSettings {
 mod tests {
     use sysora_telemetry::{CapabilityState, ReasonCode};
 
-    use super::{CollectorKind, CollectorsSettings};
+    use super::{CollectorKind, CollectorsSettings, OptionalKind};
 
     #[test]
     fn every_collector_is_enabled_by_default() {
         let settings = CollectorsSettings::default();
         assert_eq!(settings.enabled.len(), CollectorKind::ALL.len());
         assert_eq!(settings.build().len(), 13);
+    }
+
+    #[test]
+    fn no_optional_collector_runs_by_default_and_none_is_declared() {
+        let settings = CollectorsSettings::default();
+        assert!(settings.optional.is_empty());
+        assert_eq!(settings.build().capabilities().sources().count(), 0);
+    }
+
+    #[test]
+    fn an_optional_collector_is_built_after_the_core_ones_when_listed() {
+        let settings: CollectorsSettings = toml::from_str("optional = [\"memory-depth\"]").unwrap();
+        let set = settings.build();
+        assert_eq!(set.len(), 14);
+        let names: Vec<&str> = set.status().iter().map(|status| status.name).collect();
+        assert_eq!(names.last(), Some(&"memory-depth"));
+        assert_eq!(set.capabilities().sources().count(), 0);
+    }
+
+    #[test]
+    fn optional_collectors_are_independent_of_the_enabled_list() {
+        let settings: CollectorsSettings =
+            toml::from_str("enabled = [\"cpu\"]\noptional = [\"memory-depth\"]").unwrap();
+        let names: Vec<&str> = settings.build().status().iter().map(|status| status.name).collect();
+        assert_eq!(names, ["cpu", "memory-depth"]);
+    }
+
+    #[test]
+    fn every_optional_kind_is_built_under_its_own_name() {
+        let settings = CollectorsSettings {
+            optional: OptionalKind::ALL.into_iter().collect(),
+            ..CollectorsSettings::default()
+        };
+        let names: Vec<&str> =
+            settings.build().status().iter().map(|status| status.name).skip(13).collect();
+        let expected: Vec<&str> = OptionalKind::ALL.iter().map(|kind| kind.as_str()).collect();
+        assert_eq!(names, expected);
+        for kind in OptionalKind::ALL {
+            assert_eq!(serde_json::to_string(&kind).unwrap(), format!("\"{kind}\""));
+        }
+    }
+
+    #[test]
+    fn unknown_optional_collectors_are_rejected() {
+        assert!(toml::from_str::<CollectorsSettings>("optional = [\"gpu\"]").is_err());
+        assert!(toml::from_str::<CollectorsSettings>("optional = [\"memory\"]").is_err());
     }
 
     #[test]

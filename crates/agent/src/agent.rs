@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 use sysora_cloud::{Environment, Sources};
-use sysora_collectors::{CapabilityChange, CollectorSet, Discontinuity};
+use sysora_collectors::{CapabilityChange, CollectorSet, Discontinuity, HostEvent};
 use sysora_event_engine::{Quotas, SeriesStore, TierStore};
 use sysora_models::ModelEntry;
 use sysora_observers::{
@@ -327,6 +327,7 @@ impl Agent {
             warn!(collector = failure.collector, message = %failure.message, "a collector failed");
         }
         collection.changes.iter().for_each(log_capability_change);
+        collection.events.iter().for_each(log_host_event);
         for capped in &collection.capped {
             if let Some(cap) = collector_cap(capped.collector) {
                 self.caps.add(cap, u64::try_from(capped.not_measured).unwrap_or(u64::MAX));
@@ -850,6 +851,16 @@ fn log_level_change(change: &Change) {
     } else {
         info!(from = %change.from, to = %change.to, reason = %change.reason, "the governor restored the agent");
     }
+}
+
+fn log_host_event(event: &HostEvent) {
+    let fields = event
+        .fields()
+        .into_iter()
+        .map(|(name, value)| format!("{name}={value}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    info!(source = event.source(), kind = event.kind(), fields = %fields, "a host event was read");
 }
 
 fn log_capability_change(change: &CapabilityChange) {

@@ -14,7 +14,7 @@ use crate::metric::{
 use crate::parse::{owned, read_text};
 use crate::{CollectContext, CollectError, Collector, Step};
 
-const SECTOR_BYTES: u64 = 512;
+pub(crate) const SECTOR_BYTES: u64 = 512;
 const MIN_FIELDS: usize = 14;
 const TIME_WRAP: u64 = 1 << 32;
 const TIME_HALF: u64 = TIME_WRAP / 2;
@@ -91,7 +91,7 @@ struct DiskRates {
     write_latency: Option<f64>,
 }
 
-fn time_advance(earlier: u64, now: u64) -> Option<u64> {
+pub(crate) fn time_advance(earlier: u64, now: u64) -> Option<u64> {
     if now >= earlier {
         Some(now - earlier)
     } else if (TIME_HALF..TIME_WRAP).contains(&earlier) && now < TIME_HALF {
@@ -138,24 +138,41 @@ impl DiskCollector {
     }
 
     fn select(&self, paths: &HostPaths, text: &str) -> (Vec<(String, DiskCounters)>, usize) {
-        let block = paths.sys_path("block");
-        let partitions_visible = self.settings.include_partitions || !block.is_dir();
-        let mut devices: Vec<(String, DiskCounters)> = text
-            .lines()
-            .filter_map(parse_line)
-            .filter(|(name, _)| {
-                !self
-                    .settings
-                    .exclude_prefixes
-                    .iter()
-                    .any(|prefix| name.starts_with(prefix.as_str()))
-            })
-            .filter(|(name, _)| partitions_visible || block.join(name.replace('/', "!")).exists())
+        let lines = matching_lines(&self.settings, paths, text);
+        let not_measured = lines.len().saturating_sub(self.settings.max_devices);
+        let devices = lines
+            .into_iter()
+            .take(self.settings.max_devices)
+            .filter_map(|(_, line)| parse_line(line))
             .collect();
-        let not_measured = devices.len().saturating_sub(self.settings.max_devices);
-        devices.truncate(self.settings.max_devices);
         (devices, not_measured)
     }
+}
+
+pub(crate) fn selected_lines<'a>(
+    settings: &DiskSettings,
+    paths: &HostPaths,
+    text: &'a str,
+) -> Vec<(String, &'a str)> {
+    let mut lines = matching_lines(settings, paths, text);
+    lines.truncate(settings.max_devices);
+    lines
+}
+
+fn matching_lines<'a>(
+    settings: &DiskSettings,
+    paths: &HostPaths,
+    text: &'a str,
+) -> Vec<(String, &'a str)> {
+    let block = paths.sys_path("block");
+    let partitions_visible = settings.include_partitions || !block.is_dir();
+    text.lines()
+        .filter_map(|line| parse_line(line).map(|(name, _)| (name, line)))
+        .filter(|(name, _)| {
+            !settings.exclude_prefixes.iter().any(|prefix| name.starts_with(prefix.as_str()))
+        })
+        .filter(|(name, _)| partitions_visible || block.join(name.replace('/', "!")).exists())
+        .collect()
 }
 
 fn emit(buffer: &mut SampleBuffer, device: &str, rates: &DiskRates) {

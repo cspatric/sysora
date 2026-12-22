@@ -8,6 +8,8 @@ macro_rules! define_metrics {
     };
 }
 
+pub(crate) use define_metrics;
+
 define_metrics! {
     MEM_TOTAL_BYTES = gauge("mem.total_bytes", Bytes);
     MEM_AVAILABLE_BYTES = gauge("mem.available_bytes", Bytes);
@@ -111,70 +113,12 @@ pub fn catalog() -> &'static [Metric] {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
-
-    use sysora_telemetry::{Metric, MetricKind, Unit};
-
     use super::catalog;
-
-    fn is_first_segment(segment: &str) -> bool {
-        let mut characters = segment.chars();
-        characters.next().is_some_and(|first| first.is_ascii_lowercase())
-            && characters.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
-    }
-
-    fn is_later_segment(segment: &str) -> bool {
-        !segment.is_empty()
-            && segment.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
-    }
+    use crate::testing::assert_catalog_conventions;
 
     #[test]
-    fn names_are_unique() {
-        let names: BTreeSet<&str> = catalog().iter().map(Metric::name).collect();
-        assert_eq!(names.len(), catalog().len());
-    }
-
-    #[test]
-    fn names_are_dotted_lower_snake_case() {
-        for metric in catalog() {
-            let mut segments = metric.name().split('.');
-            let first = segments.next().unwrap();
-            let rest: Vec<&str> = segments.collect();
-            assert!(is_first_segment(first), "{}", metric.name());
-            assert!(!rest.is_empty(), "{}", metric.name());
-            assert!(rest.iter().all(|segment| is_later_segment(segment)), "{}", metric.name());
-        }
-    }
-
-    #[test]
-    fn units_follow_the_name_suffix() {
-        for metric in catalog() {
-            let name = metric.name();
-            let expected = if name.ends_with("_bytes_per_second") {
-                Some(Unit::BytesPerSecond)
-            } else if name.ends_with("_per_second") {
-                Some(Unit::CountPerSecond)
-            } else if name.ends_with("_bytes") {
-                Some(Unit::Bytes)
-            } else if name.ends_with("_percent") {
-                Some(Unit::Percent)
-            } else if name.ends_with("_seconds") {
-                Some(Unit::Seconds)
-            } else {
-                None
-            };
-            if let Some(unit) = expected {
-                assert_eq!(metric.unit(), unit, "{name}");
-            }
-        }
-    }
-
-    #[test]
-    fn only_counters_end_in_total() {
-        for metric in catalog() {
-            let is_total = metric.name().ends_with("_total");
-            assert_eq!(metric.kind() == MetricKind::Counter, is_total, "{}", metric.name());
-        }
+    fn the_catalog_follows_the_naming_conventions() {
+        assert_catalog_conventions(catalog());
     }
 
     #[test]

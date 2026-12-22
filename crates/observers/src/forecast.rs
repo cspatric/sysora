@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use sysora_event_engine::{Freshness, Series};
 
 use crate::episodes::{Episodes, Hysteresis};
+use crate::exhaustion::{Estimate, Estimator, Interval, Projection, Requirements, project};
 use crate::format::{duration, number};
 use crate::rule::{
     Evaluation, Origin, Rule, RuleProblem, Selector, Skip, Span, check_finite, check_hysteresis,
@@ -27,6 +28,9 @@ pub struct ForecastRule {
     pub min_points: usize,
     pub min_r_squared: f64,
     #[serde(with = "sysora_telemetry::duration::text")]
+    pub min_span: Duration,
+    pub estimator: Estimator,
+    #[serde(with = "sysora_telemetry::duration::text")]
     pub warning_within: Duration,
     #[serde(with = "sysora_telemetry::duration::text")]
     pub critical_within: Duration,
@@ -46,6 +50,8 @@ impl Default for ForecastRule {
             window: 120,
             min_points: 30,
             min_r_squared: 0.8,
+            min_span: Duration::ZERO,
+            estimator: Estimator::LeastSquares,
             warning_within: HOUR * 24,
             critical_within: HOUR,
             raise_after: default_raise_after(),
@@ -92,6 +98,18 @@ impl ForecastRule {
         self
     }
 
+    #[must_use]
+    pub fn estimated_by(mut self, estimator: Estimator) -> Self {
+        self.estimator = estimator;
+        self
+    }
+
+    #[must_use]
+    pub fn needing_span(mut self, min_span: Duration) -> Self {
+        self.min_span = min_span;
+        self
+    }
+
     fn severity_for(&self, seconds: f64) -> Option<Severity> {
         if seconds <= self.critical_within.as_secs_f64() {
             Some(Severity::Critical)
@@ -108,27 +126,45 @@ impl ForecastRule {
             Err(skip) => return Evaluation::skipped(skip),
         };
         let span = Span::observed(series, &window);
-        let Some(trend) = window.trend() else {
-            return Evaluation::skipped(Skip::Unavailable);
+        let requirements = Requirements {
+            min_points: self.min_points,
+            min_span: self.min_span,
+            min_r_squared: self.min_r_squared,
         };
-        if trend.r_squared < self.min_r_squared {
-            return Evaluation::quiet().within(span);
+        match project(&window, self.limit, self.estimator, &requirements) {
+            Projection::Insufficient(_) => Evaluation::skipped(Skip::Insufficient),
+            Projection::Unavailable => Evaluation::skipped(Skip::Unavailable),
+            Projection::Unclear | Projection::Receding => Evaluation::quiet().within(span),
+            Projection::Approaching(estimate) => self.approaching(&estimate).within(span),
         }
-        let Some(seconds) = trend.seconds_until(self.limit) else {
-            return Evaluation::quiet().within(span);
-        };
-        Evaluation::new(
-            self.severity_for(seconds),
-            format!("will reach {} in about {}", number(self.limit), duration(seconds)),
-            &[
-                ("seconds_remaining", seconds),
-                ("slope_per_second", trend.slope_per_second),
-                ("r_squared", trend.r_squared),
-                ("value_now", trend.value_now),
-            ],
-        )
-        .within(span)
     }
+
+    fn approaching(&self, estimate: &Estimate) -> Evaluation {
+        let mut evidence = vec![
+            ("seconds_remaining", estimate.seconds),
+            ("slope_per_second", estimate.slope_per_second),
+            ("value_now", estimate.value_now),
+        ];
+        let mut summary =
+            format!("will reach {} in about {}", number(self.limit), duration(estimate.seconds));
+        if let Some(r_squared) = estimate.r_squared {
+            evidence.push(("r_squared", r_squared));
+        }
+        if let Some(interval) = &estimate.interval {
+            evidence.push(("earliest_seconds", interval.earliest_seconds));
+            evidence.push(("latest_seconds", interval.latest_seconds));
+            summary.push_str(&describe_interval(interval));
+        }
+        Evaluation::new(self.severity_for(estimate.seconds), summary, &evidence)
+    }
+}
+
+fn describe_interval(interval: &Interval) -> String {
+    format!(
+        " (range {} to {}, uncalibrated)",
+        duration(interval.earliest_seconds),
+        duration(interval.latest_seconds)
+    )
 }
 
 impl Rule for ForecastRule {
@@ -213,10 +249,11 @@ impl Observer for ForecastObserver {
 mod tests {
     use std::time::Duration;
 
-    use super::{ForecastObserver, ForecastRule};
+    use super::{ForecastObserver, ForecastRule, describe_interval};
+    use crate::exhaustion::{Calibration, Estimate, Interval};
     use crate::rule::{Rule, RuleProblem};
     use crate::testing::{Harness, STEP_MILLIS};
-    use crate::{Domain, Phase, Severity};
+    use crate::{Domain, Estimator, Phase, Severity};
 
     fn rule() -> ForecastRule {
         ForecastRule::new(
@@ -322,6 +359,127 @@ mod tests {
         assert_eq!(cleared.phase, Phase::Cleared);
         assert_eq!(cleared.windows.len(), 1);
         assert_eq!(cleared.windows[0].to, cleared.at);
+    }
+
+    fn wobbling_decline(rounds: u32) -> Vec<f64> {
+        (0..rounds)
+            .map(|round| 3_000.0 - 10.0 * f64::from(round) + f64::from(round % 5) * 4.0)
+            .collect()
+    }
+
+    #[test]
+    fn the_default_estimator_is_the_least_squares_line_without_a_range() {
+        assert_eq!(rule().estimator, Estimator::LeastSquares);
+        let mut harness = Harness::new();
+        let mut observer = ForecastObserver::new(vec![rule()]);
+        let findings =
+            harness.series(&mut observer, "fs.avail_bytes", &declining(3_000.0, 10.0, 40));
+        let evidence = &findings[0].evidence;
+        assert!(evidence.contains_key("r_squared"));
+        assert!(!evidence.contains_key("earliest_seconds"));
+        assert!(!evidence.contains_key("latest_seconds"));
+        assert!(!findings[0].summary.contains("uncalibrated"));
+    }
+
+    #[test]
+    fn the_robust_estimator_raises_with_a_range_that_is_labeled_uncalibrated() {
+        let mut harness = Harness::new();
+        let mut observer =
+            ForecastObserver::new(vec![rule().estimated_by(Estimator::Robust).sustain(1, 2)]);
+        let findings = harness.series(&mut observer, "fs.avail_bytes", &wobbling_decline(60));
+        let finding = findings.first().unwrap();
+        assert_eq!(finding.phase, Phase::Raised);
+        let evidence = &finding.evidence;
+        assert!(evidence["earliest_seconds"] <= evidence["seconds_remaining"]);
+        assert!(evidence["latest_seconds"] >= evidence["seconds_remaining"]);
+        assert!(!evidence.contains_key("r_squared"));
+        assert!(finding.summary.contains("uncalibrated"), "{}", finding.summary);
+        assert!(!finding.summary.contains('%'), "{}", finding.summary);
+    }
+
+    #[test]
+    fn the_range_is_written_with_both_edges_and_the_word_uncalibrated() {
+        let interval = Interval {
+            earliest_seconds: 4_800.0,
+            latest_seconds: 7_500.0,
+            calibration: Calibration::Uncalibrated,
+        };
+        assert_eq!(describe_interval(&interval), " (range 1h 20m to 2h 5m, uncalibrated)");
+    }
+
+    #[test]
+    fn the_severity_follows_the_estimate_and_not_the_early_edge_of_the_range() {
+        let estimate = |seconds: f64, earliest_seconds: f64| Estimate {
+            seconds,
+            slope_per_second: -1.0,
+            value_now: 100.0,
+            points: 60,
+            span_seconds: 600.0,
+            r_squared: None,
+            interval: Some(Interval {
+                earliest_seconds,
+                latest_seconds: seconds * 2.0,
+                calibration: Calibration::Uncalibrated,
+            }),
+        };
+        let rule = rule();
+        assert_eq!(rule.approaching(&estimate(7_200.0, 300.0)).severity, None);
+        assert_eq!(rule.approaching(&estimate(3_000.0, 300.0)).severity, Some(Severity::Warning));
+        assert_eq!(rule.approaching(&estimate(500.0, 100.0)).severity, Some(Severity::Critical));
+        let reading = rule.approaching(&estimate(3_000.0, 300.0)).reading.unwrap();
+        assert_eq!(reading.evidence["earliest_seconds"], 300.0);
+        assert_eq!(reading.evidence["latest_seconds"], 6_000.0);
+        assert!(reading.detail.starts_with("will reach 0 in about 50m (range 5m to 1h 40m"));
+    }
+
+    #[test]
+    fn a_rule_that_needs_a_span_counts_a_shorter_history_as_insufficient() {
+        let mut harness = Harness::new();
+        let mut observer = ForecastObserver::new(vec![
+            rule().estimated_by(Estimator::Robust).needing_span(Duration::from_secs(600)),
+        ]);
+        let mut insufficient = 0;
+        let mut evaluated = 0;
+        for value in wobbling_decline(80) {
+            let outcomes = harness.round(&mut observer, &[("fs.avail_bytes", value)]).outcomes();
+            insufficient += outcomes.insufficient;
+            evaluated += outcomes.evaluated;
+        }
+        assert!(insufficient >= 30, "{insufficient}");
+        assert!(evaluated >= 10, "{evaluated}");
+    }
+
+    #[test]
+    fn a_span_that_the_history_never_reaches_never_forecasts() {
+        let mut harness = Harness::new();
+        let mut observer = ForecastObserver::new(vec![
+            rule().estimated_by(Estimator::Robust).needing_span(Duration::from_secs(86_400)),
+        ]);
+        let findings = harness.series(&mut observer, "fs.avail_bytes", &wobbling_decline(120));
+        assert_eq!(findings, Vec::new());
+    }
+
+    #[test]
+    fn the_estimator_and_the_span_parse_from_toml_and_default_when_absent() {
+        let rule: ForecastRule = toml::from_str(
+            r#"
+id = "storage.inodes"
+description = "Inodes will run out"
+metric = "fs.inodes_used_percent"
+domain = "storage"
+limit = 100.0
+estimator = "robust"
+min_span = "30m"
+"#,
+        )
+        .unwrap();
+        assert_eq!(rule.estimator, Estimator::Robust);
+        assert_eq!(rule.min_span, Duration::from_secs(1_800));
+        let plain: ForecastRule =
+            toml::from_str("id = \"a.b\"\nmetric = \"fs.used_percent\"\nlimit = 100.0\n").unwrap();
+        assert_eq!(plain.estimator, Estimator::LeastSquares);
+        assert_eq!(plain.min_span, Duration::ZERO);
+        assert!(toml::from_str::<ForecastRule>("id = \"a.b\"\nestimator = \"magic\"\n").is_err());
     }
 
     #[test]

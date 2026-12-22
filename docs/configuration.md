@@ -113,6 +113,7 @@ enabled = [
     "cgroup",
     "process",
 ]
+optional = []
 
 [collectors.filesystem]
 mounts_file = "self/mounts"
@@ -190,6 +191,16 @@ enabled = false
 socket = "/var/run/docker.sock"
 timeout = "500ms"
 retry = "30s"
+
+[collectors.cpu_cores]
+max_cpus = 32
+
+[collectors.kernel_log]
+max_records_per_round = 4096
+max_events_per_round = 64
+
+[collectors.units]
+max_units = 1024
 
 [observers.threshold]
 enabled = true
@@ -364,6 +375,100 @@ The file has a header with its schema and a SHA-256 of its content, and the agen
 | `process` | `<proc>/self/statm`, `stat`, `status`, `fd` | `agent.memory_rss_bytes`, `agent.cpu_percent`, `agent.open_files`, `agent.threads` |
 
 Rates and percentages that depend on the previous round, such as `cpu.usage_percent` and every `*_per_second` metric, appear from the second round. The full list of metrics, with their units and labels, is in [Observability](observability.md#what-the-v01-agent-collects).
+
+### `collectors.optional`
+
+The collectors in this list run in addition to the ones in `enabled`. They are off by default, because the experiment that decides whether a group of signals joins the default set (E2 in the [research plan](research-plan.md)) has not run. A collector that is not listed does not run, has no series and is not declared in the capability registry, so `sysora status` is the same as without it. A listed collector that cannot work reports `unsupported`, `denied` or `degraded` with a reason, and never a zero. Each runs after the 13 core collectors, in the order of the table, and isolates its failures like them.
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `optional` | array of strings | `[]` | The optional collectors to run. An unknown name is an error. |
+
+| Name | Reads | Metrics |
+| --- | --- | --- |
+| `memory-depth` | `<proc>/meminfo`, `<proc>/vmstat` | `mem.committed_bytes`, `mem.commit_limit_bytes`, `mem.commit_ratio`, `mem.slab_*`, `mem.dirty_bytes`, `mem.writeback_bytes`, `mem.page_tables_bytes`, `mem.hardware_corrupted_bytes`, `vm.direct_reclaim_scan_pages_per_second`, `vm.kswapd_scan_pages_per_second`, `vm.reclaim_efficiency_percent`, `vm.workingset_refaults_per_second`, `vm.compaction_stalls_per_second` |
+| `cpu-cores` | `<proc>/stat` | `cpu.core_usage_percent`, `cpu.core_softirq_percent`, `cpu.core_steal_percent`, `cpu.busiest_core_percent` |
+| `disk-depth` | `<proc>/diskstats`, `<sys>/block`, with the keys of [`collectors.disk`](#collectorsdisk) | `disk.discard_*`, `disk.flush_*` |
+| `raid` | `<proc>/mdstat` | `raid.*` |
+| `network-depth` | `<proc>/net/snmp`, `<proc>/net/netstat`, `<proc>/net/softnet_stat` | `net.udp_*`, `net.tcp_listen_*`, `net.tcp_timeouts_per_second`, `net.softnet_*` and more, see [`network-depth`](observability.md#network-depth) |
+| `sockets` | `<proc>/net/tcp`, `tcp6`, `udp`, `udp6` | `net.tcp_sockets`, `net.tcp_*queue*`, `net.udp_sockets`, `net.udp_recv_queue_*` |
+| `conntrack` | `<proc>/net/stat/nf_conntrack` | `net.conntrack_*` |
+| `units` | the cgroup v2 tree under `paths.cgroup`, with the keys of [`collectors.units`](#collectorsunits) | `unit.*` |
+| `hardware` | `<sys>/class/hwmon`, `<sys>/class/thermal`, `<sys>/class/power_supply`, `<sys>/devices/system/edac`, `<sys>/devices/system/cpu` | `hw.*` |
+| `http-checks` | the endpoints of [`collectors.http_checks`](#collectorshttp_checks) | `http.check_*` |
+| `git-changes` | the repositories of [`collectors.git`](#collectorsgit) | `git.*` |
+| `kernel-log` | `/dev/kmsg` under the host root, `<proc>/sys/kernel/random/boot_id` | `kernel.log_*_total`. Needs `CAP_SYSLOG` when `kernel.dmesg_restrict` is 1, see [Kernel log](deployment.md#kernel-log). |
+
+The meaning of each metric, the kernel documentation it follows and the states it can report are in [Optional collectors](observability.md#optional-collectors).
+
+```toml
+[collectors]
+optional = ["memory-depth", "cpu-cores"]
+
+[collectors.cpu_cores]
+max_cpus = 16
+```
+
+The settings of an optional collector are in a table named after it, with the hyphen written as an underscore.
+
+#### `collectors.cpu_cores`
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `max_cpus` | integer | `32` | The number of cores that get labeled series, the lowest numbered first. `0` keeps only `cpu.busiest_core_percent`. A host with more cores is reported as `degraded` with the reason `limited`. |
+
+#### `collectors.kernel_log`
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `max_records_per_round` | integer | `4096` | The most records read from `/dev/kmsg` in one round. A value of `0` reads one record and a value above `65536` is capped to it. What is left is read in the next round. |
+| `max_events_per_round` | integer | `64` | The most events kept in one round. A value of `0` keeps one and a value above `1024` is capped. Events over the cap are counted in `kernel.log_events_unreported_total`. |
+
+#### `collectors.units`
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `max_units` | integer | `1024` | The most cgroup directories visited in a round. A value of `0` visits one and a value above `8192` is capped. A larger tree is reported as `degraded` with the reason `limited`. |
+
+#### `collectors.http_checks`
+
+Used only when `http-checks` is in `optional`, and then validated at start: a bad endpoint fails the configuration.
+
+```toml
+[collectors]
+optional = ["http-checks"]
+
+[[collectors.http_checks.endpoints]]
+name = "web"
+url = "http://127.0.0.1:8080/health"
+timeout = "1s"
+```
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `endpoints` | array of tables | `[]` | At most 8. |
+| `endpoints.name` | string | required | 1 to 32 letters, digits, `_` or `-`, unique. It becomes the label `endpoint`. |
+| `endpoints.url` | string | required | `http://` followed by an IP address or `localhost`, an optional port and an optional path. `https://`, user information, a query and a fragment are refused. |
+| `endpoints.timeout` | duration | `"1s"` | Above zero and at most `5s`. |
+
+#### `collectors.git`
+
+Used only when `git-changes` is in `optional`, and then validated at start.
+
+```toml
+[collectors]
+optional = ["git-changes"]
+
+[[collectors.git.repositories]]
+name = "app"
+path = "/srv/app"
+```
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `repositories` | array of tables | `[]` | At most 4. |
+| `repositories.name` | string | required | 1 to 32 letters, digits, `_` or `-`, unique. It becomes the label `repo`. |
+| `repositories.path` | string | required | The absolute path of the working tree, or of a bare repository, under the host root. |
 
 ### `collectors.filesystem`
 
@@ -703,14 +808,16 @@ The default rule `storage.read_only` is an onset rule, because the root of a con
 
 ### Forecast rules
 
-A forecast rule fits a straight line through the newest `window` points and estimates when the series reaches `limit`. It raises a finding when that time is within the horizon.
+A forecast rule fits a straight line through the newest `window` points and estimates when the series reaches `limit`. It raises a finding when that time is within the horizon. The line is fitted by least squares unless the rule asks for the `robust` estimator, see [Exhaustion forecasts](observers.md#exhaustion-forecasts).
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `limit` | number | `0.0` | The value the series is heading for. Always set it. |
 | `window` | integer | `120` | Points used for the fit. At least `min_points`. |
 | `min_points` | integer, at least 3 | `30` | Fewer points than this and the rule stays quiet. |
-| `min_r_squared` | number, 0 to 1 | `0.8` | How well the line must fit. A noisy series with a weak trend stays quiet. |
+| `min_r_squared` | number, 0 to 1 | `0.8` | How well the line must fit. A noisy series with a weak trend stays quiet. Used by `least_squares` only. |
+| `min_span` | duration | `"0s"` | Time from the oldest to the newest point of the window that the rule needs before it forecasts. A shorter history counts as insufficient, like too few points. `"0s"` asks for nothing beyond `min_points`. |
+| `estimator` | string | `"least_squares"` | `"least_squares"` is the line of every earlier release. `"robust"` fits the median of the slopes between all pairs of points, ignores bursts, and adds a range of earliest and latest time that is labeled uncalibrated. |
 | `warning_within` | duration | `"24h"` | Warning when the limit is expected within this time. |
 | `critical_within` | duration, above 0 | `"1h"` | Critical when the limit is expected within this time. Not above `warning_within`. |
 
@@ -728,6 +835,26 @@ min_r_squared = 0.9
 warning_within = "12h"
 critical_within = "2h"
 ```
+
+With `estimator = "robust"`, a window as long as the store keeps is the useful choice. At the default store of 360 points and a 10 second interval that is one hour, and `min_span` makes the rule wait for it.
+
+```toml
+[[observers.forecast.rules]]
+id = "custom.data_volume_robust_forecast"
+description = "The data volume is filling up"
+metric = "fs.avail_bytes"
+labels = { mount = "/var/lib/data" }
+domain = "storage"
+limit = 0.0
+estimator = "robust"
+window = 360
+min_points = 60
+min_span = "30m"
+warning_within = "12h"
+critical_within = "2h"
+```
+
+The robust estimator needs a slope that its 80% range keeps away from zero, so `min_r_squared` has no effect on it. A raised finding has `earliest_seconds` and `latest_seconds` in its evidence, and its summary ends with `(range 1h 20m to 2h 5m, uncalibrated)`. No probability is shown.
 
 ### Anomaly rules
 

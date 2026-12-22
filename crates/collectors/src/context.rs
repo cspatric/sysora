@@ -7,7 +7,7 @@ use sysora_telemetry::{
     CapabilityState, GapReason, Labels, Metric, Reason, Sample, SeriesKey, Timestamp,
 };
 
-use crate::{CollectError, Step};
+use crate::{CollectError, HostEvent, Step};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Note {
@@ -93,6 +93,10 @@ pub trait Collector: Send {
     fn name(&self) -> &'static str;
 
     fn collect(&mut self, context: &CollectContext<'_>) -> Result<Vec<Sample>, CollectError>;
+
+    fn take_events(&mut self) -> Vec<HostEvent> {
+        Vec::new()
+    }
 }
 
 #[cfg(test)]

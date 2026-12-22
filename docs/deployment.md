@@ -348,6 +348,15 @@ The user-level install can use names too. Your user must be allowed to open the 
 - **The agent in a container.** The socket has to be mounted into the container, which gives the container the same root-equivalent permission, and `socket` is the path inside the container and is not moved below `paths.root`. The commands and the manifests on this page do not do this. **Verify** before you use it.
 - **Kubernetes.** Nodes run CRI runtimes. Their scopes are named like `cri-containerd-<id>.scope`, which the agent does not look up, and it does not speak the CRI. Labels stay the cgroup path. A wildcard still selects cgroups, but the layout under `kubepods.slice` depends on the Kubernetes version and on the cgroup driver, so check the paths on your node. **Verify**.
 
+## Kernel log
+
+The optional `kernel-log` collector reads `/dev/kmsg` (see [`kernel-log`](observability.md#kernel-log)). It is off by default and the default unit and container cannot run it, by design.
+
+- **The kernel decides who may read it.** With `kernel.dmesg_restrict=0` any user may open `/dev/kmsg`. With `kernel.dmesg_restrict=1`, the value of the development host of this project, the open fails with `EPERM` unless the process holds `CAP_SYSLOG`, and the collector reports `denied` with the reason `permission_denied`. Changing the sysctl exposes the kernel log to every local user, so prefer granting the capability to the agent alone.
+- **Under systemd,** the unit sets `PrivateDevices=yes`, `ProtectKernelLogs=yes` and an empty capability set, which together remove the device and the capability. A drop-in that turns the collector on has to set `PrivateDevices=no`, `ProtectKernelLogs=no`, `AmbientCapabilities=CAP_SYSLOG` and `CapabilityBoundingSet=CAP_SYSLOG`, and each of them loosens the unit. The agent still reads only. That drop-in was **not run on a real host** here, because the development host is not root: **Verify** it on your hosts.
+- **In a container,** the device node must be present in the container and allowed by its device rules, and the capability added (`--cap-add SYSLOG` in Docker, `securityContext.capabilities.add: ["SYSLOG"]` in Kubernetes). The agent reads `/dev/kmsg` under its host root (`paths.root`), so a container that has the host's `/dev` mounted at the root path reads the host's log. A container runtime's own policy may still refuse it: **Verify**.
+- **The kernel log is shared.** The ring buffer is the node's, not the container's, so every line the agent reads, including lines about other tenants' processes, stays in the agent's memory only as the typed fields of its events. The agent does not store raw lines.
+
 ## Installing a model pack
 
 The release ships one pack, `sysora-trained`, with three Nano models and Lab evidence only ([the model card](../models/sysora-trained/README.md)). The container image and a tarball install put it in `/usr/share/sysora/models`, and an npm install keeps it next to the binary. Without a pack the agent runs on its statistical observers. A pack is a directory with `manifest.toml` and one `.safetensors` file per model. See [The model pack](observers.md#the-model-pack).

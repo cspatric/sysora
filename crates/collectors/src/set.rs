@@ -13,7 +13,8 @@ use sysora_telemetry::{
 
 use crate::context::Note;
 use crate::{
-    CollectContext, Collector, CollectorKind, CostClass, Pause, PausedSource, SourcePlan, SourceRun,
+    CollectContext, CollectError, Collector, CollectorKind, CostClass, HostEvent, Pause,
+    PausedSource, SourcePlan, SourceRun,
 };
 
 const MAX_BACKOFF_EXPONENT: u32 = 5;
@@ -89,6 +90,7 @@ pub struct CollectionReport {
     pub failures: Vec<CollectorFailure>,
     pub discontinuities: Vec<Discontinuity>,
     pub changes: Vec<CapabilityChange>,
+    pub events: Vec<HostEvent>,
     pub skipped: usize,
     pub not_due: usize,
     pub paused: Vec<PausedSource>,
@@ -198,11 +200,14 @@ impl Entry {
         }
         let context = CollectContext::new(round.paths, round.at).elapsed(round.elapsed);
         let started = Instant::now();
-        let outcome = panic::catch_unwind(AssertUnwindSafe(|| self.collector.collect(&context)));
+        let outcome = panic::catch_unwind(AssertUnwindSafe(|| {
+            let samples = self.collector.collect(&context)?;
+            Ok::<_, CollectError>((samples, self.collector.take_events()))
+        }));
         self.last_duration = started.elapsed();
         self.runs += 1;
         let (samples, failed) = match outcome {
-            Ok(Ok(samples)) => {
+            Ok(Ok((samples, events))) => {
                 let count = samples.len();
                 self.succeed(count);
                 let not_measured = context.notes().take_capped();
@@ -212,6 +217,7 @@ impl Entry {
                 }
                 self.reconcile(context.notes().take(), round);
                 round.report.samples.extend(samples);
+                round.report.events.extend(events);
                 (count, false)
             }
             Ok(Err(error)) => {
@@ -456,6 +462,7 @@ impl CollectorSet {
 mod tests {
     use std::collections::VecDeque;
     use std::io;
+    use std::mem;
     use std::path::Path;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
@@ -467,8 +474,9 @@ mod tests {
     };
 
     use super::{CappedSource, CollectorHealth, CollectorSet, backoff_rounds};
+    use crate::kernel_log::{AllocationFailure, Evidence, KernelEvent, KernelEventKind};
     use crate::metric::{MEM_TOTAL_BYTES, PRESSURE_FULL_AVG10};
-    use crate::{CollectContext, CollectError, Collector, CostClass, Pause, SourcePlan};
+    use crate::{CollectContext, CollectError, Collector, CostClass, HostEvent, Pause, SourcePlan};
 
     #[derive(Clone, Copy)]
     enum Action {
@@ -553,6 +561,51 @@ mod tests {
         }
     }
 
+    struct Emitting {
+        fail_rounds: usize,
+        pending: Vec<HostEvent>,
+    }
+
+    impl Emitting {
+        fn new(fail_rounds: usize, pending: usize) -> Self {
+            let pending = (0..pending).map(|order| event(u32::try_from(order).unwrap())).collect();
+            Self { fail_rounds, pending }
+        }
+    }
+
+    impl Collector for Emitting {
+        fn name(&self) -> &'static str {
+            "emitting"
+        }
+
+        fn collect(&mut self, context: &CollectContext<'_>) -> Result<Vec<Sample>, CollectError> {
+            if self.fail_rounds > 0 {
+                self.fail_rounds -= 1;
+                return Err(CollectError::Unsupported("not now".to_owned()));
+            }
+            Ok(vec![Sample::new(&MEM_TOTAL_BYTES, 1.0, context.at)])
+        }
+
+        fn take_events(&mut self) -> Vec<HostEvent> {
+            mem::take(&mut self.pending)
+        }
+    }
+
+    fn event(order: u32) -> HostEvent {
+        HostEvent::Kernel(KernelEvent {
+            at: Timestamp::EPOCH,
+            evidence: Evidence {
+                boot_id: "boot".to_owned(),
+                sequence: u64::from(order),
+                micros: 0,
+            },
+            kind: KernelEventKind::AllocationFailure(AllocationFailure {
+                command: "app".to_owned(),
+                order,
+            }),
+        })
+    }
+
     fn run(set: &mut CollectorSet) -> super::CollectionReport {
         set.collect(&HostPaths::system(), Timestamp::EPOCH)
     }
@@ -601,6 +654,33 @@ mod tests {
         });
         let mut set = CollectorSet::new().with(failing);
         assert_eq!(run(&mut set).capped, Vec::new());
+    }
+
+    #[test]
+    fn events_taken_after_a_successful_collection_are_reported() {
+        let mut set = CollectorSet::new().with(Emitting::new(0, 2));
+        let first = run(&mut set);
+        assert_eq!(first.events, [event(0), event(1)]);
+        assert_eq!(run(&mut set).events, Vec::new());
+    }
+
+    #[test]
+    fn a_collector_that_never_reports_events_adds_none() {
+        let (healthy, _) = Scripted::new("healthy", &[], Action::Samples(1));
+        let mut set = CollectorSet::new().with(healthy);
+        assert_eq!(run(&mut set).events, Vec::new());
+    }
+
+    #[test]
+    fn events_wait_for_the_next_successful_round_when_a_collection_fails() {
+        let mut set = CollectorSet::new().with(Emitting::new(1, 1));
+        let failed = run(&mut set);
+        assert_eq!(failed.failures.len(), 1);
+        assert_eq!(failed.events, Vec::new());
+        let skipped = rounds(&mut set, 1);
+        assert_eq!(skipped, 1);
+        let recovered = run(&mut set);
+        assert_eq!(recovered.events, [event(0)]);
     }
 
     #[test]
