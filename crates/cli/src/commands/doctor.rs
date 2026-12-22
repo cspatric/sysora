@@ -1,4 +1,7 @@
+use std::fs;
 use std::io::{self, Write};
+use std::os::unix::fs::MetadataExt;
+use std::path::Path;
 
 use sysora_agent::{Config, Liveness, SinkConfig, StatusError, StatusFile};
 use sysora_cloud::{Environment, Sources};
@@ -55,6 +58,7 @@ pub(crate) fn diagnose(context: &Context, at: Timestamp) -> Vec<Check> {
         Check::new(Level::Pass, "environment", environment.summary()),
     ];
     checks.extend(collector_checks(config, at));
+    checks.extend(names_check(config));
     checks.extend(model_checks(config));
     checks.push(status_check(config, at));
     checks.extend(agent_checks(config, at));
@@ -125,6 +129,39 @@ fn collector_checks(config: &Config, at: Timestamp) -> Vec<Check> {
         ));
     }
     checks
+}
+
+fn names_check(config: &Config) -> Option<Check> {
+    let names = &config.collectors.cgroup.names;
+    names.enabled.then(|| {
+        let owner = fs::metadata(&names.socket).ok().map(|metadata| metadata.uid());
+        names_verdict(&names.socket, owner)
+    })
+}
+
+fn names_verdict(socket: &Path, owner: Option<u32>) -> Check {
+    let socket = socket.display();
+    match owner {
+        Some(0) => Check::new(
+            Level::Warn,
+            "container names",
+            format!(
+                "on, and {socket} belongs to root: whoever can open it controls the host, so the agent's user holds root-equivalent access. Keep the setting off, or point `socket` at a read-only proxy, see docs/deployment.md#container-names"
+            ),
+        ),
+        Some(uid) => Check::new(
+            Level::Info,
+            "container names",
+            format!("on, through {socket}, which belongs to user {uid}"),
+        ),
+        None => Check::new(
+            Level::Info,
+            "container names",
+            format!(
+                "on, but {socket} cannot be read from here, the cgroup collector reports what it saw"
+            ),
+        ),
+    }
 }
 
 fn model_checks(config: &Config) -> Vec<Check> {
@@ -251,7 +288,7 @@ mod tests {
     use sysora_host::HostPaths;
     use sysora_telemetry::Timestamp;
 
-    use super::{Check, Level, diagnose, execute, write_report};
+    use super::{Check, Level, diagnose, execute, names_check, names_verdict, write_report};
     use crate::testing::{Host, at, write_paced_pack, write_pack};
     use crate::{ConfigSource, Context, Outcome};
 
@@ -339,6 +376,26 @@ mod tests {
         assert_eq!(find(&checks, "collectors").level, Level::Fail);
         let mut out = Vec::new();
         assert_eq!(execute(&context_for(dir.path()), &mut out).unwrap(), Outcome::Failure);
+    }
+
+    #[test]
+    fn container_names_add_a_check_only_when_on_and_a_root_socket_is_a_warning() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = Config::default();
+        assert!(names_check(&config).is_none());
+        let root = names_verdict(Path::new("/var/run/docker.sock"), Some(0));
+        assert_eq!(root.level, Level::Warn);
+        assert!(root.detail.contains("root-equivalent"), "{}", root.detail);
+        let own = names_verdict(Path::new("/run/user/1000/podman/podman.sock"), Some(1000));
+        assert_eq!(own.level, Level::Info);
+        assert!(own.detail.contains("user 1000"), "{}", own.detail);
+        config.collectors.cgroup.names.enabled = true;
+        config.collectors.cgroup.names.socket = dir.path().join("absent.sock");
+        let missing = names_check(&config).unwrap();
+        assert_eq!((missing.level, missing.name.as_str()), (Level::Info, "container names"));
+        fs::write(dir.path().join("present.sock"), "").unwrap();
+        config.collectors.cgroup.names.socket = dir.path().join("present.sock");
+        assert!(names_check(&config).unwrap().detail.contains("belongs to user"));
     }
 
     #[test]
