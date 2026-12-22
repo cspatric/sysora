@@ -102,7 +102,7 @@ fn the_whole_closure_is_the_recorded_allowlist() {
     assert!(extra.is_empty(), "new crates in the executor closure: {extra:?}");
 }
 
-const ALLOWED: [&str; 47] = [
+const ALLOWED: [&str; 48] = [
     "bitflags",
     "block-buffer",
     "cfg-if",
@@ -114,6 +114,7 @@ const ALLOWED: [&str; 47] = [
     "digest",
     "equivalent",
     "errno",
+    "foldhash",
     "hashbrown",
     "hmac",
     "hybrid-array",
