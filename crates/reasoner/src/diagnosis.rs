@@ -311,7 +311,7 @@ impl Diagnosis {
 mod tests {
     use sysora_cognition::{Fact, Mechanism};
 
-    use super::{Confidence, Proposal, predicts, probe_facts};
+    use super::{Confidence, MAX_ANSWER_BYTES, Proposal, predicts, probe_facts};
 
     fn good() -> String {
         r#"{"schema":1,"summary":"The control group is at its memory limit.","confidence":"medium",
@@ -388,6 +388,15 @@ mod tests {
         );
         assert!(Proposal::parse(&many).is_err());
         assert!(Proposal::parse(&"{".repeat(9_000)).is_err());
+    }
+
+    #[test]
+    fn the_size_check_and_the_prediction_check_each_refuse_an_answer_that_is_otherwise_valid() {
+        assert!(Proposal::parse(&good()).is_ok());
+        let padded = good().replacen('{', &format!("{{{}", " ".repeat(MAX_ANSWER_BYTES)), 1);
+        assert!(Proposal::parse(&padded).unwrap_err().contains("longer than"));
+        let unpredicted = good().replace("cgroup_memory_events", "cgroup_cpu_pressure");
+        assert!(Proposal::parse(&unpredicted).unwrap_err().contains("does not predict"));
     }
 
     #[test]

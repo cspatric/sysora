@@ -131,7 +131,8 @@ fn a_provider_that_never_answers_cannot_hold_the_session_past_its_wall_time() {
     let scenario = scenario_with(SessionLimits { wall_seconds: 1, ..SessionLimits::default() });
     let started = Instant::now();
     let outcome = run(scenario, |_, _, options| {
-        while !options.cancel.is_cancelled() {
+        let give_up = Instant::now() + Duration::from_secs(20);
+        while !options.cancel.is_cancelled() && Instant::now() < give_up {
             thread::sleep(Duration::from_millis(10));
         }
         Err(ProviderError::new(ErrorKind::Cancelled, "cancelled"))
@@ -173,7 +174,8 @@ fn cancelling_stops_the_session_at_once_and_says_so() {
     let outcome = run_with_cancel(
         Scenario::new(),
         |_, _, options| {
-            while !options.cancel.is_cancelled() {
+            let give_up = Instant::now() + Duration::from_secs(20);
+            while !options.cancel.is_cancelled() && Instant::now() < give_up {
                 thread::sleep(Duration::from_millis(10));
             }
             Err(ProviderError::new(ErrorKind::Cancelled, "cancelled"))
