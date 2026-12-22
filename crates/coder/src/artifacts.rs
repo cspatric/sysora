@@ -51,25 +51,45 @@ pub fn render_json(report: &Report, redactor: &Redactor) -> Result<Vec<u8>, Code
     Ok(bytes)
 }
 
-fn outside(directory: &Path, repository: &Path) -> Result<(), CoderError> {
-    let root = repository
-        .canonicalize()
-        .map_err(|error| CoderError::io("the repository cannot be resolved", &error))?;
-    let mut probe = directory.to_path_buf();
+fn resolved(directory: &Path) -> Result<PathBuf, CoderError> {
+    let absolute = std::path::absolute(directory)
+        .map_err(|error| CoderError::io("the output directory cannot be resolved", &error))?;
+    let mut missing = Vec::new();
+    let mut probe = absolute.clone();
     while !probe.exists() {
+        let Some(name) = probe.file_name().map(std::ffi::OsStr::to_owned) else {
+            return Err(CoderError::Artifacts(format!(
+                "the output directory {} cannot be resolved",
+                absolute.display()
+            )));
+        };
+        missing.push(name);
         if !probe.pop() {
             break;
         }
     }
-    let found = probe
+    let mut found = probe
         .canonicalize()
         .map_err(|error| CoderError::io("the output directory cannot be resolved", &error))?;
+    found.extend(missing.iter().rev());
+    Ok(found)
+}
+
+fn outside(directory: &Path, repository: &Path) -> Result<(), CoderError> {
+    let root = repository
+        .canonicalize()
+        .map_err(|error| CoderError::io("the repository cannot be resolved", &error))?;
+    let found = resolved(directory)?;
     if found.starts_with(&root) || root.starts_with(&found) {
         return Err(CoderError::Artifacts(
             "the output directory must neither lie inside nor contain the repository".to_owned(),
         ));
     }
     Ok(())
+}
+
+pub fn check_output_directory(directory: &Path, repository: &Path) -> Result<(), CoderError> {
+    outside(directory, repository)
 }
 
 fn create_directory(directory: &Path) -> Result<(), CoderError> {
@@ -159,7 +179,7 @@ mod tests {
     use serde_json::json;
     use sysora_redact::Redactor;
 
-    use super::{digest, redact_value, write};
+    use super::{check_output_directory, digest, redact_value, write};
     use crate::report::sample::report;
 
     fn token() -> String {
@@ -250,6 +270,31 @@ mod tests {
         assert!(!inside.exists());
         let around = repository.path().parent().unwrap().to_path_buf();
         assert!(write(&mut found, None, &around, repository.path(), &redactor).is_err());
+    }
+
+    #[test]
+    fn a_new_directory_next_to_the_repository_is_allowed_and_a_missing_one_inside_is_not() {
+        let parent = tempfile::tempdir().unwrap();
+        let repository = parent.path().join("project");
+        std::fs::create_dir(&repository).unwrap();
+        let sibling = parent.path().join("results").join("run-1");
+        assert!(check_output_directory(&sibling, &repository).is_ok());
+        let inside = repository.join("results").join("run-1");
+        assert!(check_output_directory(&inside, &repository).is_err());
+        let around = parent.path().join("nothing").join("..");
+        assert!(check_output_directory(&around, &repository).is_err());
+        assert!(!sibling.exists() && !inside.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_that_leads_into_the_repository_does_not_hide_the_output_directory() {
+        let parent = tempfile::tempdir().unwrap();
+        let repository = parent.path().join("project");
+        std::fs::create_dir(&repository).unwrap();
+        let link = parent.path().join("elsewhere");
+        std::os::unix::fs::symlink(&repository, &link).unwrap();
+        assert!(check_output_directory(&link.join("results"), &repository).is_err());
     }
 
     #[test]
