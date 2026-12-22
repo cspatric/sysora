@@ -21,6 +21,10 @@ const TAIL_SNIPPET: usize = 400;
 const POLL: Duration = Duration::from_millis(50);
 const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 const PROBE_BYTES: usize = 64 * 1024;
+const SPAWN_ATTEMPTS: u32 = 5;
+const DRAIN: Duration = Duration::from_millis(250);
+const DRAIN_POLL: Duration = Duration::from_millis(5);
+const SPAWN_RETRY: Duration = Duration::from_millis(25);
 
 fn unavailable(message: impl Into<String>) -> ProviderError {
     ProviderError::new(ErrorKind::Unavailable, message)
@@ -101,6 +105,30 @@ fn capture(mut source: impl Read + Send + 'static, tail: Tail) -> JoinHandle<()>
     })
 }
 
+fn spawn(config: &GgufConfig, port: u16, key_file: &Path) -> std::io::Result<Child> {
+    let mut attempt = 1;
+    loop {
+        let started = Command::new(&config.binary)
+            .env_clear()
+            .args(arguments(config, port, key_file))
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .process_group(0)
+            .spawn();
+        match started {
+            Err(error)
+                if error.kind() == std::io::ErrorKind::ExecutableFileBusy
+                    && attempt < SPAWN_ATTEMPTS =>
+            {
+                attempt += 1;
+                thread::sleep(SPAWN_RETRY);
+            }
+            other => return other,
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct Server {
     child: Child,
@@ -120,14 +148,7 @@ impl Server {
         let key = new_key()?;
         let key_file = runtime.write_key(&key)?;
         let port = free_port()?;
-        let mut child = Command::new(&config.binary)
-            .env_clear()
-            .args(arguments(config, port, &key_file))
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .process_group(0)
-            .spawn()
+        let mut child = spawn(config, port, &key_file)
             .map_err(|_| unavailable("the llama-server process could not be started"))?;
         let tail: Tail = Arc::default();
         let reader = child.stderr.take().map(|stderr| capture(stderr, Arc::clone(&tail)));
@@ -201,6 +222,7 @@ impl Server {
             match self.child.try_wait() {
                 Ok(None) => {}
                 Ok(Some(status)) => {
+                    self.drain_reader();
                     return Err(unavailable(format!(
                         "llama-server exited before it was ready ({status}): {}",
                         self.tail_text()
@@ -259,6 +281,17 @@ impl Server {
         }
         let _ = kill_process_group(pid, Signal::KILL);
         let _ = self.child.wait();
+        self.join_reader();
+    }
+
+    fn drain_reader(&mut self) {
+        let deadline = Instant::now() + DRAIN;
+        while self.reader.as_ref().is_some_and(|reader| !reader.is_finished()) {
+            if Instant::now() >= deadline {
+                return;
+            }
+            thread::sleep(DRAIN_POLL);
+        }
         self.join_reader();
     }
 
