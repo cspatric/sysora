@@ -12,9 +12,11 @@ Three candidates were measured on 2026-12-18 on the development machine, one run
 
 | Candidate | Insert time | Disk | Resident memory | Queries |
 | --- | ---: | ---: | ---: | --- |
-| SQLite through `rusqlite` 0.40 with the bundled library | 7.3 s | 130.5 MiB | 6.8 MiB | duplicate check 71 ms for the re-inserted 10 percent, open incidents 81 µs, latest 100 records of a host 96 µs, one case file 121 µs |
+| SQLite through `rusqlite` 0.40 with the bundled library, as measured | 7.3 s | 130.5 MiB | 6.8 MiB | duplicate check 71 ms for the re-inserted 10 percent, open incidents 81 µs, latest 100 records of a host 96 µs, one case file 121 µs |
 | `redb` 2.6 | 9.8 s | 257.5 MiB | 72.7 MiB | needs hand-written indexes |
 | Own append-only segments | 6.0 s | 92.2 MiB | 9.3 MiB | none: every query would be a scan or a second index to build |
+
+The table was measured with `rusqlite` 0.40. The crate is now 0.44 with SQLite 3.55.0, which fixes RUSTSEC-2026-0459. The Hub tests pass unchanged, and the table was not measured again.
 
 ## Decision
 

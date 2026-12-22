@@ -16,7 +16,7 @@ Three questions needed an answer:
 
 Evidence collected for the Git question:
 
-- `gix` 0.90, measured on this project's toolchain: a trivial program that opens a repository and reads `HEAD` pulled in 106 crates, took 43 s of wall time and 65.7 s of CPU for a release build, peaked at 507 MB of memory in the compiler, and produced a stripped binary of 1,809,744 bytes. `gix` 0.91 needs Rust 1.95, above the project MSRV of 1.88.
+- `gix` 0.90, measured on this project's toolchain: a trivial program that opens a repository and reads `HEAD` pulled in 106 crates, took 43 s of wall time and 65.7 s of CPU for a release build, peaked at 507 MB of memory in the compiler, and produced a stripped binary of 1,809,744 bytes. `gix` 0.91 needs Rust 1.95, above the project MSRV of 1.89.
 - Running the `git` program would add a process to every read, depend on the host's Git version and configuration, and execute repository-controlled configuration such as `core.fsmonitor` and hooks.
 
 ## Decision

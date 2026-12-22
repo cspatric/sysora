@@ -104,7 +104,7 @@ Each item is a small pull request, in this order, and nothing after item 1 start
 
 ## Environment
 
-The laptop has a Linux 7.0 kernel with cgroup v2 and pressure information, 16 cores and 30 GB of memory. Building and training need a Rust toolchain of version 1.88 or newer, installed with rustup in the home directory, `uv` for the `ml/` environment with `uv sync --extra train`, and `fio` for the I/O fault if the fault uses it. The campaign runs a release build of one commit, and the run directories record which.
+The laptop has a Linux 7.0 kernel with cgroup v2 and pressure information, 16 cores and 30 GB of memory. Building and training need a Rust toolchain of version 1.89 or newer, installed with rustup in the home directory, `uv` for the `ml/` environment with `uv sync --extra train`, and `fio` for the I/O fault if the fault uses it. The campaign runs a release build of one commit, and the run directories record which.
 
 ## Risks
 

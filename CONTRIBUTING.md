@@ -10,7 +10,7 @@ All documentation, commit messages and issues are written in **English**. The co
 
 ### Toolchain
 
-- **Rust.** `rust-toolchain.toml` selects the stable channel with `rustfmt` and `clippy`. The workspace uses edition 2024, and the minimum supported Rust version is 1.88, which CI checks with `cargo check`.
+- **Rust.** `rust-toolchain.toml` selects the stable channel with `rustfmt` and `clippy`. The workspace uses edition 2024, and the minimum supported Rust version is 1.89, which CI checks with `cargo check`.
 - **Python.** Only `ml/` uses it, with Python 3.11 or newer and [uv](https://docs.astral.sh/uv/). See [ml/README.md](ml/README.md#development) for its tests, `ruff` and `mypy`.
 - **Optional tools.** `make deny` needs `cargo-deny`, and `make docker` needs Docker.
 
