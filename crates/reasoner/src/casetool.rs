@@ -199,8 +199,10 @@ mod tests {
     #[test]
     fn secrets_are_redacted_and_an_unknown_section_or_missing_grant_is_refused() {
         let mut leaky = case();
-        leaky.limitations =
-            vec![concat!("token sk-ant-", "api03-abcdefghijklmnopqrstuvwxyz0123456789 leaked").to_owned()];
+        leaky.limitations = vec![
+            concat!("token sk-ant-", "api03-abcdefghijklmnopqrstuvwxyz0123456789 leaked")
+                .to_owned(),
+        ];
         let tool = CaseRead::new(leaky, Redactor::default());
         let out =
             read(&tool, &json!({"section": "limitations"}), vec![Capability::any("case.read")])
