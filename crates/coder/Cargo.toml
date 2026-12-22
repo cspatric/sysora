@@ -27,7 +27,6 @@ sysora-cognition.workspace = true
 sysora-harness.workspace = true
 sysora-policy.workspace = true
 sysora-provider.workspace = true
-sysora-provider-http.workspace = true
 sysora-redact.workspace = true
 sysora-sandbox.workspace = true
 sysora-secret.workspace = true
