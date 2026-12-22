@@ -58,7 +58,7 @@ pub struct TargetArgs {
     #[arg(
         long,
         value_name = "REV",
-        help = "A commit, tag or branch of the repository to fix, the files of the work tree by default"
+        help = "A commit, tag or branch of a Git repository to fix, HEAD by default. Only committed files are copied"
     )]
     pub rev: Option<String>,
     #[arg(
@@ -161,7 +161,7 @@ pub struct PermissionArgs {
     pub write_prefix: Vec<String>,
     #[arg(
         long,
-        help = "Let the model change CI, build, dependency and hook files, which are refused by default"
+        help = "Let the model change CI, build and dependency files, which are refused by default"
     )]
     pub allow_protected: bool,
     #[arg(long, help = "Let the model change file modes, which is refused by default")]
