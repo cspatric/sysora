@@ -441,6 +441,17 @@ fn is_ci_file(path: &RelativePath) -> bool {
             && (has_extension(name, "yml") || has_extension(name, "yaml")))
 }
 
+pub fn is_test_path(path: &RelativePath) -> bool {
+    let components: Vec<&str> = path.components().collect();
+    let last = components.len().saturating_sub(1);
+    components[..last].iter().any(|part| TEST_DIRECTORIES.contains(part))
+        || is_test_file_name(path.file_name())
+}
+
+pub fn is_ci_path(path: &RelativePath) -> bool {
+    is_ci_file(path)
+}
+
 fn classify_tests(files: &[SourceFile]) -> Vec<TestLocation> {
     let mut directories: BTreeMap<RelativePath, usize> = BTreeMap::new();
     let mut named: BTreeMap<RelativePath, usize> = BTreeMap::new();
@@ -712,7 +723,8 @@ impl Repository {
 #[cfg(test)]
 mod tests {
     use super::{
-        Discovery, DiscoveryOptions, SourceFile, discover_files, discover_worktree, make_targets,
+        Discovery, DiscoveryOptions, SourceFile, discover_files, discover_worktree, is_ci_path,
+        is_test_path, make_targets,
     };
     use crate::git::testkit::{FILE_MODE, Fixture};
     use crate::language::Language;
@@ -721,6 +733,27 @@ mod tests {
 
     fn rel(text: &str) -> RelativePath {
         RelativePath::parse(text).unwrap()
+    }
+
+    #[test]
+    fn test_and_ci_paths_are_recognized_by_directory_and_by_name() {
+        for yes in [
+            "tests/a.rs",
+            "pkg/test/helper.py",
+            "web/__tests__/x.js",
+            "src/store_test.go",
+            "pkg/test_cache.py",
+            "src/Cache.spec.ts",
+            "src/CacheTest.java",
+        ] {
+            assert!(is_test_path(&rel(yes)), "{yes}");
+        }
+        for no in ["src/main.rs", "src/testing.rs", "latest/a.py", "docs/spec.md"] {
+            assert!(!is_test_path(&rel(no)), "{no}");
+        }
+        assert!(is_ci_path(&rel(".github/workflows/ci.yml")));
+        assert!(is_ci_path(&rel("Jenkinsfile")));
+        assert!(!is_ci_path(&rel("src/ci.rs")));
     }
 
     fn sample() -> Vec<(&'static str, &'static str)> {
