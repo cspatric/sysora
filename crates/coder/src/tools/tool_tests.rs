@@ -133,6 +133,8 @@ fn search_symbols_and_outline_look_at_the_edited_copy() {
     let handle = handle_for(&Role::coder());
     let search = Search::new(Arc::clone(&fixture.shared));
     let found = invoke(&search, &handle, &json!({"query": "fn other"})).unwrap();
+    assert_eq!(found.evidence.len(), 1);
+    assert_eq!(found.evidence[0].id, "src/lib.rs");
     assert_eq!(found.value["matches"][0]["path"], "src/lib.rs");
     assert_eq!(found.value["matches"][0]["line"], 5);
     let nothing = invoke(&search, &handle, &json!({"query": "no such text"})).unwrap();

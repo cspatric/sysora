@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Mutex, PoisonError};
 
 use sysora_code::WorkspaceRoot;
 
@@ -14,7 +15,7 @@ const RUNS: &str = "runs";
 
 #[derive(Debug)]
 pub struct Workspace {
-    directory: Option<tempfile::TempDir>,
+    directory: Mutex<Option<tempfile::TempDir>>,
     path: PathBuf,
     base: WorkspaceRoot,
     tree: WorkspaceRoot,
@@ -96,7 +97,7 @@ impl Workspace {
         let tree = WorkspaceRoot::create(&path.join(TREE))?;
         copy_tree(&base, &tree, &|_| false, limits)?;
         Ok(Self {
-            directory: Some(directory),
+            directory: Mutex::new(Some(directory)),
             path,
             base,
             tree,
@@ -143,11 +144,12 @@ impl Workspace {
         digest_tree(&self.tree, &|_| false, &self.limits)
     }
 
-    pub fn keep(&mut self) -> PathBuf {
-        if let Some(directory) = self.directory.take() {
-            return directory.keep();
+    pub fn keep(&self) -> PathBuf {
+        let held = self.directory.lock().unwrap_or_else(PoisonError::into_inner).take();
+        match held {
+            Some(directory) => directory.keep(),
+            None => self.path.clone(),
         }
-        self.path.clone()
     }
 
     fn next_run(&self) -> Result<(WorkspaceRoot, PathBuf), CoderError> {
@@ -247,8 +249,7 @@ mod tests {
         plain_repository(original.path());
         let parent = tempfile::tempdir().unwrap();
         let source = Source::open(original.path(), None).unwrap();
-        let mut workspace =
-            Workspace::create(parent.path(), &source, &CopyLimits::default()).unwrap();
+        let workspace = Workspace::create(parent.path(), &source, &CopyLimits::default()).unwrap();
         let path = workspace.keep();
         drop(workspace);
         assert!(path.join("tree/README").exists());

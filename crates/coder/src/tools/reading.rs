@@ -7,13 +7,13 @@ use sysora_code::{
     search_worktree, symbols_in_worktree,
 };
 use sysora_tool::{
-    Capability, Descriptor, EvidenceRef, Execution, ObjectSchema, RiskClass, Schema, Sensitivity,
-    Tool, ToolError, ToolOutput,
+    Capability, Descriptor, Execution, ObjectSchema, RiskClass, Schema, Sensitivity, Tool,
+    ToolError, ToolOutput,
 };
 
 use super::{
-    CHUNK_BYTES, PATH_BYTES, READ_LIMIT, Shared, Spec, absolute, descriptor, number_argument,
-    optional_prefix, read_capability, relative, text_argument,
+    CHUNK_BYTES, PATH_BYTES, READ_LIMIT, Shared, Spec, absolute, cite_file, descriptor,
+    number_argument, optional_prefix, read_capability, relative, text_argument,
 };
 use crate::role::{
     CAPABILITY_READ, TOOL_BLAME, TOOL_OUTLINE, TOOL_READ_FILE, TOOL_SEARCH, TOOL_SYMBOLS,
@@ -22,6 +22,7 @@ use crate::util::clip;
 
 const MAX_LINE_NUMBER: i64 = 10_000_000;
 const MAX_RESULTS: i64 = 50;
+const MAX_CITED_FILES: usize = 5;
 
 fn read_error(error: &RootError) -> ToolError {
     match error {
@@ -53,7 +54,7 @@ pub struct ReadFile {
 }
 
 impl ReadFile {
-    pub fn new(shared: Arc<Shared>) -> Self {
+    pub fn describe() -> Descriptor {
         let spec = Spec {
             name: TOOL_READ_FILE,
             description: "Reads a part of one text file of the working copy, with the changes made so far, up to about 8000 characters at a time. Use start_line and end_line to page through a long file.",
@@ -84,7 +85,11 @@ impl ReadFile {
             .required("total_lines", Schema::integer(Some(0), None), "the lines of the file")
             .required("truncated", Schema::boolean(), "whether more lines follow what was returned")
             .required("text", Schema::text(8 * 1024), "the lines, without numbers");
-        Self { descriptor: descriptor(&spec, input, output), shared }
+        descriptor(&spec, input, output)
+    }
+
+    pub fn new(shared: Arc<Shared>) -> Self {
+        Self { descriptor: Self::describe(), shared }
     }
 }
 
@@ -142,7 +147,7 @@ impl Tool for ReadFile {
                 last = number;
             }
         }
-        let mut output = ToolOutput::new(json!({
+        let output = ToolOutput::new(json!({
             "path": path.as_str(),
             "start_line": if total == 0 { 0 } else { start },
             "end_line": last,
@@ -150,10 +155,7 @@ impl Tool for ReadFile {
             "truncated": last < total,
             "text": self.shared.safe(&chunk, CHUNK_BYTES),
         }));
-        if path.as_str().len() <= 120 {
-            output = output.citing(EvidenceRef::new("file", path.as_str()));
-        }
-        Ok(output)
+        Ok(cite_file(output, path.as_str()))
     }
 }
 
@@ -164,7 +166,7 @@ pub struct Search {
 }
 
 impl Search {
-    pub fn new(shared: Arc<Shared>) -> Self {
+    pub fn describe() -> Descriptor {
         let spec = Spec {
             name: TOOL_SEARCH,
             description: "Searches the text files of the working copy for a literal string, or for a regular expression when regex is true. Returns the file, the line and the matching line.",
@@ -193,7 +195,11 @@ impl Search {
             .required("matches", Schema::list(Schema::object(found), 50), "the matches")
             .required("truncated", Schema::boolean(), "whether the search stopped before the end")
             .required("files_scanned", Schema::integer(Some(0), None), "how many files were read");
-        Self { descriptor: descriptor(&spec, input, output), shared }
+        descriptor(&spec, input, output)
+    }
+
+    pub fn new(shared: Arc<Shared>) -> Self {
+        Self { descriptor: Self::describe(), shared }
     }
 }
 
@@ -244,11 +250,18 @@ impl Tool for Search {
             })
             .collect();
         let truncated = outcome.truncated.is_some() || outcome.matches.len() > limit;
-        Ok(ToolOutput::new(json!({
+        let mut output = ToolOutput::new(json!({
             "matches": matches,
             "truncated": truncated,
             "files_scanned": outcome.files_scanned,
-        })))
+        }));
+        for found in outcome.matches.iter().take(limit) {
+            if output.evidence.len() >= MAX_CITED_FILES {
+                break;
+            }
+            output = cite_file(output, found.path.as_str());
+        }
+        Ok(output)
     }
 }
 
@@ -280,7 +293,7 @@ pub struct Symbols {
 }
 
 impl Symbols {
-    pub fn new(shared: Arc<Shared>) -> Self {
+    pub fn describe() -> Descriptor {
         let spec = Spec {
             name: TOOL_SYMBOLS,
             description: "Finds definitions (functions, methods, classes, structs and so on) by a part of their name across the working copy, using a syntax parser for the supported languages.",
@@ -307,7 +320,11 @@ impl Symbols {
                 "the definitions",
             )
             .required("truncated", Schema::boolean(), "whether the search stopped before the end");
-        Self { descriptor: descriptor(&spec, input, output), shared }
+        descriptor(&spec, input, output)
+    }
+
+    pub fn new(shared: Arc<Shared>) -> Self {
+        Self { descriptor: Self::describe(), shared }
     }
 }
 
@@ -348,10 +365,17 @@ impl Tool for Symbols {
             .take(limit)
             .map(|found| symbol_object(found.path.as_str(), &found.symbol, &self.shared))
             .collect();
-        Ok(ToolOutput::new(json!({
+        let mut output = ToolOutput::new(json!({
             "symbols": symbols,
             "truncated": outcome.truncated.is_some() || outcome.symbols.len() > limit,
-        })))
+        }));
+        for found in outcome.symbols.iter().take(limit) {
+            if output.evidence.len() >= MAX_CITED_FILES {
+                break;
+            }
+            output = cite_file(output, found.path.as_str());
+        }
+        Ok(output)
     }
 }
 
@@ -362,7 +386,7 @@ pub struct Outline {
 }
 
 impl Outline {
-    pub fn new(shared: Arc<Shared>) -> Self {
+    pub fn describe() -> Descriptor {
         let spec = Spec {
             name: TOOL_OUTLINE,
             description: "Lists the definitions of one source file with their line ranges and signatures, so that you can see the structure before reading it.",
@@ -388,7 +412,11 @@ impl Outline {
                 Schema::boolean(),
                 "whether the parser found syntax errors",
             );
-        Self { descriptor: descriptor(&spec, input, output), shared }
+        descriptor(&spec, input, output)
+    }
+
+    pub fn new(shared: Arc<Shared>) -> Self {
+        Self { descriptor: Self::describe(), shared }
     }
 }
 
@@ -421,12 +449,13 @@ impl Tool for Outline {
             .take(200)
             .map(|symbol| symbol_object(path.as_str(), symbol, &self.shared))
             .collect();
-        Ok(ToolOutput::new(json!({
+        let output = ToolOutput::new(json!({
             "language": outline.language.name(),
             "symbols": symbols,
             "truncated": outline.truncated || outline.symbols.len() > 200,
             "has_syntax_errors": outline.has_syntax_errors,
-        })))
+        }));
+        Ok(cite_file(output, path.as_str()))
     }
 }
 
@@ -437,7 +466,7 @@ pub struct Blame {
 }
 
 impl Blame {
-    pub fn new(shared: Arc<Shared>) -> Self {
+    pub fn describe() -> Descriptor {
         let spec = Spec {
             name: TOOL_BLAME,
             description: "Shows which commit last changed each line of a range of one file in the original repository (not the working copy), with the commit summary. Only available when the source is a Git repository.",
@@ -468,7 +497,11 @@ impl Blame {
         let output = ObjectSchema::new()
             .required("lines", Schema::list(Schema::object(line), 200), "the blame of each line")
             .required("complete", Schema::boolean(), "whether every line was attributed");
-        Self { descriptor: descriptor(&spec, input, output), shared }
+        descriptor(&spec, input, output)
+    }
+
+    pub fn new(shared: Arc<Shared>) -> Self {
+        Self { descriptor: Self::describe(), shared }
     }
 }
 
@@ -525,9 +558,10 @@ impl Tool for Blame {
                 })
             })
             .collect();
-        Ok(ToolOutput::new(json!({
+        let output = ToolOutput::new(json!({
             "lines": lines,
             "complete": outcome.complete,
-        })))
+        }));
+        Ok(cite_file(output, path.as_str()))
     }
 }

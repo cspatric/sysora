@@ -5,6 +5,7 @@ use sysora_code::{GitError, MaterializeOptions, ObjectId, Repository, RootError,
 
 use crate::copy::{CopyLimits, CopyReport, copy_tree};
 use crate::error::CoderError;
+use crate::fingerprint::{TreeDigest, digest_tree};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -89,6 +90,13 @@ impl Source {
 
     pub fn tree(&self) -> Option<&ObjectId> {
         self.tree.as_ref()
+    }
+
+    pub fn fingerprint(&self, limits: &CopyLimits) -> Result<Option<TreeDigest>, CoderError> {
+        match &self.directory {
+            Some(root) => Ok(Some(digest_tree(root, &|_| false, limits)?)),
+            None => Ok(None),
+        }
     }
 
     pub fn summary(&self, revision: Option<&str>) -> SourceSummary {

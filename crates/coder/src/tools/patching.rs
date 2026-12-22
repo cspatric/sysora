@@ -88,14 +88,14 @@ pub struct PatchApply {
 }
 
 impl PatchApply {
-    pub fn new(shared: Arc<Shared>) -> Self {
+    pub fn describe() -> Descriptor {
         let spec = Spec {
             name: TOOL_PATCH_APPLY,
             description: "Applies one unified diff of at most 8000 characters to the working copy, with paths relative to the repository root and exact context lines. The whole diff applies or nothing changes. Changes to test, build, dependency and CI files, to executable bits and to secrets are refused unless the operator allowed them.",
             risk: RiskClass::WriteWorkspace,
             cost: 5,
             sensitivity: Sensitivity::Restricted,
-            kinds: &[CAPABILITY_WRITE, CAPABILITY_PROTECTED, CAPABILITY_MODE],
+            kinds: &[CAPABILITY_WRITE],
             max_output_bytes: 16 * 1024,
             timeout: Duration::from_secs(30),
             reversible: true,
@@ -128,7 +128,11 @@ impl PatchApply {
                 Schema::list(Schema::text(320), 20),
                 "review findings that do not block the change",
             );
-        Self { descriptor: descriptor(&spec, input, output), shared }
+        descriptor(&spec, input, output)
+    }
+
+    pub fn new(shared: Arc<Shared>) -> Self {
+        Self { descriptor: Self::describe(), shared }
     }
 
     fn check_grants(execution: &Execution<'_>, patch: &Patch) -> Result<(), ToolError> {
@@ -227,7 +231,7 @@ pub struct DiffShow {
 }
 
 impl DiffShow {
-    pub fn new(shared: Arc<Shared>) -> Self {
+    pub fn describe() -> Descriptor {
         let spec = Spec {
             name: TOOL_DIFF_SHOW,
             description: "Shows the whole change made to the working copy so far as one unified diff, the files it touches and what the deterministic review rules say about it. Cite the diff reference it returns when you finish.",
@@ -265,7 +269,11 @@ impl DiffShow {
                 Schema::boolean(),
                 "whether the diff is longer than what is shown",
             );
-        Self { descriptor: descriptor(&spec, ObjectSchema::new(), output), shared }
+        descriptor(&spec, ObjectSchema::new(), output)
+    }
+
+    pub fn new(shared: Arc<Shared>) -> Self {
+        Self { descriptor: Self::describe(), shared }
     }
 }
 

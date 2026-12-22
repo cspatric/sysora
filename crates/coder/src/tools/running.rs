@@ -21,7 +21,7 @@ pub struct TestsList {
 }
 
 impl TestsList {
-    pub fn new(shared: Arc<Shared>) -> Self {
+    pub fn describe() -> Descriptor {
         let spec = Spec {
             name: TOOL_TESTS_LIST,
             description: "Lists the test commands that were discovered in the repository. Each has an id that tests.run accepts. You cannot run anything else.",
@@ -45,7 +45,11 @@ impl TestsList {
                 Schema::integer(Some(0), None),
                 "how many test runs this session may still start",
             );
-        Self { descriptor: descriptor(&spec, ObjectSchema::new(), output), shared }
+        descriptor(&spec, ObjectSchema::new(), output)
+    }
+
+    pub fn new(shared: Arc<Shared>) -> Self {
+        Self { descriptor: Self::describe(), shared }
     }
 }
 
@@ -90,7 +94,7 @@ pub struct TestsRun {
 }
 
 impl TestsRun {
-    pub fn new(shared: Arc<Shared>) -> Self {
+    pub fn describe() -> Descriptor {
         let spec = Spec {
             name: TOOL_TESTS_RUN,
             description: "Runs one discovered test command, by its id, in a sandbox on a fresh copy of the working copy with the changes made so far, and reports which tests passed and failed. The number of runs is limited.",
@@ -128,7 +132,11 @@ impl TestsRun {
             .optional("reason", Schema::text(300), "why the run could not give a result")
             .required("tail", Schema::text(7 * 1024), "the end of the test output")
             .required("runs_left", Schema::integer(Some(0), None), "how many runs remain");
-        Self { descriptor: descriptor(&spec, input, output), shared }
+        descriptor(&spec, input, output)
+    }
+
+    pub fn new(shared: Arc<Shared>) -> Self {
+        Self { descriptor: Self::describe(), shared }
     }
 }
 

@@ -11,8 +11,8 @@ use serde_json::Value;
 use sysora_code::{PatchLimits, RelativePath};
 use sysora_redact::Redactor;
 use sysora_tool::{
-    Admission, Capability, Cost, Descriptor, ObjectSchema, Origin, Registry, RiskClass, Schema,
-    Sensitivity, ToolError,
+    Admission, Capability, Cost, Descriptor, EvidenceRef, ObjectSchema, Origin, Provenance,
+    Registry, RiskClass, Schema, Sensitivity, ToolError, ToolOutput,
 };
 
 use crate::error::CoderError;
@@ -135,6 +135,20 @@ pub fn registry(shared: &Arc<Shared>) -> Result<Registry, CoderError> {
     Ok(registry)
 }
 
+pub fn descriptors() -> Vec<Descriptor> {
+    vec![
+        ReadFile::describe(),
+        Search::describe(),
+        Symbols::describe(),
+        Outline::describe(),
+        Blame::describe(),
+        TestsList::describe(),
+        TestsRun::describe(),
+        PatchApply::describe(),
+        DiffShow::describe(),
+    ]
+}
+
 struct Spec<'a> {
     name: &'a str,
     description: &'a str,
@@ -148,6 +162,11 @@ struct Spec<'a> {
 }
 
 fn descriptor(spec: &Spec<'_>, input: ObjectSchema, output: ObjectSchema) -> Descriptor {
+    let names: Vec<String> =
+        input.properties().iter().map(|property| property.name.clone()).collect();
+    let input = names
+        .iter()
+        .fold(input, |schema, name| schema.with_provenance(name, Provenance::Untrusted));
     Descriptor {
         name: spec.name.to_owned(),
         description: spec.description.to_owned(),
@@ -201,6 +220,15 @@ fn optional_prefix(arguments: &Value) -> Result<Option<RelativePath>, ToolError>
     match arguments.get("path_prefix").and_then(Value::as_str) {
         Some(text) if !text.is_empty() => relative(text).map(Some),
         _ => Ok(None),
+    }
+}
+
+fn cite_file(output: ToolOutput, path: &str) -> ToolOutput {
+    let plain = path.len() <= 120 && !path.chars().any(char::is_control);
+    if plain && !output.evidence.iter().any(|held| held.kind == "file" && held.id == path) {
+        output.citing(EvidenceRef::new("file", path))
+    } else {
+        output
     }
 }
 
