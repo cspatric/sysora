@@ -80,6 +80,9 @@ fn confidence(prediction: &Prediction) -> String {
         text.push_str(match downgrade {
             sysora_observers::trend::Downgrade::Accelerating => ", accelerating",
             sysora_observers::trend::Downgrade::LevelMisfit => ", level off the line",
+            sysora_observers::trend::Downgrade::FarExtrapolation => {
+                ", far beyond the window that was fitted"
+            }
         });
     }
     if assurance.confidence == Confidence::Low && assurance.downgrades.is_empty() {

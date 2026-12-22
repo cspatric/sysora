@@ -210,7 +210,9 @@ impl Context<'_> {
         let assurance = time.map(|time| {
             let width =
                 relative_width(time.median_seconds, time.earliest_seconds, time.latest_seconds);
-            assess(width, core.effective, curvature, core.misfit)
+            let span = span_of(self.used);
+            let ratio = if span > 0.0 { time.median_seconds / span } else { f64::INFINITY };
+            assess(width, core.effective, curvature, core.misfit, ratio)
         });
         Prediction {
             model: core.model,
@@ -260,7 +262,8 @@ impl Context<'_> {
         };
         let seasonal_at =
             |seconds: f64| profile.map_or(0.0, |profile| profile.offset_at(self.after(seconds)));
-        let center = level + slope.per_second * self.horizon + seasonal_at(self.horizon);
+        let trend = if separated(&slope) { slope.per_second } else { 0.0 };
+        let center = level + trend * self.horizon + seasonal_at(self.horizon);
         let at_horizon = Spread {
             median: center,
             low: (level + slope.low * self.horizon - allowance + seasonal_at(self.horizon))
@@ -305,9 +308,7 @@ impl Context<'_> {
         if gap * approach.toward <= 0.0 {
             return Verdict::LimitReached { by: -gap * approach.toward };
         }
-        let separated =
-            (slope.low > 0.0 && slope.high > 0.0) || (slope.low < 0.0 && slope.high < 0.0);
-        if !separated {
+        if !separated(slope) {
             let flat = line.residual_scale <= 0.0
                 && slope.low == 0.0
                 && slope.high == 0.0
@@ -422,6 +423,10 @@ impl Context<'_> {
     }
 }
 
+fn separated(slope: &Slope) -> bool {
+    (slope.low > 0.0 && slope.high > 0.0) || (slope.low < 0.0 && slope.high < 0.0)
+}
+
 #[cfg(test)]
 mod tests {
     use std::num::NonZeroUsize;
@@ -506,10 +511,10 @@ mod tests {
 
     #[test]
     fn a_clean_fill_gives_the_time_to_the_limit_as_a_range_around_the_truth() {
-        let points = series(360, 60, noisy(1, 400.0, |seconds| 1_000_000.0 - 10.0 * seconds));
+        let points = series(360, 60, noisy(1, 400.0, |seconds| 1_000_000.0 - 20.0 * seconds));
         let answer = run(points, &falling_to_zero(48));
         let prediction = fitted(&answer);
-        let truth = 100_000.0 - 359.0 * 60.0;
+        let truth = 50_000.0 - 359.0 * 60.0;
         let (median, earliest, latest) = time_of(prediction);
         assert!((median - truth).abs() / truth < 0.02, "median {median} against truth {truth}");
         assert!(earliest <= median && median <= latest.unwrap());
@@ -518,7 +523,7 @@ mod tests {
         assert_eq!(prediction.model, Model::TheilSen);
         assert_eq!(prediction.samples, 360);
         assert_eq!(prediction.window.source, Source::Raw);
-        assert!((prediction.slope.per_second + 10.0).abs() < 0.05);
+        assert!((prediction.slope.per_second + 20.0).abs() < 0.1);
         assert!(prediction.slope.low <= prediction.slope.per_second);
         assert!(prediction.slope.per_second <= prediction.slope.high);
         assert_eq!(prediction.assurance.as_ref().unwrap().confidence, Confidence::High);
@@ -526,13 +531,22 @@ mod tests {
     }
 
     #[test]
+    fn a_time_more_than_three_windows_ahead_is_never_high_confidence() {
+        let points = series(360, 60, noisy(1, 400.0, |seconds| 1_000_000.0 - 10.0 * seconds));
+        let answer = run(points, &falling_to_zero(48));
+        let assurance = fitted(&answer).assurance.as_ref().unwrap();
+        assert_eq!(assurance.confidence, Confidence::Medium);
+        assert_eq!(assurance.downgrades, [Downgrade::FarExtrapolation]);
+    }
+
+    #[test]
     fn the_interval_widens_and_the_confidence_drops_when_the_series_is_noisier() {
         let calm = run(
-            series(360, 60, noisy(2, 200.0, |seconds| 1_000_000.0 - 10.0 * seconds)),
+            series(360, 60, noisy(2, 200.0, |seconds| 1_000_000.0 - 20.0 * seconds)),
             &falling_to_zero(48),
         );
         let rough = run(
-            series(360, 60, noisy(2, 400_000.0, |seconds| 1_000_000.0 - 10.0 * seconds)),
+            series(360, 60, noisy(2, 400_000.0, |seconds| 1_000_000.0 - 20.0 * seconds)),
             &falling_to_zero(48),
         );
         let width = |answer: &Answer| {
@@ -704,6 +718,18 @@ mod tests {
             Verdict::NoTrend { reason: NoTrend::SlopeIncludesZero },
             "{answer:?}"
         );
+    }
+
+    #[test]
+    fn without_a_trend_the_value_at_the_horizon_is_the_level_and_not_a_slope_that_includes_zero() {
+        let points = series(360, 60, noisy(8, 3_000.0, |_| 4_200_000.0));
+        let answer = run(points, &falling_to_zero(48));
+        let prediction = fitted(&answer);
+        assert_eq!(prediction.verdict, Verdict::NoTrend { reason: NoTrend::SlopeIncludesZero });
+        assert!((prediction.at_horizon.median - prediction.level).abs() < 1e-6);
+        assert!(prediction.at_horizon.low < prediction.level);
+        assert!(prediction.at_horizon.high > prediction.level);
+        assert_ne!(prediction.slope.per_second.to_bits(), 0.0_f64.to_bits());
     }
 
     #[test]

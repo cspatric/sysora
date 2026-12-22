@@ -148,11 +148,23 @@ fn a_filling_disk_is_forecast_with_its_range_and_the_run_exits_with_the_exhausti
     assert_eq!(prediction["model"], "theil_sen");
     assert_eq!(prediction["window"]["source"], "raw");
     assert_eq!(prediction["window"]["points"], 360);
-    assert_eq!(prediction["assurance"]["confidence"], "high");
+    assert_eq!(prediction["assurance"]["confidence"], "medium");
+    assert_eq!(prediction["assurance"]["downgrades"][0], "far_extrapolation");
     let other = series(&report, r#"fs.avail_bytes{mount="/var"}"#);
     assert_eq!(other["state"], "no_trend");
     assert_eq!(report["history"]["rounds"], 360);
     assert_eq!(report["history"]["files"], 1);
+}
+
+#[test]
+fn a_fill_that_ends_inside_the_window_that_was_fitted_has_high_confidence() {
+    let fixture = Fixture::new();
+    fixture.write_trace(360, 60, |seconds| 1_000_000.0 - 40.0 * lossy_f64(seconds));
+    let (outcome, report, _) = predict(&fixture.config(), &args(&fixture.trace()));
+    assert_eq!(outcome, Outcome::Exhausting);
+    let assurance = &series(&report, ROOT)["prediction"]["assurance"];
+    assert_eq!(assurance["confidence"], "high");
+    assert_eq!(assurance["downgrades"].as_array().unwrap().len(), 0);
 }
 
 #[test]

@@ -129,6 +129,7 @@ impl Confidence {
 pub enum Downgrade {
     Accelerating,
     LevelMisfit,
+    FarExtrapolation,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
