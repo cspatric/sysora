@@ -105,7 +105,7 @@ impl Shared {
         self.runs.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn edit_guard(&self) -> MutexGuard<'_, ()> {
+    pub(crate) fn edit_guard(&self) -> MutexGuard<'_, ()> {
         self.edits.lock().unwrap_or_else(PoisonError::into_inner)
     }
 

@@ -67,7 +67,7 @@ pub fn run_of(results: &[(&str, TestStatus)]) -> TestRun {
     }
 }
 
-type Rule = dyn Fn(&RunTree) -> Vec<(String, TestStatus)> + Send + Sync;
+type Rule = dyn Fn(&RunTree) -> TestRun + Send + Sync;
 
 pub struct RuleExecutor {
     rule: Box<Rule>,
@@ -77,6 +77,15 @@ impl RuleExecutor {
     pub fn new(
         rule: impl Fn(&RunTree) -> Vec<(String, TestStatus)> + Send + Sync + 'static,
     ) -> Self {
+        Self::runs(move |tree| {
+            let results = rule(tree);
+            let borrowed: Vec<(&str, TestStatus)> =
+                results.iter().map(|(name, status)| (name.as_str(), *status)).collect();
+            run_of(&borrowed)
+        })
+    }
+
+    pub fn runs(rule: impl Fn(&RunTree) -> TestRun + Send + Sync + 'static) -> Self {
         Self { rule: Box::new(rule) }
     }
 
@@ -99,10 +108,7 @@ impl std::fmt::Debug for RuleExecutor {
 
 impl TestExecutor for RuleExecutor {
     fn run(&self, tree: &RunTree, _command: &TestCommand, _seed: u64) -> TestRun {
-        let results = (self.rule)(tree);
-        let borrowed: Vec<(&str, TestStatus)> =
-            results.iter().map(|(name, status)| (name.as_str(), *status)).collect();
-        run_of(&borrowed)
+        (self.rule)(tree)
     }
 
     fn info(&self) -> ExecutorInfo {

@@ -20,6 +20,7 @@ mod testrun;
 mod tools;
 mod treediff;
 mod util;
+mod verify;
 mod workspace;
 
 pub use candidates::{Extracted, PathMention, extract};
@@ -51,4 +52,7 @@ pub use testrun::{
 };
 pub use tools::{RunRecord, Shared, SharedParts, registry};
 pub use treediff::{ChangeKind, ChangedFile, TreeDiff, diff_trees};
+pub use verify::{
+    Assessment, Check, CheckOutcome, DiffVerifier, Judge, JudgeParts, Judgement, Proof,
+};
 pub use workspace::{RunTree, Workspace};
