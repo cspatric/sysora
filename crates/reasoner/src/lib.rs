@@ -15,6 +15,7 @@ mod role;
 mod snapshot;
 #[cfg(test)]
 mod testing;
+mod trajectory;
 mod verify;
 
 pub use bridge::{
@@ -47,4 +48,7 @@ pub use role::{
 };
 pub use snapshot::{CgroupSnapshot, HostSnapshot, Materialized, basis_points, pressure_text};
 pub use sysora_cognition::{CaseFile, MAX_CASE_BYTES};
+pub use trajectory::{
+    Export, Source, TRAJECTORY_SCHEMA, Terms, append as append_trajectory, line as trajectory_line,
+};
 pub use verify::{DiagnosisVerifier, Evaluation, Findings, SharedFindings};
