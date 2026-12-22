@@ -73,6 +73,17 @@ These results are for one host. Other kernels, distributions, AppArmor policies 
 - **Landlock:** a kernel with Landlock enabled. Older ABIs give `partial`.
 - **cgroup limits:** a delegated cgroup v2 subtree with `memory` and `pids`. Without it the run still works and the result says no cgroup accounting was available.
 
+## Use by the Coder
+
+`sysora fix` ([cli.md](cli.md#fix)) runs the tests of a repository in this sandbox and nowhere else. The [Coder](agent-runtime.md#sysora-coder) calls `Sandbox::run` once per test run, with a fresh private copy of the working tree as the workspace, so a run cannot see the original repository, the other copies or the artifacts. Each run is cleaned up when it ends.
+
+- **Tier.** The weakest tier a run may use is `--tier`, `namespace` by default. The sandbox refuses a weaker one and the Coder never lowers it. Where the host offers less, the tests cannot run, the base cannot be measured, and the job ends as not verifiable before any model is called. The `microvm` tier is not built and `--tier microvm` ends the same way.
+- **Limits.** A test run has 300 seconds of wall time, 600 seconds of CPU time, 2 GiB of memory (`--test-memory`), 512 processes, 4 MiB of captured output and 512 MiB of temporary space, and no network. The environment holds only fixed variables (`NO_COLOR`, `PYTHONHASHSEED` and the test seed in `SYSORA_TEST_SEED`, `PYTHONDONTWRITEBYTECODE`, `CARGO_NET_OFFLINE`) and what the operator passes with `--env`.
+- **Toolchains.** Nothing of the host is mounted beyond the system directories. A toolchain outside them is made readable with `--read-only PREFIX` and found with `--env PATH=...`, and Cargo needs `CARGO_HOME` and `RUSTUP_HOME` the same way. A test command that names `python` runs `python3` with `--program-alias python=python3`. A command that cannot be started is `not_runnable`, which the Coder never reads as a failing test.
+- **The helper.** The command line calls itself as the helper (`sysora stage1` and `stage2`). The tests of the library use `sysora-coder-helper`, a small binary of the crate that calls `helper_main`.
+
+`crates/coder/tests/safety.rs` checks the containment through the Coder's own executor, with a hostile test process that tries to write outside its tree, to append to the original repository by its absolute path, to connect to a listener that the test opened on the host's loopback interface, and to fork without end. On the development host (the tier `namespace`, the backend `native-namespaces`) the writes were refused, the original and the directory around it were byte-identical afterwards by file hashes taken outside the code under test, the listener received no connection, and the fork loop stopped before the limit of 48 processes. A real shell fork bomb ran until the wall time limit of 4 seconds (the run took about 4.1 seconds), and no process of it was left. The tests print the tier and the backend they ran on and skip with a message when the host has no tier at or above the one asked for or has no `python3`. Other hosts, kernels and the `bubblewrap` backend were **not verified** for the Coder.
+
 ## Binary size
 
 Release builds of `sysora` (`lto = "thin"`, one codegen unit, symbols stripped) on the development host, with `cargo build --release -p sysora-cli --bin sysora`:
