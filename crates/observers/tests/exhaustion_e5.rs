@@ -258,8 +258,8 @@ impl Candidate {
     const fn name(self) -> &'static str {
         match self {
             Self::FirstForecast => "v0.1 least squares on 30 min at 10 s",
-            Self::RobustOnTheStore => "robust trend on 1 h at 10 s (the store today)",
-            Self::RobustOnATier => "robust trend on 6 h at 1 min (a tier that does not exist yet)",
+            Self::RobustOnTheStore => "robust trend on 1 h at 10 s (the raw ring)",
+            Self::RobustOnATier => "robust trend on 6 h at 1 min (the one minute tier)",
         }
     }
 
