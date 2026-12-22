@@ -211,6 +211,17 @@ max_events_per_round = 64
 [collectors.units]
 max_units = 1024
 
+[collectors.systemd_units]
+socket = "/run/dbus/system_bus_socket"
+timeout = "2s"
+max_units = 4096
+max_property_units = 64
+max_tracked_units = 1024
+flap_restarts = 3
+flap_window = "10m"
+unit_names = false
+max_named_units = 16
+
 [collectors.http_checks]
 endpoints = []
 
@@ -474,6 +485,7 @@ The collectors in this list run in addition to the ones in `enabled`. They are o
 | `sockets` | `<proc>/net/tcp`, `tcp6`, `udp`, `udp6` | `net.tcp_sockets`, `net.tcp_*queue*`, `net.udp_sockets`, `net.udp_recv_queue_*` |
 | `conntrack` | `<proc>/net/stat/nf_conntrack` | `net.conntrack_*` |
 | `units` | the cgroup v2 tree under `paths.cgroup`, with the keys of [`collectors.units`](#collectorsunits) | `unit.*` |
+| `systemd-units` | the system bus socket, with the keys of [`collectors.systemd_units`](#collectorssystemd_units). Needs a build with the `dbus` cargo feature. | `systemd.*` |
 | `hardware` | `<sys>/class/hwmon`, `<sys>/class/thermal`, `<sys>/class/power_supply`, `<sys>/devices/system/edac`, `<sys>/devices/system/cpu` | `hw.*` |
 | `http-checks` | the endpoints of [`collectors.http_checks`](#collectorshttp_checks) | `http.check_*` |
 | `git-changes` | the repositories of [`collectors.git`](#collectorsgit) | `git.*` |
@@ -509,6 +521,33 @@ The settings of an optional collector are in a table named after it, with the hy
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `max_units` | integer | `1024` | The most cgroup directories visited in a round. A value of `0` visits one and a value above `8192` is capped. A larger tree is reported as `degraded` with the reason `limited`. |
+
+#### `collectors.systemd_units`
+
+Used only when `systemd-units` is in `optional`, and then validated at start. The collector exists only in a build with the `dbus` cargo feature; without it the name is accepted and the collector reports `unsupported`. It connects to the system bus and calls read-only methods, see [`systemd-units`](observability.md#systemd-units) and [The system bus](deployment.md#the-system-bus).
+
+```toml
+[collectors]
+optional = ["systemd-units"]
+
+[collectors.systemd_units]
+unit_names = true
+max_named_units = 8
+```
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `socket` | string | `"/run/dbus/system_bus_socket"` | The absolute path of the bus socket, resolved below `paths.root`. |
+| `timeout` | duration | `"2s"` | One deadline for the whole round: connecting, listing and reading properties. Between `100ms` and `10s`. |
+| `max_units` | integer | `4096` | The most units classified. A manager that lists more makes the round `degraded` with the reason `limited`. From 1 to 16384. |
+| `max_property_units` | integer | `64` | The most services whose properties are read in a round, three calls each. Failed and restarting services come first. From 1 to 256. |
+| `max_tracked_units` | integer | `1024` | The most services whose restart counter is followed, with 32 readings each. From 1 to 4096. |
+| `flap_restarts` | integer | `3` | The increase of `NRestarts` inside `flap_window` from which a service is flapping. From 2 to 100. |
+| `flap_window` | duration | `"10m"` | The window of `systemd.restarts_in_window`, `systemd.flapping_units` and `systemd.units_started_recently`. Between `1m` and `24h`. |
+| `unit_names` | boolean | `false` | Report unit names in the label `unit` of `systemd.unit_failed`, `systemd.unit_restarts` and `systemd.unit_age_seconds`. Names are host data that you may treat as sensitive. |
+| `max_named_units` | integer | `16` | The most units named when `unit_names` is true. From 1 to 64. |
+
+An unknown key and a value out of its range fail the configuration, and `sysora config check` reports the key.
 
 #### `collectors.http_checks`
 
