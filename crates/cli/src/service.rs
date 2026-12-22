@@ -12,7 +12,8 @@ use thiserror::Error;
 
 use crate::args::{ServiceCommand, ServiceInstallArgs, ServiceUninstallArgs};
 use crate::backup::backup_path;
-use crate::control::ensure_status_writable;
+use crate::control::{ControlError, Lookup, ensure_status_writable, lookup};
+use crate::process::Proc;
 use crate::{CliError, ConfigSource, Context, Locations, Outcome};
 
 pub const UNIT_NAME: &str = "sysora.service";
@@ -277,7 +278,12 @@ pub(crate) fn install(
         return Ok(Outcome::Success);
     }
     if context.config.status.enabled {
-        ensure_status_writable(&StatusFile::new(&context.config.status.path))?;
+        let file = StatusFile::new(&context.config.status.path);
+        ensure_status_writable(&file)?;
+        if !args.no_start {
+            let found = lookup(&file, &Proc::system(), Timestamp::now())?;
+            refuse_second_agent(found, file.path(), || service_pid(manager))?;
+        }
     }
     if replaces_foreign {
         let backup = backup_path(&path, Timestamp::now());
@@ -345,6 +351,27 @@ fn property<'a>(text: &'a str, name: &str) -> &'a str {
     text.lines().find_map(|line| line.strip_prefix(name)?.strip_prefix('=')).unwrap_or("")
 }
 
+fn service_pid(manager: &dyn Manager) -> Option<u32> {
+    let shown = manager.systemctl(&["show", UNIT_NAME, "--property=MainPID"]).ok()?;
+    property(&shown, "MainPID").trim().parse::<u32>().ok().filter(|pid| *pid != 0)
+}
+
+fn refuse_second_agent(
+    found: Lookup,
+    status: &Path,
+    service: impl FnOnce() -> Option<u32>,
+) -> Result<(), ControlError> {
+    match found {
+        Lookup::Running { pid, .. } if Some(pid) != service() => {
+            Err(ControlError::AlreadyRunning { pid })
+        }
+        Lookup::Unverified { reason } => {
+            Err(ControlError::Unverified { path: status.to_path_buf(), reason })
+        }
+        _ => Ok(()),
+    }
+}
+
 pub(crate) fn status(
     locations: &Locations,
     manager: &dyn Manager,
@@ -391,9 +418,12 @@ mod tests {
     use sysora_agent::Config;
 
     use super::{
-        DESCRIPTION, Manager, ServiceError, UNIT_NAME, install, quote, render, status, uninstall,
+        DESCRIPTION, Manager, ServiceError, UNIT_NAME, install, quote, refuse_second_agent, render,
+        service_pid, status, uninstall,
     };
     use crate::args::{ServiceInstallArgs, ServiceUninstallArgs};
+    use crate::control::{ControlError, Lookup};
+    use crate::process::Stat;
     use crate::{CliError, ConfigSource, Context, Locations, Outcome};
 
     struct Fake {
@@ -455,6 +485,36 @@ mod tests {
 
     fn output(out: Vec<u8>) -> String {
         String::from_utf8(out).unwrap()
+    }
+
+    #[test]
+    fn an_agent_that_is_not_the_service_stops_the_install_and_the_service_itself_does_not() {
+        let running = |pid| Lookup::Running { pid, stat: Stat { state: 'S', start_ticks: 1 } };
+        let status = Path::new("/run/sysora/status.json");
+        assert!(matches!(
+            refuse_second_agent(running(77), status, || None),
+            Err(ControlError::AlreadyRunning { pid: 77 })
+        ));
+        assert!(matches!(
+            refuse_second_agent(running(77), status, || Some(78)),
+            Err(ControlError::AlreadyRunning { pid: 77 })
+        ));
+        assert!(refuse_second_agent(running(77), status, || Some(77)).is_ok());
+        assert!(refuse_second_agent(Lookup::Absent, status, || None).is_ok());
+        assert!(refuse_second_agent(Lookup::Dead { pid: 5 }, status, || None).is_ok());
+        let unverified = Lookup::Unverified { reason: "in another namespace".to_owned() };
+        assert!(matches!(
+            refuse_second_agent(unverified, status, || None),
+            Err(ControlError::Unverified { .. })
+        ));
+    }
+
+    #[test]
+    fn the_main_pid_of_the_service_is_read_from_systemd_and_zero_means_none() {
+        assert_eq!(service_pid(&Fake::new("yes")), Some(4242));
+        let mut broken = Fake::new("yes");
+        broken.failing = Some("show");
+        assert_eq!(service_pid(&broken), None);
     }
 
     #[test]

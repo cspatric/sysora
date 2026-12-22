@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use thiserror::Error;
 
+pub(crate) use lookup::{Lookup, lookup};
 pub(crate) use reload::reload;
 pub(crate) use start::{ensure_status_writable, start};
 pub(crate) use stop::stop;
