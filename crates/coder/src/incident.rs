@@ -157,7 +157,7 @@ impl Incident {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
-    use sysora_cognition::{CASE_SCHEMA, CaseFile, Mechanism, TABLE_VERSION};
+    use sysora_cognition::{CASE_SCHEMA, CaseFile, CaseScope, Mechanism, TABLE_VERSION};
     use sysora_telemetry::Timestamp;
 
     use super::{Incident, IncidentOrigin, MAX_INCIDENT_BYTES};
@@ -179,6 +179,7 @@ mod tests {
             cpu_micros: 1,
             wall_micros: 2,
             limitations: vec!["no process data".into()],
+            scope: CaseScope::default(),
         }
     }
 

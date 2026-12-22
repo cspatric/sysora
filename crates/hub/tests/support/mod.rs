@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use sysora_agent::{
     Agent, Config, Header, HubConfig, ModelsConfig, Outbound, Record, StatusConfig, StatusReport,
 };
-use sysora_cognition::{CASE_SCHEMA, CaseFile, Mechanism, TABLE_VERSION};
+use sysora_cognition::{CASE_SCHEMA, CaseFile, CaseScope, Mechanism, TABLE_VERSION};
 use sysora_host::HostPaths;
 use sysora_hub::{Hub, HubError, HubSettings, TenantId, request_remote, request_unix};
 use sysora_observers::{
@@ -326,6 +326,7 @@ pub fn case(id: &str, belief: f64, padding: usize) -> CaseFile {
         cpu_micros: 1,
         wall_micros: 2,
         limitations: if padding == 0 { Vec::new() } else { vec!["x".repeat(padding)] },
+        scope: CaseScope::default(),
     }
 }
 

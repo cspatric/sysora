@@ -235,7 +235,7 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use sysora_agent::{Agent, Config, ModelsConfig, Outbound, StatusConfig, StatusReport};
-    use sysora_cognition::{CASE_SCHEMA, CaseFile, Mechanism, TABLE_VERSION};
+    use sysora_cognition::{CASE_SCHEMA, CaseFile, CaseScope, Mechanism, TABLE_VERSION};
     use sysora_host::HostPaths;
     use sysora_observers::{Domain, Incident, Member, Severity, Subject};
     use sysora_protocol::{Record, RecordKind};
@@ -278,6 +278,7 @@ mod tests {
             cpu_micros: 1,
             wall_micros: 2,
             limitations: Vec::new(),
+            scope: CaseScope::default(),
         }
     }
 
