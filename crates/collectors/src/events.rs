@@ -1,34 +1,40 @@
 use sysora_telemetry::Timestamp;
 
+use crate::journal::JournalEvent;
 use crate::kernel_log::KernelEvent;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HostEvent {
     Kernel(KernelEvent),
+    Journal(JournalEvent),
 }
 
 impl HostEvent {
     pub fn at(&self) -> Timestamp {
         match self {
             Self::Kernel(event) => event.at,
+            Self::Journal(event) => event.at,
         }
     }
 
     pub const fn source(&self) -> &'static str {
         match self {
             Self::Kernel(_) => "kernel-log",
+            Self::Journal(_) => "journal",
         }
     }
 
     pub fn kind(&self) -> &'static str {
         match self {
             Self::Kernel(event) => event.kind.name(),
+            Self::Journal(_) => "journal_entry",
         }
     }
 
     pub fn fields(&self) -> Vec<(&'static str, String)> {
         match self {
             Self::Kernel(event) => event.fields(),
+            Self::Journal(event) => event.fields(),
         }
     }
 }

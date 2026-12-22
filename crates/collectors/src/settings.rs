@@ -8,11 +8,12 @@ use crate::{
     CgroupCollector, CgroupSettings, Collector, CollectorSet, ConntrackCollector, CostClass,
     CpuCollector, CpuCoresCollector, CpuCoresSettings, DiskCollector, DiskDepthCollector,
     DiskSettings, FilesystemCollector, FilesystemSettings, GitChangesCollector, GitSettings,
-    HardwareCollector, HttpChecksCollector, HttpChecksSettings, KernelLogCollector,
-    KernelLogSettings, LimitsCollector, LoadCollector, MemoryCollector, MemoryDepthCollector,
-    NetworkCollector, NetworkDepthCollector, NetworkSettings, PressureCollector, ProcessCollector,
-    ProcessSettings, RaidCollector, SocketsCollector, SystemdUnitsSettings, TcpCollector,
-    UnitsCollector, UnitsSettings, UptimeCollector, VmstatCollector,
+    HardwareCollector, HttpChecksCollector, HttpChecksSettings, JournalSettings,
+    KernelLogCollector, KernelLogSettings, LimitsCollector, LoadCollector, MemoryCollector,
+    MemoryDepthCollector, NetworkCollector, NetworkDepthCollector, NetworkSettings,
+    PressureCollector, ProcessCollector, ProcessSettings, RaidCollector, SocketsCollector,
+    SystemdUnitsSettings, TcpCollector, UnitsCollector, UnitsSettings, UptimeCollector,
+    VmstatCollector,
 };
 
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -93,10 +94,11 @@ pub enum OptionalKind {
     HttpChecks,
     GitChanges,
     SystemdUnits,
+    Journal,
 }
 
 impl OptionalKind {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::MemoryDepth,
         Self::CpuCores,
         Self::DiskDepth,
@@ -110,6 +112,7 @@ impl OptionalKind {
         Self::HttpChecks,
         Self::GitChanges,
         Self::SystemdUnits,
+        Self::Journal,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -127,6 +130,7 @@ impl OptionalKind {
             Self::HttpChecks => "http-checks",
             Self::GitChanges => "git-changes",
             Self::SystemdUnits => "systemd-units",
+            Self::Journal => "journal",
         }
     }
 
@@ -148,7 +152,7 @@ impl OptionalKind {
             | Self::Hardware
             | Self::HttpChecks
             | Self::GitChanges => CostClass::C1,
-            Self::SystemdUnits => CostClass::C3,
+            Self::SystemdUnits | Self::Journal => CostClass::C3,
         }
     }
 }
@@ -173,6 +177,7 @@ pub struct CollectorsSettings {
     pub kernel_log: KernelLogSettings,
     pub units: UnitsSettings,
     pub systemd_units: SystemdUnitsSettings,
+    pub journal: JournalSettings,
     pub http_checks: HttpChecksSettings,
     pub git: GitSettings,
     pub process: ProcessSettings,
@@ -191,6 +196,7 @@ impl Default for CollectorsSettings {
             kernel_log: KernelLogSettings::default(),
             units: UnitsSettings::default(),
             systemd_units: SystemdUnitsSettings::default(),
+            journal: JournalSettings::default(),
             http_checks: HttpChecksSettings::default(),
             git: GitSettings::default(),
             process: ProcessSettings::default(),
@@ -236,6 +242,7 @@ impl CollectorsSettings {
             }
             OptionalKind::GitChanges => Box::new(GitChangesCollector::new(self.git.clone())),
             OptionalKind::SystemdUnits => crate::systemd_units::build(&self.systemd_units),
+            OptionalKind::Journal => crate::journal::build(&self.journal),
         }
     }
 

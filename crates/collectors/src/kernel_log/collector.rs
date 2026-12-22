@@ -378,7 +378,7 @@ mod tests {
         assert_eq!(counter(&samples, "kernel.log_dropped_total"), 0);
         let events = collector.take_events();
         assert_eq!(kinds(&events), ["oom_kill", "segfault"]);
-        let HostEvent::Kernel(first) = &events[0];
+        let HostEvent::Kernel(first) = &events[0] else { unreachable!() };
         assert_eq!(first.at, host.context(10).at);
         assert_eq!(first.evidence.boot_id, BOOT);
         assert_eq!(first.evidence.sequence, 6);
@@ -585,7 +585,7 @@ mod tests {
         assert_eq!(script.opens(), [Start::End, Start::End]);
         assert_eq!(counter(&samples, "kernel.log_dropped_total"), 0);
         let events = collector.take_events();
-        let HostEvent::Kernel(event) = &events[0];
+        let HostEvent::Kernel(event) = &events[0] else { unreachable!() };
         assert_eq!(event.evidence.boot_id, "d0e5d6aa-0000-4000-8000-000000000002");
         assert_eq!(event.evidence.sequence, 3);
     }
@@ -599,7 +599,7 @@ mod tests {
         script.record(1, KILL);
         round(&mut collector, &host, 10).unwrap();
         let events = collector.take_events();
-        let HostEvent::Kernel(event) = &events[0];
+        let HostEvent::Kernel(event) = &events[0] else { unreachable!() };
         assert_eq!(event.evidence.boot_id, "unknown");
     }
 
@@ -610,7 +610,7 @@ mod tests {
         script.record(1, KILL);
         round(&mut collector, &host, 10).unwrap();
         let events = collector.take_events();
-        let HostEvent::Kernel(event) = &events[0];
+        let HostEvent::Kernel(event) = &events[0] else { unreachable!() };
         assert_eq!(event.evidence.boot_id.len(), 64);
     }
 

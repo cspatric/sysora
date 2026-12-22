@@ -1407,6 +1407,7 @@ dependencies = [
  "sysora-fixtures",
  "sysora-graph",
  "sysora-host",
+ "sysora-redact",
  "sysora-telemetry",
  "tempfile",
  "thiserror",

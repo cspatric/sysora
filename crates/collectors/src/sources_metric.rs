@@ -15,6 +15,17 @@ define_metrics! {
     SYSTEMD_UNIT_RESTARTS = gauge("systemd.unit_restarts", Count);
     SYSTEMD_UNIT_FAILED = gauge("systemd.unit_failed", Count);
     SYSTEMD_UNIT_AGE_SECONDS = gauge("systemd.unit_age_seconds", Seconds);
+
+    JOURNAL_ENTRIES_TOTAL = counter("journal.entries_total", Count);
+    JOURNAL_ENTRIES_PER_SECOND = gauge("journal.entries_per_second", CountPerSecond);
+    JOURNAL_UNIT_ENTRIES_TOTAL = counter("journal.unit_entries_total", Count);
+    JOURNAL_UNLABELED_ENTRIES_TOTAL = counter("journal.unlabeled_entries_total", Count);
+    JOURNAL_UNIT_FAILURES_TOTAL = counter("journal.unit_failures_total", Count);
+    JOURNAL_JOB_FAILURES_TOTAL = counter("journal.job_failures_total", Count);
+    JOURNAL_UNIT_RESTARTS_TOTAL = counter("journal.unit_restarts_total", Count);
+    JOURNAL_MALFORMED_TOTAL = counter("journal.malformed_total", Count);
+    JOURNAL_ROUNDS_TRUNCATED_TOTAL = counter("journal.rounds_truncated_total", Count);
+    JOURNAL_CURSOR_RESETS_TOTAL = counter("journal.cursor_resets_total", Count);
 }
 
 pub(crate) fn catalog() -> &'static [Metric] {

@@ -19,6 +19,7 @@ mod glob;
 mod hardware;
 mod http_checks;
 mod input;
+mod journal;
 pub mod kernel_log;
 mod limits;
 mod load;
@@ -72,6 +73,9 @@ pub use filesystem::{FilesystemCollector, FilesystemSettings};
 pub use git_changes::{GitChangesCollector, GitRepository, GitSettings};
 pub use hardware::HardwareCollector;
 pub use http_checks::{EndpointError, HttpChecksCollector, HttpChecksSettings, HttpEndpoint};
+#[cfg(feature = "journal")]
+pub use journal::JournalCollector;
+pub use journal::{JournalEvent, JournalSettings};
 pub use kernel_log::{KernelLogCollector, KernelLogSettings};
 pub use limits::LimitsCollector;
 pub use load::LoadCollector;

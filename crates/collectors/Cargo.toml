@@ -14,7 +14,7 @@ readme = "README.md"
 [features]
 schema = ["dep:schemars", "sysora-telemetry/schema", "sysora-host/schema"]
 dbus = ["dep:sysora-dbus"]
-journal = []
+journal = ["dep:sysora-redact"]
 metrics-scrape = []
 
 [dependencies]
@@ -25,6 +25,7 @@ serde_json.workspace = true
 sysora-dbus = { workspace = true, optional = true }
 sysora-graph.workspace = true
 sysora-host.workspace = true
+sysora-redact = { workspace = true, optional = true }
 sysora-telemetry.workspace = true
 thiserror.workspace = true
 
