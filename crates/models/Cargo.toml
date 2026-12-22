@@ -12,10 +12,9 @@ publish.workspace = true
 readme = "README.md"
 
 [features]
-schema = ["dep:schemars"]
+schema = []
 
 [dependencies]
-schemars = { workspace = true, optional = true }
 safetensors.workspace = true
 serde.workspace = true
 sha2.workspace = true
