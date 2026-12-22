@@ -62,7 +62,7 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
         run: |
-          printf '[models]\ndir = "%s"\n' "$PWD/models/sysora-trained" > "$RUNNER_TEMP/models.toml"
+          printf '[models]\ndir = "%s"\n\n[trust]\nrequire_signed_models = true\n' "$PWD/models/sysora-trained" > "$RUNNER_TEMP/models.toml"
           "target/${TARGET}/release/sysora" models verify --config "$RUNNER_TEMP/models.toml"
       - name: Package the binary
         env:
@@ -72,7 +72,7 @@ jobs:
           name="sysora-${TAG}-${TARGET}"
           mkdir -p "dist/${name}/share/sysora/models"
           cp "target/${TARGET}/release/sysora" LICENSE README.md deploy/systemd/sysora.service deploy/config/sysora.toml "dist/${name}/"
-          cp models/sysora-trained/manifest.toml models/sysora-trained/NOTICE models/sysora-trained/*.safetensors "dist/${name}/share/sysora/models/"
+          cp models/sysora-trained/manifest.toml models/sysora-trained/manifest.toml.sig models/sysora-trained/NOTICE models/sysora-trained/*.safetensors "dist/${name}/share/sysora/models/"
           chmod 0644 "dist/${name}/share/sysora/models/"*
           tar --owner=0 --group=0 --numeric-owner -C dist -czf "dist/${name}.tar.gz" "${name}"
           rm -r "dist/${name}"
