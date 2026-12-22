@@ -424,6 +424,58 @@ fn the_evaluation_scores_the_baselines_on_recordings_and_says_the_model_arm_was_
 }
 
 #[test]
+fn the_model_arm_runs_through_a_configured_provider_when_one_is_named() {
+    let home = tempfile::tempdir().unwrap();
+    let providers = home.path().join("providers.toml");
+    let proposal = json!({
+        "schema": 1,
+        "summary": "The control group sits at its memory limit and has hit it.",
+        "confidence": "high",
+        "hypotheses": [{
+            "mechanism": "memory_cgroup_limit",
+            "belief": 0.7,
+            "explanation": "memory use is at the limit of the group",
+            "supporting": ["fact:cgroup_memory_near_limit"],
+            "contradicting": [],
+            "falsifiers": [{"probe": "cgroup_stats", "target": "cgroup", "fact": "cgroup_memory_events"}]
+        }],
+        "quotes": [],
+        "unknowns": ["what grew the memory"],
+        "not_examined": []
+    });
+    let action = json!({"tool": "finish", "arguments": {"answer": proposal.to_string()}});
+    let completion = json!({
+        "choices": [{"message": {"role": "assistant", "content": action.to_string()}, "finish_reason": "stop"}],
+        "usage": {"prompt_tokens": 400, "completion_tokens": 80}
+    });
+    configure(home.path(), &providers, &serve(completion.to_string()));
+    let runs = home.path().join("runs");
+    lab_run(&runs, "run-a", Some("memory_pressure"));
+    let output = sysora(
+        home.path(),
+        &providers,
+        &[
+            "reason",
+            "eval",
+            runs.to_str().unwrap(),
+            "--provider",
+            "local-openai",
+            "--format",
+            "json",
+        ],
+    );
+    assert_eq!(code(&output), 0, "{}", text(&output));
+    let value: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let model = &value["arms"][2];
+    assert_eq!(model["name"], json!("reasoner"));
+    assert_eq!(model["ran"], json!(true));
+    assert_eq!(model["results"][0]["run"], json!("run-a"));
+    assert_eq!(model["results"][0]["verdict"], json!("correct"));
+    assert_eq!(model["results"][0]["escalated"], json!(false));
+    assert!(!text(&output).contains(KEY));
+}
+
+#[test]
 fn an_evaluation_with_a_provider_that_is_not_configured_sends_nothing_and_fails() {
     let home = tempfile::tempdir().unwrap();
     let providers = home.path().join("providers.toml");
