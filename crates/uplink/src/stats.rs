@@ -78,6 +78,12 @@ pub struct UplinkStats {
     pub oversized_records: u64,
     pub undecodable_records: u64,
     pub spool_errors: u64,
+    pub status_records: u64,
+    pub status_skipped: u64,
+    pub status_oversized: u64,
+    pub case_records: u64,
+    pub cases_oversized: u64,
+    pub cases_rate_limited: u64,
     pub spool: SpoolSnapshot,
     pub last_ack_ms: u64,
     pub clock_skew_ms: i64,
@@ -94,6 +100,14 @@ impl UplinkStats {
             .saturating_add(self.oversized_records)
             .saturating_add(self.undecodable_records)
             .saturating_add(self.spool_errors)
+    }
+
+    #[must_use]
+    pub fn producer_skipped(&self) -> u64 {
+        self.status_skipped
+            .saturating_add(self.status_oversized)
+            .saturating_add(self.cases_oversized)
+            .saturating_add(self.cases_rate_limited)
     }
 
     #[must_use]
@@ -136,6 +150,12 @@ impl UplinkStats {
             "oversized_records": self.oversized_records,
             "undecodable_records": self.undecodable_records,
             "spool_errors": self.spool_errors,
+            "status_records": self.status_records,
+            "status_skipped": self.status_skipped,
+            "status_oversized": self.status_oversized,
+            "case_records": self.case_records,
+            "cases_oversized": self.cases_oversized,
+            "cases_rate_limited": self.cases_rate_limited,
             "last_ack_ms": self.last_ack_ms,
             "clock_skew_ms": self.clock_skew_ms,
             "last_error": self.last_error,
@@ -226,6 +246,24 @@ mod tests {
             ..UplinkStats::default()
         };
         assert_eq!(stats.dropped_records(), 21);
+    }
+
+    #[test]
+    fn producer_skips_add_every_way_a_snapshot_or_case_is_not_sent_and_are_not_losses() {
+        let stats = UplinkStats {
+            status_skipped: 1,
+            status_oversized: 2,
+            cases_oversized: 4,
+            cases_rate_limited: 8,
+            status_records: 100,
+            case_records: 100,
+            ..UplinkStats::default()
+        };
+        assert_eq!(stats.producer_skipped(), 15);
+        assert_eq!(stats.dropped_records(), 0);
+        let json = stats.to_json();
+        assert_eq!(json["status_records"], 100);
+        assert_eq!(json["cases_rate_limited"], 8);
     }
 
     #[test]

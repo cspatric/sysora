@@ -1302,6 +1302,14 @@
           "$ref": "#/$defs/Redaction",
           "default": "strict"
         },
+        "send_cases": {
+          "type": "boolean",
+          "default": false
+        },
+        "send_status": {
+          "type": "boolean",
+          "default": false
+        },
         "server_name": {
           "type": "string",
           "default": ""
@@ -1321,6 +1329,10 @@
           "format": "uint64",
           "default": 100000,
           "minimum": 0
+        },
+        "status_period": {
+          "type": "string",
+          "default": "1m"
         }
       },
       "additionalProperties": false

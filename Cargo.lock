@@ -1536,7 +1536,11 @@ dependencies = [
  "serde_json",
  "sha2",
  "sysora-agent",
+ "sysora-cognition",
+ "sysora-host",
+ "sysora-notify",
  "sysora-observers",
+ "sysora-otel",
  "sysora-protocol",
  "sysora-telemetry",
  "sysora-transport",
@@ -1613,6 +1617,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "sysora-notify"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sysora-provider",
+ "sysora-provider-http",
+ "sysora-redact",
+ "sysora-secret",
+ "sysora-telemetry",
+ "thiserror",
+ "toml",
+ "tracing",
+ "zeroize",
+]
+
+[[package]]
 name = "sysora-observers"
 version = "0.1.0-alpha.3"
 dependencies = [
@@ -1624,6 +1645,22 @@ dependencies = [
  "sysora-telemetry",
  "thiserror",
  "toml",
+]
+
+[[package]]
+name = "sysora-otel"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sysora-provider",
+ "sysora-provider-http",
+ "sysora-redact",
+ "sysora-secret",
+ "sysora-telemetry",
+ "thiserror",
+ "toml",
+ "tracing",
 ]
 
 [[package]]
@@ -1929,11 +1966,15 @@ dependencies = [
 name = "sysora-uplink"
 version = "0.1.0-alpha.3"
 dependencies = [
+ "serde",
  "serde_json",
  "sha2",
  "sysora-agent",
+ "sysora-cognition",
+ "sysora-host",
  "sysora-observers",
  "sysora-protocol",
+ "sysora-redact",
  "sysora-spool",
  "sysora-telemetry",
  "sysora-transport",

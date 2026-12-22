@@ -13,6 +13,13 @@ pub struct HubSettings {
     pub listen: String,
     pub server_names: Vec<String>,
     pub api_listen: String,
+    pub operator_listen: String,
+    pub operator_max_connections: usize,
+    pub operator_max_per_address: usize,
+    #[serde(with = "sysora_telemetry::duration::text")]
+    pub operator_request_timeout: Duration,
+    #[serde(with = "sysora_telemetry::duration::text")]
+    pub operator_credential_lifetime: Duration,
     pub enrollment: bool,
     pub max_connections: usize,
     #[serde(with = "sysora_telemetry::duration::text")]
@@ -27,6 +34,10 @@ pub struct HubSettings {
     pub records_per_minute: u32,
     pub max_hosts_per_tenant: u32,
     pub max_tenant_mb: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notify: Option<toml::Table>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub otel: Option<toml::Table>,
 }
 
 impl Default for HubSettings {
@@ -36,6 +47,11 @@ impl Default for HubSettings {
             listen: "0.0.0.0:7443".to_owned(),
             server_names: vec!["localhost".to_owned()],
             api_listen: "unix:/run/sysora-hub/api.sock".to_owned(),
+            operator_listen: String::new(),
+            operator_max_connections: 16,
+            operator_max_per_address: 4,
+            operator_request_timeout: Duration::from_secs(10),
+            operator_credential_lifetime: Duration::from_secs(30 * 24 * 3600),
             enrollment: true,
             max_connections: 256,
             io_timeout: Duration::from_secs(30),
@@ -46,6 +62,8 @@ impl Default for HubSettings {
             records_per_minute: 6000,
             max_hosts_per_tenant: 1000,
             max_tenant_mb: 1024,
+            notify: None,
+            otel: None,
         }
     }
 }
@@ -73,6 +91,15 @@ impl HubSettings {
             .map_err(|_| HubError::Config(format!("listen `{}` is not host:port", self.listen)))
     }
 
+    pub fn operator_address(&self) -> Result<Option<SocketAddr>, HubError> {
+        if self.operator_listen.is_empty() {
+            return Ok(None);
+        }
+        self.operator_listen.parse().map(Some).map_err(|_| {
+            HubError::Config(format!("operator_listen `{}` is not host:port", self.operator_listen))
+        })
+    }
+
     pub fn api(&self) -> Result<ApiListen, HubError> {
         if let Some(path) = self.api_listen.strip_prefix("unix:") {
             if path.is_empty() {
@@ -87,8 +114,8 @@ impl HubSettings {
                 _ => "non-loopback",
             };
             return Err(HubError::Config(format!(
-                "api_listen tcp ({kind}) is refused: the read API is served on a Unix socket only, \
-                 TCP with TLS client authentication is not built"
+                "api_listen tcp ({kind}) is refused: the local API is served on a Unix socket only, \
+                 use operator_listen for the read-only TLS listener with client certificates"
             )));
         }
         Err(HubError::Config("api_listen must start with `unix:`".to_owned()))
@@ -97,6 +124,9 @@ impl HubSettings {
     pub fn validate(&self) -> Result<(), HubError> {
         self.listen_address()?;
         self.api()?;
+        self.validate_operator()?;
+        crate::alerts::check(self.notify.as_ref())?;
+        crate::export::check(self.otel.as_ref())?;
         if self.data_dir.as_os_str().is_empty() {
             return Err(HubError::Config("data_dir is empty".to_owned()));
         }
@@ -123,6 +153,38 @@ impl HubSettings {
         {
             return Err(HubError::Config(
                 "retention_days, records_per_minute, max_hosts_per_tenant and max_tenant_mb must be positive".to_owned(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+impl HubSettings {
+    fn validate_operator(&self) -> Result<(), HubError> {
+        self.operator_address()?;
+        if !(1..=1024).contains(&self.operator_max_connections) {
+            return Err(HubError::Config(
+                "operator_max_connections must be between 1 and 1024".to_owned(),
+            ));
+        }
+        if !(1..=self.operator_max_connections).contains(&self.operator_max_per_address) {
+            return Err(HubError::Config(
+                "operator_max_per_address must be between 1 and operator_max_connections"
+                    .to_owned(),
+            ));
+        }
+        if !(Duration::from_secs(1)..=Duration::from_secs(60))
+            .contains(&self.operator_request_timeout)
+        {
+            return Err(HubError::Config(
+                "operator_request_timeout must be between 1s and 60s".to_owned(),
+            ));
+        }
+        if !(Duration::from_secs(3600)..=Duration::from_secs(366 * 24 * 3600))
+            .contains(&self.operator_credential_lifetime)
+        {
+            return Err(HubError::Config(
+                "operator_credential_lifetime must be between 1h and 366d".to_owned(),
             ));
         }
         Ok(())
@@ -161,6 +223,45 @@ mod tests {
     }
 
     #[test]
+    fn the_operator_listener_is_off_by_default_and_its_bounds_are_checked() {
+        let defaults = HubSettings::default();
+        assert_eq!(defaults.operator_address().unwrap(), None);
+        let on = HubSettings::from_toml("operator_listen = \"127.0.0.1:7444\"").unwrap();
+        assert_eq!(on.operator_address().unwrap().map(|address| address.port()), Some(7444));
+        for text in [
+            "operator_listen = \"nope\"",
+            "operator_listen = \"7444\"",
+            "operator_max_connections = 0",
+            "operator_max_connections = 1025",
+            "operator_max_per_address = 0",
+            "operator_max_per_address = 17",
+            "operator_request_timeout = \"500ms\"",
+            "operator_request_timeout = \"61s\"",
+            "operator_credential_lifetime = \"59m\"",
+            "operator_credential_lifetime = \"367d\"",
+        ] {
+            assert!(HubSettings::from_toml(text).is_err(), "{text}");
+        }
+        for text in [
+            "operator_max_connections = 1024\noperator_max_per_address = 1024",
+            "operator_request_timeout = \"1s\"",
+            "operator_request_timeout = \"60s\"",
+            "operator_credential_lifetime = \"1h\"",
+            "operator_credential_lifetime = \"366d\"",
+        ] {
+            assert!(HubSettings::from_toml(text).is_ok(), "{text}");
+        }
+    }
+
+    #[test]
+    fn the_refusal_of_a_tcp_api_points_to_the_operator_listener() {
+        let settings =
+            HubSettings { api_listen: "tcp:192.0.2.10:9000".to_owned(), ..HubSettings::default() };
+        let message = settings.validate().unwrap_err().to_string();
+        assert!(message.contains("operator_listen"), "{message}");
+    }
+
+    #[test]
     fn nonsense_values_are_refused() {
         for text in [
             "listen = \"nope\"",
@@ -170,6 +271,56 @@ mod tests {
             "io_timeout = \"0s\"",
         ] {
             assert!(HubSettings::from_toml(text).is_err(), "{text}");
+        }
+    }
+
+    #[cfg(not(feature = "notify"))]
+    #[test]
+    fn a_notify_table_is_refused_by_a_hub_built_without_notifications() {
+        let error = HubSettings::from_toml("[notify]\nqueue = 10\n").unwrap_err().to_string();
+        assert!(error.contains("built without notifications"), "{error}");
+    }
+
+    #[cfg(feature = "notify")]
+    #[test]
+    fn a_notify_table_is_validated_and_survives_a_round_trip() {
+        let text = "[notify]\nqueue = 10\n\n[[notify.channels]]\nname = \"ops\"\nkind = \"webhook\"\nurl = \"https://hooks.example.com/x\"\nallow = [\"hooks.example.com\"]\n";
+        let settings = HubSettings::from_toml(text).unwrap();
+        assert!(settings.notify.is_some());
+        let again = HubSettings::from_toml(&toml::to_string_pretty(&settings).unwrap()).unwrap();
+        assert_eq!(again, settings);
+        for broken in [
+            "[notify]\nsurprise = 1\n",
+            "[notify]\nqueue = 0\n",
+            "[[notify.channels]]\nname = \"ops\"\nkind = \"webhook\"\nurl = \"https://hooks.example.com/x\"\nallow = [\"other.example.com\"]\n",
+        ] {
+            assert!(HubSettings::from_toml(broken).is_err(), "{broken}");
+        }
+    }
+
+    #[cfg(not(feature = "otel"))]
+    #[test]
+    fn an_otel_table_is_refused_by_a_hub_built_without_opentelemetry() {
+        let error = HubSettings::from_toml("[otel]\nendpoint = \"http://127.0.0.1:4318\"\n")
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("built without OpenTelemetry"), "{error}");
+    }
+
+    #[cfg(feature = "otel")]
+    #[test]
+    fn an_otel_table_is_validated_and_survives_a_round_trip() {
+        let text = "[otel]\nendpoint = \"https://collector.example.com:4318\"\nallow = [\"collector.example.com\"]\nsignals = [\"incidents\"]\n";
+        let settings = HubSettings::from_toml(text).unwrap();
+        assert!(settings.otel.is_some());
+        let again = HubSettings::from_toml(&toml::to_string_pretty(&settings).unwrap()).unwrap();
+        assert_eq!(again, settings);
+        for broken in [
+            "[otel]\nendpoint = \"https://collector.example.com\"\n",
+            "[otel]\nendpoint = \"https://collector.example.com\"\nallow = [\"other.example.com\"]\n",
+            "[otel]\nsurprise = 1\n",
+        ] {
+            assert!(HubSettings::from_toml(broken).is_err(), "{broken}");
         }
     }
 }

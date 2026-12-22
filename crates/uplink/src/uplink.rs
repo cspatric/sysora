@@ -5,11 +5,13 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use sysora_agent::{HubConfig, Redaction};
+use sysora_redact::PrivacySettings;
 use sysora_spool::Spool;
 
 use crate::clock::{Clock, SystemClock};
 use crate::dialer::{Dialer, TlsDialer};
 use crate::error::UplinkError;
+use crate::feed::HubOutbound;
 use crate::metric::HubVitals;
 use crate::queue::Queue;
 use crate::redact::{Passthrough, Redactor, Strict};
@@ -30,6 +32,7 @@ pub struct Uplink {
 pub struct Parts {
     pub sink: HubSink,
     pub vitals: HubVitals,
+    pub outbound: HubOutbound,
     pub uplink: Uplink,
 }
 
@@ -58,19 +61,26 @@ pub fn start(
     let spool = Spool::open(settings.spool.clone())?;
     let shared =
         Arc::new(Shared::new(Queue::new(settings.queue_max_records, settings.queue_max_bytes)));
-    let sink = HubSink::new(Arc::clone(&shared), redactor, settings.max_record_bytes());
+    let redactor: Arc<dyn Redactor> = Arc::from(redactor);
+    let sink =
+        HubSink::new(Arc::clone(&shared), Arc::clone(&redactor), settings.max_record_bytes());
     let vitals = HubVitals::new(Arc::clone(&shared));
+    let outbound = HubOutbound::new(Arc::clone(&shared), redactor, settings.feed.clone());
     let worker = Worker::new(settings, Arc::clone(&shared), spool, dialer, clock);
     let thread = thread::Builder::new()
         .name(THREAD_NAME.to_owned())
         .stack_size(THREAD_STACK)
         .spawn(move || worker.run())
         .map_err(UplinkError::Spawn)?;
-    Ok(Parts { sink, vitals, uplink: Uplink { shared, thread: Some(thread) } })
+    Ok(Parts { sink, vitals, outbound, uplink: Uplink { shared, thread: Some(thread) } })
 }
 
-pub fn start_from_config(config: &HubConfig, agent_version: &str) -> Result<Parts, UplinkError> {
-    let settings = UplinkSettings::from_config(config, agent_version);
+pub fn start_from_config(
+    config: &HubConfig,
+    privacy: &PrivacySettings,
+    agent_version: &str,
+) -> Result<Parts, UplinkError> {
+    let settings = UplinkSettings::from_config_with(config, privacy, agent_version);
     let dialer = TlsDialer::new(
         &config.address,
         config.tls_name(),

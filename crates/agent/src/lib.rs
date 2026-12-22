@@ -18,6 +18,7 @@ mod jsonl;
 mod meter;
 pub mod metric;
 mod models;
+mod outbound;
 mod planner;
 mod privacy;
 mod profile;
@@ -57,6 +58,7 @@ pub use history::{
 pub use hub::{HubConfig, Redaction};
 pub use jsonl::{JsonLinesSink, RotatingFile};
 pub use models::ModelsStatus;
+pub use outbound::Outbound;
 pub use privacy::PrivacyStatus;
 pub use profile::{EMA_WEIGHT, Stage, StageReport};
 pub use publisher::SinkStatus;

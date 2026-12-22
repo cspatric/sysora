@@ -12,6 +12,23 @@ pub enum Format {
     Json,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+pub enum HubRole {
+    #[default]
+    Host,
+    Operator,
+}
+
+impl HubRole {
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Host => "host",
+            Self::Operator => "operator",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub enum SinkChoice {
     Stdout,
@@ -385,18 +402,76 @@ pub enum HubCommand {
     Status(HubClientArgs),
     #[command(about = "List the tenants a running Hub holds")]
     Tenants(HubClientArgs),
-    #[command(about = "Create a one-time enrollment token for a host of a tenant")]
+    #[command(about = "Create a one-time enrollment token for a host or an operator of a tenant")]
     Enroll(HubEnrollArgs),
-    #[command(about = "Revoke every credential of a host so it can no longer connect")]
+    #[command(
+        about = "Revoke every credential of a host or an operator so it can no longer connect"
+    )]
     Revoke(HubRevokeArgs),
+    #[command(about = "List the operator credentials of a tenant")]
+    Operators(HubTenantArgs),
     #[command(about = "List the hosts of a tenant")]
     Hosts(HubTenantArgs),
     #[command(about = "List the incidents of a tenant, optionally only the open ones")]
     Incidents(HubIncidentsArgs),
     #[command(about = "Print a case file a host sent")]
     Case(HubCaseArgs),
-    #[command(about = "Enroll this host with a Hub using a one-time token")]
+    #[command(about = "Print the last `sysora status` report a host sent")]
+    AgentStatus(HubAgentStatusArgs),
+    #[command(about = "Test or inspect the notification channels of a Hub")]
+    Notify(HubNotifyArgs),
+    #[command(about = "Test or inspect the OpenTelemetry export of a Hub")]
+    Otel(HubOtelArgs),
+    #[command(about = "Enroll this host, or an operator, with a Hub using a one-time token")]
     Join(HubJoinArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct HubNotifyArgs {
+    #[command(subcommand)]
+    pub command: HubNotifyCommand,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum HubNotifyCommand {
+    #[command(
+        about = "Send a test notification through one channel, or only render it with --dry-run"
+    )]
+    Test(HubNotifyTestArgs),
+    #[command(about = "Show the counters and the last error of every notification channel")]
+    Status(HubClientArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct HubNotifyTestArgs {
+    #[command(flatten)]
+    pub client: HubClientArgs,
+    #[arg(value_name = "CHANNEL", help = "The channel name from [[notify.channels]]")]
+    pub channel: String,
+    #[arg(long, help = "Render the message and show it without sending anything")]
+    pub dry_run: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct HubOtelArgs {
+    #[command(subcommand)]
+    pub command: HubOtelCommand,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum HubOtelCommand {
+    #[command(about = "Send a test log record to the collector, or only render it with --dry-run")]
+    Test(HubOtelTestArgs),
+    #[command(about = "Show the counters and the last error of the OpenTelemetry export")]
+    Status(HubClientArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct HubOtelTestArgs {
+    #[command(flatten)]
+    pub client: HubClientArgs,
+    #[arg(long, help = "Render the request and show it without sending anything")]
+    pub dry_run: bool,
 }
 
 const HUB_CONFIG: &str = "/etc/sysora/hub.toml";
@@ -419,6 +494,26 @@ pub struct HubClientArgs {
     pub socket: Option<PathBuf>,
     #[arg(long, value_enum, default_value_t = Format::Text, help = "Output format")]
     pub format: Format,
+    #[arg(
+        long,
+        value_name = "HOST:PORT",
+        requires = "identity",
+        conflicts_with = "socket",
+        help = "Read the Hub over the network through its operator listener instead of the local socket"
+    )]
+    pub remote: Option<String>,
+    #[arg(
+        long,
+        value_name = "PATH",
+        help = "The operator identity `sysora hub join --role operator` wrote, used with --remote"
+    )]
+    pub identity: Option<PathBuf>,
+    #[arg(
+        long,
+        value_name = "NAME",
+        help = "The TLS name of the Hub with --remote, instead of the host part of its address"
+    )]
+    pub server_name: Option<String>,
 }
 
 #[derive(Debug, Args)]
@@ -433,10 +528,12 @@ pub struct HubTenantArgs {
 pub struct HubEnrollArgs {
     #[command(flatten)]
     pub client: HubClientArgs,
-    #[arg(long, value_name = "TENANT", help = "The tenant the host will belong to")]
+    #[arg(long, value_name = "TENANT", help = "The tenant the host or operator will belong to")]
     pub tenant: String,
-    #[arg(long, value_name = "NAME", default_value = "", help = "A display name for the host")]
+    #[arg(long, value_name = "NAME", default_value = "", help = "A display name")]
     pub name: String,
+    #[arg(long, value_enum, default_value_t = HubRole::Host, help = "What the token enrolls: a host that sends records, or an operator that reads the tenant")]
+    pub role: HubRole,
 }
 
 #[derive(Debug, Args)]
@@ -445,7 +542,11 @@ pub struct HubRevokeArgs {
     pub client: HubClientArgs,
     #[arg(long, value_name = "TENANT", help = "The tenant of the host")]
     pub tenant: String,
-    #[arg(long, value_name = "HOST_ID", help = "The host id `sysora hub hosts` lists")]
+    #[arg(
+        long,
+        value_name = "ID",
+        help = "The host id `sysora hub hosts` lists, or the operator id `sysora hub operators` lists"
+    )]
     pub host: String,
 }
 
@@ -481,10 +582,24 @@ pub struct HubCaseArgs {
 }
 
 #[derive(Debug, Args)]
+pub struct HubAgentStatusArgs {
+    #[command(flatten)]
+    pub client: HubClientArgs,
+    #[arg(long, value_name = "TENANT", help = "The tenant")]
+    pub tenant: String,
+    #[arg(long, value_name = "HOST_ID", help = "The host that sent it")]
+    pub host: String,
+}
+
+#[derive(Debug, Args)]
 pub struct HubJoinArgs {
     #[arg(long, value_name = "TOKEN", help = "The token `sysora hub enroll` printed on the Hub")]
     pub token: String,
-    #[arg(long, value_name = "HOST:PORT", help = "The Hub address, instead of [hub] address")]
+    #[arg(
+        long,
+        value_name = "HOST:PORT",
+        help = "The Hub enrollment address (its `listen` port), instead of [hub] address"
+    )]
     pub address: Option<String>,
     #[arg(
         long,
@@ -492,8 +607,21 @@ pub struct HubJoinArgs {
         help = "The TLS name of the Hub, instead of [hub] server_name"
     )]
     pub server_name: Option<String>,
-    #[arg(long, value_name = "NAME", default_value = "", help = "A display name for this host")]
+    #[arg(
+        long,
+        value_name = "NAME",
+        default_value = "",
+        help = "A display name for this host or operator"
+    )]
     pub name: String,
+    #[arg(long, value_enum, default_value_t = HubRole::Host, help = "The role the token was created for")]
+    pub role: HubRole,
+    #[arg(
+        long,
+        value_name = "PATH",
+        help = "Where to write the operator identity (required with --role operator)"
+    )]
+    pub identity: Option<PathBuf>,
 }
 
 #[derive(Debug, Args)]

@@ -4,10 +4,11 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use sysora_agent::Shutdown;
-use sysora_hub::{ApiListen, Hub, HubSettings, encode_component, request_unix};
+use sysora_hub::{ApiListen, Hub, HubSettings, encode_component, request_remote, request_unix};
 use sysora_telemetry::Timestamp;
+use sysora_transport::Identity;
 
-use crate::args::{Format, HubClientArgs, HubCommand};
+use crate::args::{Format, HubClientArgs, HubCommand, HubNotifyCommand, HubOtelCommand};
 use crate::render::{self, Table};
 use crate::{CliError, Outcome};
 
@@ -53,8 +54,48 @@ pub(super) fn execute(command: HubCommand, out: &mut dyn Write) -> Result<Outcom
             let value = get(&args.client, &target)?;
             show(&args.client, &value, out, case_text)
         }
+        HubCommand::AgentStatus(args) => {
+            let target = format!(
+                "/v1/hosts/status?tenant={}&host={}",
+                encode_component(&args.tenant),
+                encode_component(&args.host)
+            );
+            let value = get(&args.client, &target)?;
+            show(&args.client, &value, out, agent_status_text)
+        }
+        HubCommand::Operators(args) => {
+            let target = format!("/v1/operators?tenant={}", encode_component(&args.tenant));
+            let value = get(&args.client, &target)?;
+            show(&args.client, &value, out, operators_text)
+        }
+        HubCommand::Notify(args) => match args.command {
+            HubNotifyCommand::Test(test) => {
+                let body = json!({"channel": test.channel, "dry_run": test.dry_run});
+                let value = call(&test.client, "POST", "/v1/notify/test", Some(&body))?;
+                let outcome = show(&test.client, &value, out, notify_test_text)?;
+                let failed = value["dry_run"] != true && value["delivered"] != true;
+                Ok(if failed { Outcome::Failure } else { outcome })
+            }
+            HubNotifyCommand::Status(client) => {
+                let value = get(&client, "/v1/notify")?;
+                show(&client, &value, out, notify_status_text)
+            }
+        },
+        HubCommand::Otel(args) => match args.command {
+            HubOtelCommand::Test(test) => {
+                let body = json!({"dry_run": test.dry_run});
+                let value = call(&test.client, "POST", "/v1/otel/test", Some(&body))?;
+                let outcome = show(&test.client, &value, out, otel_test_text)?;
+                let failed = value["dry_run"] != true && value["delivered"] != true;
+                Ok(if failed { Outcome::Failure } else { outcome })
+            }
+            HubOtelCommand::Status(client) => {
+                let value = get(&client, "/v1/otel")?;
+                show(&client, &value, out, otel_status_text)
+            }
+        },
         HubCommand::Enroll(args) => {
-            let body = json!({"tenant": args.tenant, "name": args.name});
+            let body = json!({"tenant": args.tenant, "name": args.name, "role": args.role.name()});
             let value = call(&args.client, "POST", "/v1/enroll", Some(&body))?;
             show(&args.client, &value, out, enroll_text)
         }
@@ -118,13 +159,45 @@ fn call(
     target: &str,
     body: Option<&Value>,
 ) -> Result<Value, CliError> {
-    let (status, value) = request_unix(&socket(args)?, method, target, body, TIMEOUT)
-        .map_err(|error| CliError::Hub(Box::new(error)))?;
+    let (status, value) = match &args.remote {
+        Some(address) => remote(args, address, method, target)?,
+        None => request_unix(&socket(args)?, method, target, body, TIMEOUT)
+            .map_err(|error| CliError::Hub(Box::new(error)))?,
+    };
     if status == 200 {
         return Ok(value);
     }
     let message = value["error"].as_str().unwrap_or("no message").to_owned();
     Err(CliError::HubAnswer { status, message })
+}
+
+fn remote(
+    args: &HubClientArgs,
+    address: &str,
+    method: &str,
+    target: &str,
+) -> Result<(u16, Value), CliError> {
+    let administrative = ["/v1/operators", "/v1/notify", "/v1/otel"];
+    if method != "GET" || administrative.iter().any(|prefix| target.starts_with(prefix)) {
+        return Err(CliError::Hub(
+            "this command changes or administers the Hub and needs the local API socket, --remote only reads"
+                .into(),
+        ));
+    }
+    let path = args
+        .identity
+        .as_deref()
+        .ok_or_else(|| CliError::Hub("--remote needs --identity".into()))?;
+    let identity =
+        Identity::load(path).map_err(|error| CliError::Hub(Box::new(error)))?.ok_or_else(|| {
+            CliError::Hub(format!("no operator identity at {}", path.display()).into())
+        })?;
+    let server_name = args
+        .server_name
+        .clone()
+        .unwrap_or_else(|| address.rsplit_once(':').map_or(address, |(host, _)| host).to_owned());
+    request_remote(&identity, address, &server_name, target, TIMEOUT)
+        .map_err(|error| CliError::Hub(Box::new(error)))
 }
 
 fn show(
@@ -189,7 +262,8 @@ fn hosts_text(value: &Value, out: &mut dyn Write) -> std::io::Result<()> {
         "LAST SEEN",
         "CREDENTIAL",
         "OPEN",
-        "STATUS",
+        "LEVEL",
+        "REPORTED",
         "VERSION",
     ]);
     for host in hosts {
@@ -200,7 +274,8 @@ fn hosts_text(value: &Value, out: &mut dyn Write) -> std::io::Result<()> {
             when(&host["last_seen_ms"]),
             word(&host["credential"]),
             word(&host["open_incidents"]),
-            word(&host["status"]),
+            word(&host["status"]["level"]),
+            when(&host["status_at_ms"]),
             word(&host["agent_version"]),
         ]);
     }
@@ -237,10 +312,162 @@ fn case_text(value: &Value, out: &mut dyn Write) -> std::io::Result<()> {
     }
 }
 
+fn agent_status_text(value: &Value, out: &mut dyn Write) -> std::io::Result<()> {
+    let status = &value["status"];
+    let omitted = status["omitted"].as_array().map_or_else(String::new, |names| {
+        names.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ")
+    });
+    let incidents = status["incidents"].as_array().map_or(0, Vec::len);
+    writeln!(out, "host             {}", word(&value["host_id"]))?;
+    writeln!(out, "boot             {}", word(&value["boot_id"]))?;
+    writeln!(out, "sequence         {}", word(&value["seq"]))?;
+    writeln!(out, "reported         {}", when(&value["at_ms"]))?;
+    writeln!(out, "agent version    {}", word(&status["version"]))?;
+    writeln!(out, "running          {}", word(&status["running"]))?;
+    writeln!(out, "ticks            {}", word(&status["ticks"]))?;
+    writeln!(out, "level            {}", word(&status["governor"]["level"]))?;
+    writeln!(out, "open incidents   {incidents}")?;
+    if !omitted.is_empty() {
+        writeln!(out, "left out         {omitted}")?;
+    }
+    writeln!(out, "Use --format json for the whole report.")
+}
+
 fn enroll_text(value: &Value, out: &mut dyn Write) -> std::io::Result<()> {
     writeln!(out, "{}", word(&value["token"]))?;
     writeln!(out, "Valid until {}, usable once.", when(&value["expires_ms"]))?;
-    writeln!(out, "On the host: sysora hub join --token <token> --address <hub:port>")
+    if value["role"] == "operator" {
+        writeln!(
+            out,
+            "Where the operator works: sysora hub join --role operator --token <token> --address <hub:operator-port> --identity <path>"
+        )
+    } else {
+        writeln!(out, "On the host: sysora hub join --token <token> --address <hub:port>")
+    }
+}
+
+fn operators_text(value: &Value, out: &mut dyn Write) -> std::io::Result<()> {
+    let operators = value["operators"].as_array().map_or(&[][..], Vec::as_slice);
+    if operators.is_empty() {
+        return writeln!(out, "No operators.");
+    }
+    let mut table = Table::new(&["OPERATOR", "CREDENTIAL", "CREATED", "EXPIRES"]);
+    for operator in operators {
+        table.row(vec![
+            word(&operator["operator_id"]),
+            word(&operator["credential"]),
+            when(&operator["created_ms"]),
+            when(&operator["not_after_ms"]),
+        ]);
+    }
+    table.write(out, 0)
+}
+
+fn notify_test_text(value: &Value, out: &mut dyn Write) -> std::io::Result<()> {
+    writeln!(out, "channel   {} ({})", word(&value["channel"]), word(&value["kind"]))?;
+    let result = if value["dry_run"] == true {
+        "dry run, nothing was sent"
+    } else if value["delivered"] == true {
+        "delivered"
+    } else {
+        "not delivered"
+    };
+    writeln!(out, "result    {result}")?;
+    if !value["status"].is_null() {
+        writeln!(out, "status    HTTP {}", word(&value["status"]))?;
+    }
+    if !value["error"].is_null() {
+        writeln!(out, "error     {}", word(&value["error"]))?;
+    }
+    writeln!(out, "message   {}", word(&value["rendered"]))
+}
+
+fn notify_status_text(value: &Value, out: &mut dyn Write) -> std::io::Result<()> {
+    let channels = value["channels"].as_array().map_or(&[][..], Vec::as_slice);
+    if channels.is_empty() {
+        return writeln!(out, "No notification channels.");
+    }
+    let mut table = Table::new(&[
+        "CHANNEL",
+        "KIND",
+        "MODE",
+        "QUEUED",
+        "SENT",
+        "FAILED",
+        "RETRIED",
+        "DROPPED",
+        "LIMITED",
+        "DEDUP",
+        "FILTERED",
+        "LAST SENT",
+    ]);
+    for channel in channels {
+        let counter = |name: &str| word(&channel[name]);
+        table.row(vec![
+            word(&channel["name"]),
+            word(&channel["kind"]),
+            if channel["dry_run"] == true { "dry run" } else { "live" }.to_owned(),
+            counter("queue_depth"),
+            counter("sent"),
+            counter("failed"),
+            counter("retried"),
+            counter("dropped"),
+            counter("rate_limited"),
+            counter("deduplicated"),
+            counter("filtered"),
+            when(&channel["last_sent_ms"]),
+        ]);
+    }
+    table.write(out, 0)?;
+    for channel in channels {
+        if let Some(error) = channel["last_error"].as_str() {
+            writeln!(out, "{}: last error: {error}", word(&channel["name"]))?;
+        }
+    }
+    Ok(())
+}
+
+fn otel_test_text(value: &Value, out: &mut dyn Write) -> std::io::Result<()> {
+    let result = if value["dry_run"] == true {
+        "dry run, nothing was sent"
+    } else if value["delivered"] == true {
+        "delivered"
+    } else {
+        "not delivered"
+    };
+    writeln!(out, "result    {result}")?;
+    if !value["status"].is_null() {
+        writeln!(out, "status    HTTP {}", word(&value["status"]))?;
+    }
+    if !value["error"].is_null() {
+        writeln!(out, "error     {}", word(&value["error"]))?;
+    }
+    writeln!(out, "request   {}", word(&value["rendered"]))
+}
+
+fn otel_status_text(value: &Value, out: &mut dyn Write) -> std::io::Result<()> {
+    let export = &value["export"];
+    writeln!(out, "endpoint     {}", word(&export["endpoint"]))?;
+    let mode = if export["dry_run"] == true { "dry run" } else { "live" };
+    writeln!(out, "mode         {mode}")?;
+    for (label, name) in [
+        ("queue", "queue_depth"),
+        ("queued", "queued"),
+        ("exported", "exported"),
+        ("failed", "failed"),
+        ("rejected", "rejected"),
+        ("dropped", "dropped"),
+        ("retried", "retried"),
+        ("requests", "requests"),
+        ("rehearsed", "rehearsed"),
+    ] {
+        writeln!(out, "{label:<12} {}", word(&export[name]))?;
+    }
+    writeln!(out, "last export  {}", when(&export["last_export_ms"]))?;
+    if let Some(error) = export["last_error"].as_str() {
+        writeln!(out, "last error   {error}")?;
+    }
+    Ok(())
 }
 
 fn revoke_text(value: &Value, out: &mut dyn Write) -> std::io::Result<()> {

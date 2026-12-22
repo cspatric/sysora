@@ -11,6 +11,10 @@ categories.workspace = true
 publish.workspace = true
 readme = "README.md"
 
+[features]
+notify = ["dep:sysora-notify"]
+otel = ["dep:sysora-otel"]
+
 [dependencies]
 pem.workspace = true
 rcgen.workspace = true
@@ -20,6 +24,8 @@ rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+sysora-notify = { workspace = true, optional = true }
+sysora-otel = { workspace = true, optional = true }
 sysora-protocol.workspace = true
 sysora-telemetry.workspace = true
 sysora-transport.workspace = true
@@ -30,6 +36,8 @@ tracing.workspace = true
 
 [dev-dependencies]
 sysora-agent.workspace = true
+sysora-cognition.workspace = true
+sysora-host.workspace = true
 sysora-observers.workspace = true
 sysora-transport = { workspace = true, features = ["testing"] }
 sysora-uplink.workspace = true

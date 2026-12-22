@@ -19,7 +19,9 @@ pub mod memory;
 pub mod proxy;
 
 pub use channel::{Link, StreamLink, Wire};
-pub use client::{ClientLink, ClientSettings, connect, enroll, open_session, renew};
+pub use client::{
+    ClientLink, ClientSettings, ClientStream, connect, enroll, open_session, open_stream, renew,
+};
 pub use error::TransportError;
 pub use fingerprint::{Fingerprint, FingerprintError};
 pub use pki::{
@@ -27,6 +29,6 @@ pub use pki::{
     renewal_transcript, verify_signature,
 };
 pub use server::{
-    Accepted, Credential, CredentialDirectory, CredentialRefusal, Endpoint, Role, ServerIdentity,
-    ServerLink,
+    ALPN_HTTP, Accepted, Credential, CredentialDirectory, CredentialRefusal, Endpoint, Role,
+    SecureStream, ServerIdentity, ServerLink, StreamEndpoint,
 };

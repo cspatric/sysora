@@ -314,7 +314,25 @@ impl Config {
         self.privacy.validate()?;
         self.sampling.validate()?;
         self.trust.validate()?;
+        self.validate_hub_egress()?;
         Ok(())
+    }
+
+    fn validate_hub_egress(&self) -> Result<(), ConfigProblem> {
+        if !self.hub.sends_detail() {
+            return Ok(());
+        }
+        let allowed = matches!(
+            self.privacy.egress()?.check_text(&self.hub.address),
+            Ok(sysora_redact::Verdict::Allowed(_))
+        );
+        if allowed {
+            return Ok(());
+        }
+        Err(ConfigProblem::Hub(format!(
+            "hub.send_status and hub.send_cases send host detail to {}, which [privacy] does not allow: list it in privacy.allowed_destinations or set privacy.external_upload = true",
+            self.hub.address
+        )))
     }
 
     fn validate_optional_collectors(&self) -> Result<(), ConfigProblem> {
@@ -392,6 +410,28 @@ optional = [\"http-checks\"]
     #[test]
     fn the_default_configuration_is_valid() {
         assert!(Config::default().validate().is_ok());
+    }
+
+    #[test]
+    fn host_detail_for_the_hub_needs_the_egress_policy_to_allow_the_address() {
+        let base = "[hub]\nenabled = true\naddress = \"hub.example.com:7443\"\n";
+        assert!(Config::from_toml(base).is_ok());
+        for key in ["send_status = true\n", "send_cases = true\n"] {
+            let denied = format!("{base}{key}");
+            assert!(matches!(
+                Config::from_toml(&denied),
+                Err(ConfigError::Invalid(ConfigProblem::Hub(message))) if message.contains("privacy.allowed_destinations")
+            ));
+            let listed =
+                format!("{denied}[privacy]\nallowed_destinations = [\"hub.example.com:7443\"]\n");
+            assert!(Config::from_toml(&listed).is_ok(), "{listed}");
+            let open = format!("{denied}[privacy]\nexternal_upload = true\n");
+            assert!(Config::from_toml(&open).is_ok(), "{open}");
+        }
+        let local = "[hub]\nenabled = true\naddress = \"127.0.0.1:7443\"\nsend_status = true\n";
+        assert!(Config::from_toml(local).is_ok());
+        let other = "[hub]\nenabled = true\naddress = \"hub.example.com:7443\"\nsend_status = true\n[privacy]\nallowed_destinations = [\"other.example.com\"]\n";
+        assert!(Config::from_toml(other).is_err());
     }
 
     #[test]

@@ -168,6 +168,17 @@ pub(crate) fn session_server_config(
     directory: Arc<dyn CredentialDirectory>,
     role: Role,
 ) -> Result<Arc<ServerConfig>, TransportError> {
+    directory_server_config(chain, key, ca, directory, role, ALPN_SESSION)
+}
+
+pub(crate) fn directory_server_config(
+    chain: Vec<CertificateDer<'static>>,
+    key: rustls::pki_types::PrivateKeyDer<'static>,
+    ca: &CertificateDer<'static>,
+    directory: Arc<dyn CredentialDirectory>,
+    role: Role,
+    alpn: &[u8],
+) -> Result<Arc<ServerConfig>, TransportError> {
     let provider = provider();
     let mut roots = RootCertStore::empty();
     roots
@@ -181,7 +192,7 @@ pub(crate) fn session_server_config(
         .with_protocol_versions(&[&rustls::version::TLS13])?
         .with_client_cert_verifier(verifier)
         .with_single_cert(chain, key)?;
-    config.alpn_protocols = vec![ALPN_SESSION.to_vec()];
+    config.alpn_protocols = vec![alpn.to_vec()];
     config.session_storage = Arc::new(rustls::server::NoServerSessionStorage {});
     config.send_tls13_tickets = 0;
     Ok(Arc::new(config))

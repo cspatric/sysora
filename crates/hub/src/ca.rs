@@ -182,15 +182,42 @@ impl Authority {
         now_ms: u64,
         lifetime_ms: u64,
     ) -> Result<Vec<u8>, HubError> {
-        let mut params = CertificateParams::new(Vec::<String>::new()).map_err(pki)?;
-        params.distinguished_name.push(DnType::CommonName, host_id);
-        params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ClientAuth];
-        params.not_before = instant(now_ms)? - time::Duration::seconds(BACKDATE_SECONDS);
-        params.not_after = instant(now_ms.saturating_add(lifetime_ms))?;
+        let params = client_params(host_id, now_ms, lifetime_ms)?;
+        self.sign(&params, public_key)
+    }
+
+    pub fn issue_operator(
+        &self,
+        public_key: &[u8],
+        operator_id: &str,
+        tenant: &str,
+        now_ms: u64,
+        lifetime_ms: u64,
+    ) -> Result<Vec<u8>, HubError> {
+        let mut params = client_params(operator_id, now_ms, lifetime_ms)?;
+        params.distinguished_name.push(DnType::OrganizationName, tenant);
+        params.distinguished_name.push(DnType::OrganizationalUnitName, "operator");
+        self.sign(&params, public_key)
+    }
+
+    fn sign(&self, params: &CertificateParams, public_key: &[u8]) -> Result<Vec<u8>, HubError> {
         let certificate =
             params.signed_by(&RawKey(public_key.to_vec()), &self.issuer).map_err(pki)?;
         Ok(certificate.der().to_vec())
     }
+}
+
+fn client_params(
+    common_name: &str,
+    now_ms: u64,
+    lifetime_ms: u64,
+) -> Result<CertificateParams, HubError> {
+    let mut params = CertificateParams::new(Vec::<String>::new()).map_err(pki)?;
+    params.distinguished_name.push(DnType::CommonName, common_name);
+    params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ClientAuth];
+    params.not_before = instant(now_ms)? - time::Duration::seconds(BACKDATE_SECONDS);
+    params.not_after = instant(now_ms.saturating_add(lifetime_ms))?;
+    Ok(params)
 }
 
 #[cfg(test)]

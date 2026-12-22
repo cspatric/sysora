@@ -18,4 +18,6 @@ pub enum HubError {
     Request(String),
     #[error("not found")]
     NotFound,
+    #[error("{0}")]
+    Missing(String),
 }

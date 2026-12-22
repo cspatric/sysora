@@ -25,6 +25,7 @@ use crate::metric::{
     SINK_DROPPED_TOTAL, SINK_LATENCY_SECONDS, SINK_QUEUE_DEPTH, TierVitals, Vitals,
 };
 use crate::models::MODEL_PREFIX;
+use crate::outbound::Outbound;
 use crate::planner::Planner;
 use crate::privacy::Guard;
 use crate::profile::{Profile, Stage, Stopwatch};
@@ -60,6 +61,7 @@ pub struct AgentBuilder {
     observers: Vec<Box<dyn Observer>>,
     replay: Option<TraceHeader>,
     reloader: Option<ReloadSource>,
+    outbound: Option<Box<dyn Outbound>>,
 }
 
 impl AgentBuilder {
@@ -71,7 +73,14 @@ impl AgentBuilder {
             observers: Vec::new(),
             replay: None,
             reloader: None,
+            outbound: None,
         }
+    }
+
+    #[must_use]
+    pub fn outbound(mut self, outbound: impl Outbound + 'static) -> Self {
+        self.outbound = Some(Box::new(outbound));
+        self
     }
 
     #[must_use]
@@ -108,8 +117,15 @@ impl AgentBuilder {
     }
 
     pub fn build(self) -> Result<Agent, AgentError> {
-        let Self { mut config, environment, sinks: extra, observers: custom, replay, reloader } =
-            self;
+        let Self {
+            mut config,
+            environment,
+            sinks: extra,
+            observers: custom,
+            replay,
+            reloader,
+            mut outbound,
+        } = self;
         if let Some(header) = &replay {
             config.agent.interval = header.interval();
             config.sinks.clear();
@@ -140,20 +156,10 @@ impl AgentBuilder {
             let started_at = Timestamp::now();
             (started_at, boot_id(started_at), resource_of(&environment))
         };
-        let recorder = config
-            .recorder
-            .enabled
-            .then(|| {
-                let header = TraceHeader::new(
-                    env!("CARGO_PKG_VERSION"),
-                    boot_id.clone(),
-                    started_at,
-                    config.agent.interval,
-                    resource.clone(),
-                );
-                Recorder::open(&config.recorder, header)
-            })
-            .transpose()?;
+        let recorder = open_recorder(&config, &boot_id, started_at, &resource)?;
+        if let Some(outbound) = &mut outbound {
+            outbound.attach(&boot_id, &resource);
+        }
         let mut collectors = config.collectors.build();
         let (mut store, tiers, baselines) = history_of(&config)?;
         let mut planner =
@@ -175,6 +181,7 @@ impl AgentBuilder {
             status_failing: false,
             recorder,
             investigations: if replay.is_some() { None } else { Investigations::new(&config) },
+            outbound,
             started_at,
             boot_id,
             sequence: 0,
@@ -206,6 +213,29 @@ impl AgentBuilder {
     }
 }
 
+fn open_recorder(
+    config: &Config,
+    boot_id: &str,
+    started_at: Timestamp,
+    resource: &Resource,
+) -> Result<Option<Recorder>, AgentError> {
+    let recorder = config
+        .recorder
+        .enabled
+        .then(|| {
+            let header = TraceHeader::new(
+                env!("CARGO_PKG_VERSION"),
+                boot_id.to_owned(),
+                started_at,
+                config.agent.interval,
+                resource.clone(),
+            );
+            Recorder::open(&config.recorder, header)
+        })
+        .transpose()?;
+    Ok(recorder)
+}
+
 impl fmt::Debug for AgentBuilder {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
@@ -233,6 +263,7 @@ pub struct Agent {
     status_failing: bool,
     recorder: Option<Recorder>,
     investigations: Option<Investigations>,
+    outbound: Option<Box<dyn Outbound>>,
     started_at: Timestamp,
     boot_id: String,
     sequence: u64,
@@ -370,7 +401,12 @@ impl Agent {
             self.analyze(at, &samples, &owners, &discontinuities, collector_errors, started);
         self.settle(at, &mut report);
         if let Some(investigations) = &mut self.investigations {
-            investigations.advance(at, self.incidents.open_incidents(), &samples);
+            let finished = investigations.advance(at, self.incidents.open_incidents(), &samples);
+            if let Some(outbound) = &mut self.outbound {
+                for case in &finished {
+                    outbound.case_file(case, at);
+                }
+            }
         }
         report
     }
@@ -506,7 +542,20 @@ impl Agent {
         self.last_tick = Some(*report);
         let writing = Stopwatch::start();
         self.write_status(at, true);
+        self.publish_status(at);
         self.profile.record(Stage::Status, writing.lap(), self.config.agent.interval);
+    }
+
+    fn publish_status(&mut self, at: Timestamp) {
+        let due =
+            self.outbound.as_mut().is_some_and(|outbound| outbound.status_due(Instant::now()));
+        if !due {
+            return;
+        }
+        let report = self.snapshot(at, true);
+        if let Some(outbound) = &mut self.outbound {
+            outbound.status(&report, at);
+        }
     }
 
     fn announce(&mut self, change: Change, at: Timestamp) -> Emitted {

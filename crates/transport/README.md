@@ -17,6 +17,7 @@ What it provides:
   lookup in a `CredentialDirectory` keyed by the SHA-256 of the client certificate. A revoked,
   retired or unknown certificate, or one with the wrong role, fails the handshake. Session
   resumption and tickets are disabled so a revocation cannot be bypassed by resuming.
+- **A client-authenticated byte stream.** `StreamEndpoint` is the same server for a plain byte stream with the ALPN `http/1.1`: it demands a client certificate signed by the Hub CA, looks it up in the same `CredentialDirectory`, so role, revocation and retirement are checked the same way, and runs the handshake under one total deadline. The Hub uses it for the operator listener. `open_stream` is the client side. `SecureStream` closes with `close_notify` and a bounded drain.
 - **Framed streams.** `StreamLink` reads and writes the frames of
   [sysora-protocol](../protocol/README.md). It validates a header before reading the payload,
   grows the receive buffer only as bytes arrive and survives read timeouts at any point of a

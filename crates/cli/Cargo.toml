@@ -69,13 +69,15 @@ reasoner = ["harness", "intelligence", "dep:sysora-reasoner"]
 coder = ["code", "sandbox", "harness", "intelligence", "dep:sysora-coder"]
 uplink = ["dep:sysora-uplink", "dep:sysora-transport", "dep:sysora-protocol"]
 hub = ["uplink", "dep:sysora-hub"]
+notify = ["hub", "sysora-hub/notify"]
+otel = ["hub", "sysora-hub/otel"]
 registry-http = ["sysora-registry/http"]
 sign = ["sysora-trust/sign"]
 
 [dev-dependencies]
 sysora-registry = { workspace = true, features = ["http"] }
 sysora-trust = { workspace = true, features = ["sign"] }
-sysora-cli = { path = ".", features = ["code", "sandbox", "mcp", "hub", "harness", "sign", "reasoner", "coder"] }
+sysora-cli = { path = ".", features = ["code", "sandbox", "mcp", "hub", "notify", "otel", "harness", "sign", "reasoner", "coder"] }
 rustix = { workspace = true, features = ["event", "pty", "termios"] }
 sysora-cognition.workspace = true
 safetensors.workspace = true

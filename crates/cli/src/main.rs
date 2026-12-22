@@ -11,8 +11,8 @@ fn main() -> ExitCode {
     if let Some(code) = sysora_cli::helper_dispatch(&arguments) {
         return code;
     }
-    let mut out = io::stdout().lock();
-    let mut err = io::stderr().lock();
+    let mut out = io::stdout();
+    let mut err = io::stderr();
     let result = welcome(&arguments, &mut out, &mut err)
         .unwrap_or_else(|| execute(Cli::parse_from(&arguments), &mut out, &mut err));
     match result {

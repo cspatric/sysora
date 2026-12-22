@@ -23,9 +23,11 @@ mod testing;
 
 pub use args::{
     AgentCommand, Cli, Command, CompletionsArgs, ConfigCommand, DiagnoseArgs, Format, FormatArgs,
-    HubCaseArgs, HubClientArgs, HubCommand, HubEnrollArgs, HubIncidentsArgs, HubJoinArgs,
-    HubRevokeArgs, HubStartArgs, HubTenantArgs, IncidentsArgs, InitArgs, InstallArgs, MethodChoice,
-    ModelsCommand, PredictArgs, RedactArgs, ReloadArgs, SinkChoice, SnapshotArgs, StopArgs,
+    HubAgentStatusArgs, HubCaseArgs, HubClientArgs, HubCommand, HubEnrollArgs, HubIncidentsArgs,
+    HubJoinArgs, HubNotifyArgs, HubNotifyCommand, HubNotifyTestArgs, HubOtelArgs, HubOtelCommand,
+    HubOtelTestArgs, HubRevokeArgs, HubRole, HubStartArgs, HubTenantArgs, IncidentsArgs, InitArgs,
+    InstallArgs, MethodChoice, ModelsCommand, PredictArgs, RedactArgs, ReloadArgs, SinkChoice,
+    SnapshotArgs, StopArgs,
 };
 #[cfg(feature = "sign")]
 pub use commands::SignError;

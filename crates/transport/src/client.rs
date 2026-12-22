@@ -23,13 +23,23 @@ pub struct ClientSettings {
     pub limits: Limits,
 }
 
-pub type ClientLink = StreamLink<StreamOwned<ClientConnection, TcpStream>>;
+pub type ClientStream = StreamOwned<ClientConnection, TcpStream>;
+
+pub type ClientLink = StreamLink<ClientStream>;
 
 pub fn connect(
     settings: &ClientSettings,
     identity: Option<&Identity>,
     alpn: &[u8],
 ) -> Result<ClientLink, TransportError> {
+    Ok(StreamLink::new(open_stream(settings, identity, alpn)?, settings.limits))
+}
+
+pub fn open_stream(
+    settings: &ClientSettings,
+    identity: Option<&Identity>,
+    alpn: &[u8],
+) -> Result<ClientStream, TransportError> {
     let config = client_config(settings.pin, identity, alpn)?;
     let name = ServerName::try_from(settings.server_name.clone()).map_err(|_| {
         TransportError::Config(format!("`{}` is not a valid server name", settings.server_name))
@@ -59,7 +69,7 @@ pub fn connect(
     tcp.set_write_timeout(Some(settings.io_timeout))?;
     tcp.set_nodelay(true)?;
     let connection = ClientConnection::new(config, name)?;
-    Ok(StreamLink::new(StreamOwned::new(connection, tcp), settings.limits))
+    Ok(StreamOwned::new(connection, tcp))
 }
 
 pub fn open_session(

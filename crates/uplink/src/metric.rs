@@ -22,6 +22,11 @@ pub const REJECTED_RECORDS_TOTAL: Metric =
 pub const RECORDS_ACKED_TOTAL: Metric =
     Metric::counter("agent.hub.records_acked_total", Unit::Count);
 pub const RECONNECTS_TOTAL: Metric = Metric::counter("agent.hub.reconnects_total", Unit::Count);
+pub const STATUS_RECORDS_TOTAL: Metric =
+    Metric::counter("agent.hub.status_records_total", Unit::Count);
+pub const CASE_RECORDS_TOTAL: Metric = Metric::counter("agent.hub.case_records_total", Unit::Count);
+pub const PRODUCER_SKIPPED_TOTAL: Metric =
+    Metric::counter("agent.hub.producer_skipped_total", Unit::Count);
 
 static ALL: &[Metric] = &[
     CONNECTED,
@@ -34,6 +39,9 @@ static ALL: &[Metric] = &[
     REJECTED_RECORDS_TOTAL,
     RECORDS_ACKED_TOTAL,
     RECONNECTS_TOTAL,
+    STATUS_RECORDS_TOTAL,
+    CASE_RECORDS_TOTAL,
+    PRODUCER_SKIPPED_TOTAL,
 ];
 
 #[must_use]
@@ -66,6 +74,9 @@ pub fn samples(stats: &UplinkStats, at: Timestamp) -> Vec<Sample> {
         Sample::new(&REJECTED_RECORDS_TOTAL, lossy_f64(stats.rejected_records), at),
         Sample::new(&RECORDS_ACKED_TOTAL, lossy_f64(stats.records_acked), at),
         Sample::new(&RECONNECTS_TOTAL, lossy_f64(reconnects), at),
+        Sample::new(&STATUS_RECORDS_TOTAL, lossy_f64(stats.status_records), at),
+        Sample::new(&CASE_RECORDS_TOTAL, lossy_f64(stats.case_records), at),
+        Sample::new(&PRODUCER_SKIPPED_TOTAL, lossy_f64(stats.producer_skipped()), at),
     ]
 }
 
@@ -145,6 +156,10 @@ mod tests {
             failed_attempts: 3,
             connection_losses: 2,
             clock_skew_ms: -2_500,
+            status_records: 6,
+            case_records: 2,
+            status_skipped: 3,
+            cases_rate_limited: 1,
             ..UplinkStats::default()
         };
         assert!((value(&stats, "agent.hub.connected") - 1.0).abs() < f64::EPSILON);
@@ -156,6 +171,9 @@ mod tests {
         assert!((value(&stats, "agent.hub.records_acked_total") - 70.0).abs() < f64::EPSILON);
         assert!((value(&stats, "agent.hub.reconnects_total") - 5.0).abs() < f64::EPSILON);
         assert!((value(&stats, "agent.hub.clock_skew_seconds") + 2.5).abs() < 1e-9);
+        assert!((value(&stats, "agent.hub.status_records_total") - 6.0).abs() < f64::EPSILON);
+        assert!((value(&stats, "agent.hub.case_records_total") - 2.0).abs() < f64::EPSILON);
+        assert!((value(&stats, "agent.hub.producer_skipped_total") - 4.0).abs() < f64::EPSILON);
     }
 
     #[test]

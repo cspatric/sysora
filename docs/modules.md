@@ -31,23 +31,25 @@ Every crate below is in the workspace. The dependencies are the Sysora crates in
 | `sysora-graph` | A bounded temporal graph of what runs on a host: entities with stable identity, observed relations kept apart from inferred ones. | telemetry | 5,565 |
 | `sysora-probes` | Typed, read-only probes of a Linux host with a cost class, a risk class, a time budget and a bound on their output. | graph, host, telemetry | 2,021 |
 | `sysora-cognition` | Bounded investigation of a host fault: a blackboard of hypotheses, information-gain selection of read-only probes, budgets and a versioned case file. | graph, probes, telemetry | 1,715 |
-| `sysora-agent` | The Sysora agent: collects, observes, correlates and reports, as a library you can embed or run. | cloud, cognition, collectors, event-engine, graph, host, models, observers, probes, redact, telemetry, trust | 14,269 |
+| `sysora-agent` | The Sysora agent: collects, observes, correlates and reports, as a library you can embed or run. | cloud, cognition, collectors, event-engine, graph, host, models, observers, probes, redact, telemetry, trust | 14,436 |
 | `sysora-redact` | Secret redaction, log fingerprinting, adaptive sampling and egress policy for data that leaves the agent. | telemetry | 6,378 |
 | `sysora-trust` | Ed25519 trust roots and detached signature verification for Sysora packs. | none | 622 |
 | `sysora-registry` | Pinned, size-bounded and signature-checked retrieval of model packs. | models, trust | 2,039 |
 | `sysora-schema` | The JSON Schema of the Sysora configuration file, generated from the Rust types. | (agent) | 47 |
 | `sysora-prompt` | Interactive terminal prompts with colors and animation, testable without a terminal. | none | 3,965 |
-| `sysora-cli` | The sysora command line: run the agent, inspect a host and check an installation. | agent, cloud, collectors, event-engine, host, models, observers, prompt, redact, registry, schema, telemetry, trust, (audit), (code), (evidence), (executor), (harness), (hub), (intelligence), (mcp), (policy), (protocol), (provider), (sandbox), (secret), (tool), (transport), (uplink) | 18,583 |
+| `sysora-cli` | The sysora command line: run the agent, inspect a host and check an installation. | agent, cloud, collectors, event-engine, host, models, observers, prompt, redact, registry, schema, telemetry, trust, (audit), (code), (evidence), (executor), (harness), (hub), (intelligence), (mcp), (policy), (protocol), (provider), (sandbox), (secret), (tool), (transport), (uplink) | 19,496 |
 
 ### Hub
 
 | Crate | Role | Depends on (Sysora) | Rust lines |
 |---|---|---|---|
 | `sysora-protocol` | The wire protocol between Sysora agents and the Hub: messages, a bounded codec and version negotiation. | none | 3,203 |
-| `sysora-transport` | TLS 1.3 mutual authentication, framed message streams and credential handling for the Sysora Hub link. | protocol | 2,661 |
+| `sysora-transport` | TLS 1.3 mutual authentication, framed message streams and credential handling for the Sysora Hub link. | protocol | 3,015 |
 | `sysora-spool` | A bounded, restart-safe on-disk queue that keeps agent records until the Hub acknowledges them. | none | 1,373 |
-| `sysora-uplink` | The agent side of the Hub link: a non-blocking sink with a bounded spool, redaction, store-and-forward and its own series. | agent, observers, protocol, spool, telemetry, transport | 2,859 |
-| `sysora-hub` | The Sysora Hub: receives records from many hosts over mutual TLS, stores incidents per tenant and serves a read API. | protocol, telemetry, transport | 2,939 |
+| `sysora-uplink` | The agent side of the Hub link: a non-blocking sink with a bounded spool, redaction, store-and-forward, the status and case file producers and its own series. | agent, cognition, observers, protocol, redact, spool, telemetry, transport | 3,774 |
+| `sysora-hub` | The Sysora Hub: receives records from many hosts over mutual TLS, stores incidents per tenant, serves a read API on a Unix socket and to operators over mutual TLS, and announces and exports through optional features. | protocol, telemetry, transport, (notify), (otel) | 6,294 |
+| `sysora-notify` | Notification channels of the Hub: webhook, Slack, Teams and PagerDuty, with destination allowlists, deduplication, retries and rate limits. Linked only by a Hub built with the `notify` feature. | provider, provider-http, redact, secret, telemetry | 2,885 |
+| `sysora-otel` | OTLP over HTTP with JSON export of findings, incidents and the status of hosts, with a bounded queue and retries. Linked only by a Hub built with the `otel` feature. | provider, provider-http, redact, secret, telemetry | 1,681 |
 
 ### Intelligence and execution planes
 
@@ -82,9 +84,9 @@ Every crate below is in the workspace. The dependencies are the Sysora crates in
 | `sysora-lab` | The Sysora Lab and Bench: fault injection on disposable hosts, labeled runs, overhead and portability measurements. | collectors, host, telemetry | 7,761 |
 | `sysora-fixtures` | Test support: fake /proc and /sys trees, seeded randomness and small statistics for the host-model experiments. | host | 1,328 |
 
-The workspace has 43 crates and 179,286 lines of Rust. `sysora-prompt` depends on no Sysora crate, and only `sysora-cli` depends on it.
+The workspace has 45 crates and 189,559 lines of Rust. `sysora-prompt` depends on no Sysora crate, and only `sysora-cli` depends on it.
 
-The default `sysora` binary links 74 external crates, counted with `cargo tree -p sysora-cli -e normal` on 2026-12-22: `clap`, `rustix`, `safetensors`, `serde`, `toml`, `tracing`, the hashes and the signature crate of the pack checks, and what they need. It has no async runtime and no TLS or HTTP stack. Each feature that adds a stack is off by default and adds crates: `hub` and `mcp` bring the count to about 95 and 97, and `intelligence` to about 95. That is why the agent is small, and it is the property that the [packaging rules](#packaging) protect.
+The default `sysora` binary links 74 external crates, counted with `cargo tree -p sysora-cli -e normal` on 2026-12-22: `clap`, `rustix`, `safetensors`, `serde`, `toml`, `tracing`, the hashes and the signature crate of the pack checks, and what they need. It has no async runtime and no TLS or HTTP stack. Each feature that adds a stack is off by default and adds crates: `hub` and `mcp` bring the count to about 95 and 97, and `intelligence` to about 95. `notify` and `otel` each add 11 external crates to `hub`, 106 in all, because they use the HTTP client of the providers. That is why the agent is small, and it is the property that the [packaging rules](#packaging) protect.
 
 ## The target map
 

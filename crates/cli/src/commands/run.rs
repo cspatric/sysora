@@ -30,12 +30,14 @@ fn run(config: Config, explicit: Option<PathBuf>, shutdown: &Shutdown) -> Result
             Agent::builder(config).reloader(move || reloaded(explicit.as_deref())).build()?;
         return Ok(agent.run(shutdown));
     }
-    let parts = sysora_uplink::start_from_config(&config.hub, env!("CARGO_PKG_VERSION"))
-        .map_err(|error| CliError::Hub(Box::new(error)))?;
+    let parts =
+        sysora_uplink::start_from_config(&config.hub, &config.privacy, env!("CARGO_PKG_VERSION"))
+            .map_err(|error| CliError::Hub(Box::new(error)))?;
     let built = Agent::builder(config)
         .reloader(move || reloaded(explicit.as_deref()))
         .sink(parts.sink)
         .observer(parts.vitals)
+        .outbound(parts.outbound)
         .build();
     let mut agent = match built {
         Ok(agent) => agent,
