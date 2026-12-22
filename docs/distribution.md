@@ -173,7 +173,7 @@ The agent keys are in [Configuration](configuration.md#models). The earlier sket
 
 ## Verifying a release
 
-For a release that was made by the workflow of this repository after it gained the `attest` job. **Verify:** none of these commands has run against a real release. The identity is the workflow file at the tag, and the issuer is GitHub Actions.
+For a release that was made by the workflow of this repository after it gained the `attest` job. **Verify:** none of these commands has run against a real release. The identity is the workflow file at the tag, and the issuer is GitHub Actions. The releases up to `v0.1.0-alpha.3` were made before that job existed and carry the SHA-256 files only, so for them the checksum is all there is to check, and the npm packages of `0.1.0-alpha.1` to `0.1.0-alpha.3` were published by hand, without a provenance statement.
 
 ```bash
 version=<version>
@@ -189,7 +189,7 @@ cosign verify "ghcr.io/cspatric/sysora@sha256:<digest>" \
 gh attestation verify "oci://ghcr.io/cspatric/sysora@sha256:<digest>" --repo cspatric/sysora
 ```
 
-`sha256sum` shows that the download is whole. `cosign verify-blob` and `gh attestation verify` show that the tarball was built by `release.yml` of this repository at a tag, which a copy placed on the release page by someone else cannot show. The software bill of materials is `sysora-sbom.spdx.json` and is signed in the same way. Model packs have their own signature, see [ADR 0043](adr/0043-distribution-trust.md). `sysora models verify` checks it against the project key that every build carries, and ends with `signature ok       key 9d99c37a9d7e5069` for the pack of a release that has `manifest.toml.sig`. The releases made before that file was added carry the pack unsigned. Signing is described in [Releasing](releasing.md#signing-the-model-pack).
+`sha256sum` shows that the download is whole, and nothing more: the checksum file is on the same release page as the tarball, so whoever could replace one could replace the other. `cosign verify-blob` and `gh attestation verify` show that the tarball was built by `release.yml` of this repository at a tag, which a copy placed on the release page by someone else cannot show. The software bill of materials is `sysora-sbom.spdx.json` and is signed in the same way. Model packs have their own signature, see [ADR 0043](adr/0043-distribution-trust.md). `sysora models verify` checks it against the project key that every build carries, and ends with `signature ok       key 9d99c37a9d7e5069` for the pack of a release that has `manifest.toml.sig`. The releases made before that file was added carry the pack unsigned. Signing is described in [Releasing](releasing.md#signing-the-model-pack).
 
 ## Publishing to npm
 

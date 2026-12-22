@@ -72,7 +72,7 @@ The commands are in [Distribution](distribution.md#verifying-a-release). The job
 
 ### 6. Record it
 
-Update the documents that say what is published: the status lines of `README.md` and [Distribution](distribution.md), and the release item of the [roadmap](roadmap.md).
+Update the documents that say what is published: the status lines of `README.md` and [Distribution](distribution.md), and the release item of the [roadmap](roadmap.md). If this is the first release that the `attest` job signed, run the commands of step 5a on it first, then replace the sentences that say nothing is signed in [Deployment](deployment.md), [Distribution](distribution.md#verifying-a-release) and `README.md` with what you saw, and drop the **Verify** labels of the commands that worked.
 
 ## Signing the model pack
 
