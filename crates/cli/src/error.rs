@@ -7,7 +7,7 @@ use sysora_models::PackError;
 use sysora_prompt::PromptError;
 use thiserror::Error;
 
-use crate::commands::InstallError;
+use crate::commands::{InstallError, PredictError};
 use crate::control::ControlError;
 use crate::history::RecordsError;
 use crate::init::SetupError;
@@ -43,6 +43,8 @@ pub enum CliError {
     Install(#[from] InstallError),
     #[error(transparent)]
     Records(#[from] RecordsError),
+    #[error(transparent)]
+    Predict(#[from] PredictError),
     #[error(transparent)]
     Pull(#[from] sysora_registry::PullError),
     #[error(transparent)]

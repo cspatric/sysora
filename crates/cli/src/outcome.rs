@@ -4,9 +4,11 @@ use std::process::ExitCode;
 pub enum Outcome {
     Success,
     Failure,
+    Exhausting,
     Interrupted,
 }
 
+const EXHAUSTING_EXIT_CODE: u8 = 3;
 const INTERRUPTED_EXIT_CODE: u8 = 130;
 
 impl Outcome {
@@ -18,6 +20,7 @@ impl Outcome {
         match self {
             Self::Success => ExitCode::SUCCESS,
             Self::Failure => ExitCode::FAILURE,
+            Self::Exhausting => ExitCode::from(EXHAUSTING_EXIT_CODE),
             Self::Interrupted => ExitCode::from(INTERRUPTED_EXIT_CODE),
         }
     }
@@ -43,6 +46,14 @@ mod tests {
         assert_eq!(
             format!("{:?}", Outcome::Interrupted.exit_code()),
             format!("{:?}", ExitCode::from(130))
+        );
+    }
+
+    #[test]
+    fn a_forecast_that_reaches_its_limit_has_its_own_exit_code() {
+        assert_eq!(
+            format!("{:?}", Outcome::Exhausting.exit_code()),
+            format!("{:?}", ExitCode::from(3))
         );
     }
 
