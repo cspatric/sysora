@@ -1756,6 +1756,7 @@ version = "0.1.0-alpha.3"
 dependencies = [
  "serde",
  "serde_json",
+ "sha2",
  "sysora-audit",
  "sysora-cognition",
  "sysora-graph",
@@ -1769,6 +1770,7 @@ dependencies = [
  "sysora-tool",
  "tempfile",
  "thiserror",
+ "toml",
 ]
 
 [[package]]

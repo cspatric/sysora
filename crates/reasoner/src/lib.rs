@@ -6,6 +6,7 @@ mod context;
 mod diagnosis;
 mod driver;
 mod error;
+pub mod eval;
 mod evidence;
 mod probes;
 mod report;
