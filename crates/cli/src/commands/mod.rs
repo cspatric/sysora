@@ -9,6 +9,8 @@ mod completions;
 mod config;
 mod diagnose;
 mod doctor;
+#[cfg(feature = "coder")]
+pub(crate) mod fix;
 mod governance;
 #[cfg(feature = "harness")]
 pub(crate) mod harness;
@@ -116,6 +118,8 @@ pub fn execute(cli: Cli, out: &mut dyn Write, err: &mut dyn Write) -> Result<Out
         Command::Sandbox { command } => crate::tooling::sandbox::execute(command, out),
         #[cfg(feature = "mcp")]
         Command::Mcp { command } => crate::tooling::mcp::execute(command, config.as_deref(), out),
+        #[cfg(feature = "coder")]
+        Command::Fix(args) => fix::execute(&args, config.as_deref(), providers.as_deref(), out),
         Command::Replay(args) => replay::execute(&load()?.config, &args, out, err),
         Command::Predict(args) => predict::execute(&load()?.config, &args, out, err),
         #[cfg(feature = "harness")]

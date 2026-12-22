@@ -14,7 +14,7 @@ mod workspace;
 
 pub use discovery::{
     CommandCandidate, Discovery, DiscoveryOptions, EntryPoint, LanguageShare, Manifest, SourceFile,
-    TestLocation, discover_files, discover_worktree,
+    TestLocation, discover_files, discover_worktree, is_ci_path, is_test_path,
 };
 pub use git::{
     AuthorSummary, BlameCommit, BlameLine, BlameOptions, BlameOutcome, Change, Commit, DiffOptions,

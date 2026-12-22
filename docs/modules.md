@@ -73,6 +73,7 @@ Every crate below is in the workspace. The dependencies are the Sysora crates in
 | `sysora-code` | Read-only repository access, search, discovery and confined patches for Sysora, with no code execution. | none | 12,541 |
 | `sysora-sandbox` | Confined execution of untrusted commands for Sysora with honest isolation tiers. | none | 3,286 |
 | `sysora-mcp` | Model Context Protocol client with pinned descriptions and a read-only server for Sysora. | code, sandbox | 3,903 |
+| `sysora-coder` | The Coder: locates code from runtime facts, proposes a patch in a private copy through typed tools and verifies it with the tests of the repository. | audit, code, cognition, harness, policy, provider, redact, sandbox, secret, telemetry, tool | 13,269 |
 
 ### Tooling
 

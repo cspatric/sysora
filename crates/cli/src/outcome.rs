@@ -7,11 +7,15 @@ pub enum Outcome {
     Exhausting,
     Interrupted,
     Escalated,
+    Unverified,
+    NoFix,
 }
 
 const EXHAUSTING_EXIT_CODE: u8 = 3;
 const INTERRUPTED_EXIT_CODE: u8 = 130;
 const ESCALATED_EXIT_CODE: u8 = 3;
+const UNVERIFIED_EXIT_CODE: u8 = 4;
+const NO_FIX_EXIT_CODE: u8 = 5;
 
 impl Outcome {
     pub fn from_success(success: bool) -> Self {
@@ -25,6 +29,8 @@ impl Outcome {
             Self::Exhausting => ExitCode::from(EXHAUSTING_EXIT_CODE),
             Self::Interrupted => ExitCode::from(INTERRUPTED_EXIT_CODE),
             Self::Escalated => ExitCode::from(ESCALATED_EXIT_CODE),
+            Self::Unverified => ExitCode::from(UNVERIFIED_EXIT_CODE),
+            Self::NoFix => ExitCode::from(NO_FIX_EXIT_CODE),
         }
     }
 }
@@ -66,6 +72,15 @@ mod tests {
             format!("{:?}", Outcome::Escalated.exit_code()),
             format!("{:?}", ExitCode::from(3))
         );
+    }
+
+    #[test]
+    fn a_patch_that_is_not_verified_and_a_missing_patch_have_exit_codes_of_their_own() {
+        assert_eq!(
+            format!("{:?}", Outcome::Unverified.exit_code()),
+            format!("{:?}", ExitCode::from(4))
+        );
+        assert_eq!(format!("{:?}", Outcome::NoFix.exit_code()), format!("{:?}", ExitCode::from(5)));
     }
 
     #[test]

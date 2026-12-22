@@ -26,6 +26,7 @@ sysora-agent.workspace = true
 sysora-audit = { workspace = true, optional = true }
 sysora-cloud.workspace = true
 sysora-code = { workspace = true, features = ["all-languages"], optional = true }
+sysora-coder = { workspace = true, optional = true }
 sysora-collectors.workspace = true
 sysora-event-engine.workspace = true
 sysora-evidence = { workspace = true, optional = true }
@@ -65,6 +66,7 @@ mcp = ["code", "sandbox", "dep:sysora-mcp"]
 harness = ["dep:sysora-audit", "dep:sysora-evidence", "dep:sysora-executor", "dep:sysora-harness", "dep:sysora-policy", "dep:sysora-tool"]
 intelligence = ["dep:sysora-intelligence", "dep:sysora-provider", "dep:sysora-secret"]
 reasoner = ["harness", "intelligence", "dep:sysora-reasoner"]
+coder = ["code", "sandbox", "harness", "intelligence", "dep:sysora-coder"]
 uplink = ["dep:sysora-uplink", "dep:sysora-transport", "dep:sysora-protocol"]
 hub = ["uplink", "dep:sysora-hub"]
 registry-http = ["sysora-registry/http"]
@@ -73,7 +75,7 @@ sign = ["sysora-trust/sign"]
 [dev-dependencies]
 sysora-registry = { workspace = true, features = ["http"] }
 sysora-trust = { workspace = true, features = ["sign"] }
-sysora-cli = { path = ".", features = ["code", "sandbox", "mcp", "hub", "harness", "sign", "reasoner"] }
+sysora-cli = { path = ".", features = ["code", "sandbox", "mcp", "hub", "harness", "sign", "reasoner", "coder"] }
 rustix = { workspace = true, features = ["event", "pty", "termios"] }
 sysora-cognition.workspace = true
 safetensors.workspace = true
