@@ -4,8 +4,9 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use sysora_agent::Shutdown;
-use sysora_hub::{ApiListen, Hub, HubSettings, encode_component, request_unix};
+use sysora_hub::{ApiListen, Hub, HubSettings, encode_component, request_remote, request_unix};
 use sysora_telemetry::Timestamp;
+use sysora_transport::Identity;
 
 use crate::args::{Format, HubClientArgs, HubCommand};
 use crate::render::{self, Table};
@@ -62,8 +63,13 @@ pub(super) fn execute(command: HubCommand, out: &mut dyn Write) -> Result<Outcom
             let value = get(&args.client, &target)?;
             show(&args.client, &value, out, agent_status_text)
         }
+        HubCommand::Operators(args) => {
+            let target = format!("/v1/operators?tenant={}", encode_component(&args.tenant));
+            let value = get(&args.client, &target)?;
+            show(&args.client, &value, out, operators_text)
+        }
         HubCommand::Enroll(args) => {
-            let body = json!({"tenant": args.tenant, "name": args.name});
+            let body = json!({"tenant": args.tenant, "name": args.name, "role": args.role.name()});
             let value = call(&args.client, "POST", "/v1/enroll", Some(&body))?;
             show(&args.client, &value, out, enroll_text)
         }
@@ -110,13 +116,44 @@ fn call(
     target: &str,
     body: Option<&Value>,
 ) -> Result<Value, CliError> {
-    let (status, value) = request_unix(&socket(args)?, method, target, body, TIMEOUT)
-        .map_err(|error| CliError::Hub(Box::new(error)))?;
+    let (status, value) = match &args.remote {
+        Some(address) => remote(args, address, method, target)?,
+        None => request_unix(&socket(args)?, method, target, body, TIMEOUT)
+            .map_err(|error| CliError::Hub(Box::new(error)))?,
+    };
     if status == 200 {
         return Ok(value);
     }
     let message = value["error"].as_str().unwrap_or("no message").to_owned();
     Err(CliError::HubAnswer { status, message })
+}
+
+fn remote(
+    args: &HubClientArgs,
+    address: &str,
+    method: &str,
+    target: &str,
+) -> Result<(u16, Value), CliError> {
+    if method != "GET" || target.starts_with("/v1/operators") {
+        return Err(CliError::Hub(
+            "this command changes or administers the Hub and needs the local API socket, --remote only reads"
+                .into(),
+        ));
+    }
+    let path = args
+        .identity
+        .as_deref()
+        .ok_or_else(|| CliError::Hub("--remote needs --identity".into()))?;
+    let identity =
+        Identity::load(path).map_err(|error| CliError::Hub(Box::new(error)))?.ok_or_else(|| {
+            CliError::Hub(format!("no operator identity at {}", path.display()).into())
+        })?;
+    let server_name = args
+        .server_name
+        .clone()
+        .unwrap_or_else(|| address.rsplit_once(':').map_or(address, |(host, _)| host).to_owned());
+    request_remote(&identity, address, &server_name, target, TIMEOUT)
+        .map_err(|error| CliError::Hub(Box::new(error)))
 }
 
 fn show(
@@ -255,7 +292,31 @@ fn agent_status_text(value: &Value, out: &mut dyn Write) -> std::io::Result<()> 
 fn enroll_text(value: &Value, out: &mut dyn Write) -> std::io::Result<()> {
     writeln!(out, "{}", word(&value["token"]))?;
     writeln!(out, "Valid until {}, usable once.", when(&value["expires_ms"]))?;
-    writeln!(out, "On the host: sysora hub join --token <token> --address <hub:port>")
+    if value["role"] == "operator" {
+        writeln!(
+            out,
+            "Where the operator works: sysora hub join --role operator --token <token> --address <hub:operator-port> --identity <path>"
+        )
+    } else {
+        writeln!(out, "On the host: sysora hub join --token <token> --address <hub:port>")
+    }
+}
+
+fn operators_text(value: &Value, out: &mut dyn Write) -> std::io::Result<()> {
+    let operators = value["operators"].as_array().map_or(&[][..], Vec::as_slice);
+    if operators.is_empty() {
+        return writeln!(out, "No operators.");
+    }
+    let mut table = Table::new(&["OPERATOR", "CREDENTIAL", "CREATED", "EXPIRES"]);
+    for operator in operators {
+        table.row(vec![
+            word(&operator["operator_id"]),
+            word(&operator["credential"]),
+            when(&operator["created_ms"]),
+            when(&operator["not_after_ms"]),
+        ]);
+    }
+    table.write(out, 0)
 }
 
 fn revoke_text(value: &Value, out: &mut dyn Write) -> std::io::Result<()> {

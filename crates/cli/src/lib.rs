@@ -23,9 +23,9 @@ mod testing;
 
 pub use args::{
     AgentCommand, Cli, Command, CompletionsArgs, ConfigCommand, DiagnoseArgs, Format, FormatArgs,
-    HubCaseArgs, HubClientArgs, HubCommand, HubEnrollArgs, HubIncidentsArgs, HubJoinArgs,
-    HubRevokeArgs, HubStartArgs, HubTenantArgs, IncidentsArgs, InitArgs, InstallArgs,
-    ModelsCommand, RedactArgs, ReloadArgs, SinkChoice, SnapshotArgs, StopArgs,
+    HubAgentStatusArgs, HubCaseArgs, HubClientArgs, HubCommand, HubEnrollArgs, HubIncidentsArgs,
+    HubJoinArgs, HubRevokeArgs, HubRole, HubStartArgs, HubTenantArgs, IncidentsArgs, InitArgs,
+    InstallArgs, ModelsCommand, RedactArgs, ReloadArgs, SinkChoice, SnapshotArgs, StopArgs,
 };
 pub use commands::{InstallError, execute};
 pub use context::{ConfigSource, Context, DEFAULT_CONFIG_PATH};

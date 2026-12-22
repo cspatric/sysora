@@ -39,6 +39,7 @@ fn the_hub_help_lists_every_subcommand() {
         "tenants",
         "enroll",
         "revoke",
+        "operators",
         "hosts",
         "incidents",
         "case",
@@ -309,6 +310,174 @@ raise_after = 1
 
         let text_hosts = sysora(&["hub", "hosts", "--hub-config", hub_arg, "--tenant", "acme"]);
         assert!(text(&text_hosts.stdout).contains("revoked"));
+
+        terminate(&server.0);
+        let exit = wait_for_exit(&mut server.0, Duration::from_secs(10));
+        assert!(exit.is_some_and(|status| status.success()));
+    }
+
+    #[test]
+    fn an_operator_enrolls_through_the_cli_and_reads_the_hub_over_the_network() {
+        let fixture = Fixture::new();
+        let root = fixture.root().to_path_buf();
+        let port = free_port();
+        let operator_port = free_port();
+        let socket = root.join("api.sock");
+        let hub_config = root.join("hub.toml");
+        fs::write(
+            &hub_config,
+            format!(
+                "data_dir = \"{}\"\nlisten = \"127.0.0.1:{port}\"\nserver_names = [\"localhost\"]\napi_listen = \"unix:{}\"\noperator_listen = \"127.0.0.1:{operator_port}\"\n",
+                root.join("hub").display(),
+                socket.display()
+            ),
+        )
+        .unwrap();
+        let hub_arg = hub_config.to_str().unwrap();
+        let mut server = Server(
+            Command::new(env!("CARGO_BIN_EXE_sysora"))
+                .args(["hub", "start", "--hub-config", hub_arg])
+                .env_remove("SYSORA_CONFIG")
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap(),
+        );
+        assert!(wait_until(Duration::from_secs(20), || socket.exists()));
+        let hub_json = |arguments: &[&str]| {
+            let mut full = vec!["hub"];
+            full.extend_from_slice(arguments);
+            full.extend_from_slice(&["--hub-config", hub_arg, "--format", "json"]);
+            sysora(&full)
+        };
+        let token_of = |output: std::process::Output| {
+            assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+            serde_json::from_slice::<Value>(&output.stdout).unwrap()["token"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+
+        let address = format!("127.0.0.1:{port}");
+        let identity = root.join("identity.pem");
+        let agent = fixture.config(&format!("[hub]\nidentity = \"{}\"\n", identity.display()));
+        let host_token = token_of(hub_json(&["enroll", "--tenant", "acme", "--name", "node-1"]));
+        let joined = sysora_with(
+            &agent,
+            &[
+                "hub",
+                "join",
+                "--token",
+                &host_token,
+                "--address",
+                &address,
+                "--server-name",
+                "localhost",
+                "--name",
+                "node-1",
+            ],
+        );
+        assert_eq!(joined.status.code(), Some(0), "{}", text(&joined.stderr));
+
+        let operator_token = token_of(hub_json(&[
+            "enroll", "--tenant", "acme", "--name", "alice", "--role", "operator",
+        ]));
+        let operator_identity = root.join("operators").join("alice.pem");
+        let operator_path = operator_identity.to_str().unwrap();
+        let without_path = sysora(&[
+            "hub",
+            "join",
+            "--role",
+            "operator",
+            "--token",
+            &operator_token,
+            "--address",
+            &address,
+        ]);
+        assert_eq!(without_path.status.code(), Some(1));
+        assert!(
+            text(&without_path.stderr).contains("--identity"),
+            "{}",
+            text(&without_path.stderr)
+        );
+        let enrolled = sysora(&[
+            "hub",
+            "join",
+            "--role",
+            "operator",
+            "--token",
+            &operator_token,
+            "--address",
+            &address,
+            "--server-name",
+            "localhost",
+            "--name",
+            "alice",
+            "--identity",
+            operator_path,
+        ]);
+        assert_eq!(enrolled.status.code(), Some(0), "{}", text(&enrolled.stderr));
+        assert!(text(&enrolled.stdout).contains("Enrolled as operator op_alice_"));
+        assert!(operator_identity.exists());
+
+        let remote = format!("127.0.0.1:{operator_port}");
+        let read = |tenant: &str, extra: &[&str]| {
+            let mut arguments = vec![
+                "hub",
+                "hosts",
+                "--remote",
+                remote.as_str(),
+                "--identity",
+                operator_path,
+                "--server-name",
+                "localhost",
+                "--tenant",
+                tenant,
+                "--format",
+                "json",
+            ];
+            arguments.extend_from_slice(extra);
+            sysora(&arguments)
+        };
+        let hosts = read("acme", &[]);
+        assert_eq!(hosts.status.code(), Some(0), "{}", text(&hosts.stderr));
+        let hosts: Value = serde_json::from_slice(&hosts.stdout).unwrap();
+        assert_eq!(hosts["hosts"].as_array().unwrap().len(), 1);
+        assert_eq!(hosts["hosts"][0]["credential"], "active");
+
+        let foreign = read("globex", &[]);
+        assert_eq!(foreign.status.code(), Some(1));
+        assert!(text(&foreign.stderr).contains("403"), "{}", text(&foreign.stderr));
+
+        let write = sysora(&[
+            "hub",
+            "enroll",
+            "--remote",
+            remote.as_str(),
+            "--identity",
+            operator_path,
+            "--tenant",
+            "acme",
+        ]);
+        assert_eq!(write.status.code(), Some(1));
+        assert!(text(&write.stderr).contains("local API socket"), "{}", text(&write.stderr));
+        let lonely = sysora(&["hub", "hosts", "--remote", remote.as_str(), "--tenant", "acme"]);
+        assert_eq!(lonely.status.code(), Some(2), "{}", text(&lonely.stderr));
+
+        let operators = hub_json(&["operators", "--tenant", "acme"]);
+        let operators: Value = serde_json::from_slice(&operators.stdout).unwrap();
+        let operator_id = operators["operators"][0]["operator_id"].as_str().unwrap().to_owned();
+        assert_eq!(operators["operators"][0]["credential"], "active");
+        let listing = sysora(&["hub", "operators", "--hub-config", hub_arg, "--tenant", "acme"]);
+        assert!(text(&listing.stdout).contains(&operator_id), "{}", text(&listing.stdout));
+
+        let revoked = hub_json(&["revoke", "--tenant", "acme", "--host", &operator_id]);
+        assert_eq!(revoked.status.code(), Some(0), "{}", text(&revoked.stderr));
+        let after = read("acme", &[]);
+        assert_eq!(after.status.code(), Some(1));
+        let operators = hub_json(&["operators", "--tenant", "acme"]);
+        let operators: Value = serde_json::from_slice(&operators.stdout).unwrap();
+        assert_eq!(operators["operators"][0]["credential"], "revoked");
 
         terminate(&server.0);
         let exit = wait_for_exit(&mut server.0, Duration::from_secs(10));
