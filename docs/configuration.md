@@ -222,6 +222,21 @@ flap_window = "10m"
 unit_names = false
 max_named_units = 16
 
+[collectors.journal]
+executables = [
+    "/usr/bin/journalctl",
+    "/bin/journalctl",
+]
+timeout = "3s"
+max_entries_per_round = 2000
+max_output_bytes = 4194304
+unit_labels = false
+max_units = 16
+capture_messages = false
+capture_max_priority = 3
+max_messages_per_round = 8
+message_bytes = 256
+
 [collectors.http_checks]
 endpoints = []
 
@@ -486,6 +501,7 @@ The collectors in this list run in addition to the ones in `enabled`. They are o
 | `conntrack` | `<proc>/net/stat/nf_conntrack` | `net.conntrack_*` |
 | `units` | the cgroup v2 tree under `paths.cgroup`, with the keys of [`collectors.units`](#collectorsunits) | `unit.*` |
 | `systemd-units` | the system bus socket, with the keys of [`collectors.systemd_units`](#collectorssystemd_units). Needs a build with the `dbus` cargo feature. | `systemd.*` |
+| `journal` | one `journalctl` call a round, with the keys of [`collectors.journal`](#collectorsjournal). Needs a build with the `journal` cargo feature. | `journal.*` |
 | `hardware` | `<sys>/class/hwmon`, `<sys>/class/thermal`, `<sys>/class/power_supply`, `<sys>/devices/system/edac`, `<sys>/devices/system/cpu` | `hw.*` |
 | `http-checks` | the endpoints of [`collectors.http_checks`](#collectorshttp_checks) | `http.check_*` |
 | `git-changes` | the repositories of [`collectors.git`](#collectorsgit) | `git.*` |
@@ -546,6 +562,35 @@ max_named_units = 8
 | `flap_window` | duration | `"10m"` | The window of `systemd.restarts_in_window`, `systemd.flapping_units` and `systemd.units_started_recently`. Between `1m` and `24h`. |
 | `unit_names` | boolean | `false` | Report unit names in the label `unit` of `systemd.unit_failed`, `systemd.unit_restarts` and `systemd.unit_age_seconds`. Names are host data that you may treat as sensitive. |
 | `max_named_units` | integer | `16` | The most units named when `unit_names` is true. From 1 to 64. |
+
+An unknown key and a value out of its range fail the configuration, and `sysora config check` reports the key.
+
+#### `collectors.journal`
+
+Used only when `journal` is in `optional`, and then validated at start. The collector exists only in a build with the `journal` cargo feature; without it the name is accepted and the collector reports `unsupported`. It starts `journalctl` once a round with fixed arguments, see [`journal`](observability.md#journal) and [The journal](deployment.md#the-journal).
+
+```toml
+[collectors]
+optional = ["journal"]
+
+[collectors.journal]
+unit_labels = true
+max_units = 32
+```
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `executables` | array of strings | `["/usr/bin/journalctl", "/bin/journalctl"]` | The absolute paths to try, in order. The first one that is an executable file is started, and `PATH` is never searched. From 1 to 8 paths. |
+| `directory` | string | unset | An absolute path of a journal directory, resolved below `paths.root` and passed as `--directory`. Unset reads the journal of the host. |
+| `timeout` | duration | `"3s"` | One wall-clock deadline for the whole call. The child is killed when it passes. Between `100ms` and `30s`. |
+| `max_entries_per_round` | integer | `2000` | The most entries counted in a round. Past it the child is killed and the rest is read in the next rounds. From 1 to 100000. |
+| `max_output_bytes` | integer | `4194304` | The most bytes read from the output in a round. From 4096 to 67108864. |
+| `unit_labels` | boolean | `false` | Count entries by unit in `journal.unit_entries_total`. Unit names are host data that you may treat as sensitive. |
+| `max_units` | integer | `16` | The most different unit names used as labels. From 1 to 256. |
+| `capture_messages` | boolean | `false` | Read the text of messages, redact it and hand it over as host events, which the agent logs. Off, the text is not even requested from `journalctl`. |
+| `capture_max_priority` | integer | `3` | The highest priority number whose messages are captured: 0 is `emerg`, 3 is `err`, 5 is `notice`. From 0 to 5, because the agent logs at `info` and would read its own lines. |
+| `max_messages_per_round` | integer | `8` | The most messages captured in a round. From 1 to 64. |
+| `message_bytes` | integer | `256` | The most bytes kept of a message, cut on a character boundary after redaction. From 16 to 4096. |
 
 An unknown key and a value out of its range fail the configuration, and `sysora config check` reports the key.
 
