@@ -91,6 +91,7 @@ mod tests {
             cpu_micros: 0,
             wall_micros: 0,
             limitations: Vec::new(),
+            scope: sysora_cognition::CaseScope::default(),
         }
     }
 

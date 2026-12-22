@@ -11,7 +11,8 @@ mod policy;
 
 pub use belief::{Blackboard, CONFIDENT, Evidence, Hypothesis};
 pub use budget::{Budgets, CpuClock, InvestigationSettings, SettingsProblem, ThreadCpu};
-pub use casefile::{CASE_SCHEMA, CaseError, CaseFile, MAX_CASE_BYTES, ProbeLog};
+pub use casefile::{CASE_SCHEMA, CaseError, CaseFile, CaseScope, MAX_CASE_BYTES, ProbeLog};
+pub use facts::{facts_from, fd_fact};
 pub use investigate::{Investigation, Sentinel, Severity, Step, StopReason};
 pub use mechanism::{Fact, Mechanism, TABLE_VERSION, likelihood};
 pub use plan::{Candidate, Cartographer, Scope};
