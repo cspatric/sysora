@@ -54,6 +54,7 @@ sysora [--config <PATH>] <COMMAND>
 | [`redact`](#redact) | Mask secrets in text from standard input. |
 | [`replay`](#replay-and-trace) | Run the analysis again over a recorded trace. |
 | [`trace`](#replay-and-trace) | Summarise a recorded trace. |
+| [`hub`](#hub) | Run the Hub, operate it, or enroll this host with one. |
 | [`completions`](#completions) | Print the completion script of a shell. |
 | [`version`](#version) | Print the version and the build target. |
 
@@ -1094,6 +1095,26 @@ $ sysora trace TRACE [--format text|json]
 `trace` prints the header of a trace and counts its rounds, series, values and interruptions. With `--format json` it prints the same as one JSON object.
 
 Both exit 1 with `error: <message>`. The message names the file only when it cannot be read, as in `cannot read <path>: <cause>`. A damaged record, a second header and a reference to a series that the trace never declared are reported with their line number, as in `line 3 is not a valid trace line: <cause>`. An empty trace, a first line that is not a header and a schema that this build does not read are reported without the file name or a line. A last line cut short, which is what a crash leaves, is not an error: the rounds before it are used and the output says so.
+
+## `hub`
+
+Needs a build with the `uplink` feature for `join` and with the `hub` feature for the rest, which is what `Dockerfile.hub` builds. In a default build every `hub` command exits 1 and names the missing feature. The model is in [the Hub](hub.md).
+
+| Command | What it does |
+| --- | --- |
+| `hub start [--hub-config PATH]` | Run the Hub until SIGINT or SIGTERM. It prints the listen address, the API socket and the CA pin. |
+| `hub status` | Version, uptime, connected hosts, tenants and the CA pin of a running Hub. |
+| `hub tenants` | The tenants the Hub holds. |
+| `hub enroll --tenant T [--name N]` | Print a one-time enrollment token. |
+| `hub revoke --tenant T --host H` | Revoke every credential of a host. |
+| `hub hosts --tenant T` | The hosts of a tenant: last seen, connection, credential, open incidents. |
+| `hub incidents --tenant T [--open] [--host H] [--limit N]` | The incidents of a tenant, newest first. |
+| `hub case ID --tenant T --host H` | Print a case file. |
+| `hub join --token TOKEN [--address HOST:PORT] [--server-name NAME] [--name N]` | Enroll this host and write the identity to `[hub] identity`. |
+
+`--hub-config` (default `/etc/sysora/hub.toml`) names the Hub configuration the client commands read to find the API socket. `--socket PATH` overrides it. `--format text|json` is available on every command that prints data. `join` reads the agent configuration, the global `--config`, for `[hub] address`, `server_name` and `identity`, and creates the directory of the identity with mode `0700`. An answer other than 200 from the Hub exits 1 and prints its status and message, for example 404 for a host that does not exist in the tenant. The API is local to the Hub host, see [the read API](hub.md#the-read-api).
+
+`run` starts the uplink when `[hub] enabled` is true: it adds the Hub sink and the `agent.hub.*` series to the agent and stops the uplink after the agent, which waits at most three seconds for the queue to reach the spool.
 
 ## `completions`
 

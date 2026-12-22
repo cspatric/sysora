@@ -11,6 +11,7 @@ mod diagnose;
 mod doctor;
 mod governance;
 mod health;
+mod hub;
 mod incidents;
 mod models;
 mod redact;
@@ -96,6 +97,7 @@ pub fn execute(cli: Cli, out: &mut dyn Write, err: &mut dyn Write) -> Result<Out
         Command::Redact(args) => {
             redact::execute(&load()?.config, &args, &mut io::stdin().lock(), out, err)
         }
+        Command::Hub { command } => hub::execute(command, config.as_deref(), out),
         Command::Replay(args) => replay::execute(&load()?.config, &args, out, err),
     }
 }

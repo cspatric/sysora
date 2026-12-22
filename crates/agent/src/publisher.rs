@@ -21,6 +21,8 @@ const NO_LATENCY: u64 = u64::MAX;
 pub struct SinkStatus {
     pub name: String,
     pub failing: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<serde_json::Value>,
 }
 
 #[derive(Debug)]
@@ -31,6 +33,7 @@ struct Shared {
     abandoned: AtomicU64,
     last_latency_micros: AtomicU64,
     cpu_micros: AtomicU64,
+    detail: Mutex<Option<serde_json::Value>>,
     finished: Mutex<bool>,
     finished_changed: Condvar,
 }
@@ -44,9 +47,14 @@ impl Shared {
             abandoned: AtomicU64::new(0),
             last_latency_micros: AtomicU64::new(NO_LATENCY),
             cpu_micros: AtomicU64::new(0),
+            detail: Mutex::new(None),
             finished: Mutex::new(false),
             finished_changed: Condvar::new(),
         }
+    }
+
+    fn store_detail(&self, detail: Option<serde_json::Value>) {
+        *self.detail.lock().unwrap_or_else(PoisonError::into_inner) = detail;
     }
 
     fn finish(&self) {
@@ -171,6 +179,12 @@ impl Publisher {
             .map(|channel| SinkStatus {
                 name: channel.name.clone(),
                 failing: channel.shared.failing.load(Ordering::Relaxed),
+                detail: channel
+                    .shared
+                    .detail
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .clone(),
             })
             .collect()
     }
@@ -310,6 +324,7 @@ fn unique_label<'a>(name: &str, existing: impl Iterator<Item = &'a str>) -> Stri
 
 fn work(mut sink: Box<dyn Sink>, queue: &BoundedQueue<Record>, shared: &Shared) {
     let name = sink.name().to_owned();
+    shared.store_detail(sink.detail());
     while let Some(batch) = queue.take(MAX_BATCH) {
         let watch = Stopwatch::start();
         let outcome = catch_unwind(AssertUnwindSafe(|| sink.publish(&batch)));
@@ -328,6 +343,7 @@ fn work(mut sink: Box<dyn Sink>, queue: &BoundedQueue<Record>, shared: &Shared) 
             Ok(Err(error)) => failed(&name, shared, &error.to_string()),
             Err(payload) => failed(&name, shared, &panic_message(payload.as_ref())),
         }
+        shared.store_detail(sink.detail());
         queue.finish(batch.len());
     }
     match catch_unwind(AssertUnwindSafe(|| sink.flush())) {
@@ -479,6 +495,38 @@ mod tests {
         let sink =
             Gated { started: started_tx, release: release_rx, delivered: Arc::clone(delivered) };
         (sink, started_rx, release_tx)
+    }
+
+    struct Detailed;
+
+    impl Sink for Detailed {
+        fn name(&self) -> &'static str {
+            "detailed"
+        }
+
+        fn publish(&mut self, _records: &[Record]) -> Result<(), SinkError> {
+            Ok(())
+        }
+
+        fn detail(&self) -> Option<serde_json::Value> {
+            Some(serde_json::json!({"state": "connected"}))
+        }
+    }
+
+    #[test]
+    fn a_sink_can_report_detail_and_others_report_none() {
+        let sinks: Vec<Box<dyn Sink>> = vec![Box::new(Detailed), Box::new(MemorySink::new())];
+        let publisher = Publisher::new(sinks, &FlowConfig::default()).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut statuses = publisher.statuses();
+        while statuses[0].detail.is_none() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+            statuses = publisher.statuses();
+        }
+        assert_eq!(statuses[0].detail, Some(serde_json::json!({"state": "connected"})));
+        assert_eq!(statuses[1].detail, None);
+        let text = serde_json::to_string(&statuses[1]).unwrap();
+        assert!(!text.contains("detail"));
     }
 
     #[test]

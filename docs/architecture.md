@@ -44,10 +44,10 @@ The v0.1 release line builds the per-host part of the first diagram, up to the s
 | eBPF, journald and runtime collectors | Conceptual | |
 | Optional collectors for kernel log, network depth, units, hardware, HTTP checks and Git metadata, and event-driven sources | Opt-in through `collectors.optional`. The event sources are a library that the agent does not start yet | `collectors` |
 | Redaction, log fingerprints, adaptive sampling | Conceptual | |
-| Hub, gRPC over mTLS, bounded spool, embedded store | Conceptual | |
+| Hub, framed protocol over mTLS, bounded spool, embedded store | Implemented behind the `uplink` and `hub` cargo features, see [the Hub](hub.md). Not built: gRPC (rejected in [ADR 0040](adr/0040-hub-wire-protocol.md)), the read API over the network, horizontal scaling | `crates/protocol`, `crates/transport`, `crates/spool`, `crates/uplink`, `crates/hub` |
 | Investigation orchestrator, Reasoner, Verifier | Conceptual | |
 | Policy engine, restricted executor, remediation | Conceptual | |
-| Console, SDK, notifications | Conceptual | |
+| Console, SDK, notifications | Conceptual. Notifications and the OpenTelemetry sink were planned for M10 and are not built | |
 | Lab | Two scripts inject four faults on the machine they run on, record the run and write its fault timeline. The isolated environment and the rest of the fault catalog are Conceptual | `scripts` |
 | Bench, trained models beyond the first pack | Conceptual | |
 
@@ -299,11 +299,12 @@ Every tool limits scope, time window, data volume and tokens. Logs and file cont
 
 ## The Hub
 
-Conceptual. Nothing in this section is implemented.
+The transport, identity, resilience and store parts below are implemented and described in [the Hub](hub.md). Correlation, reuse and the LLM options are Conceptual.
 
-- **Transport:** gRPC/Protobuf over mTLS.
-- **Identity:** per-host identity, revocation, authentication and tenant isolation.
-- **Resilience:** compressed batches, bounded on-disk spool, idempotent retries, bounded queues.
+- **Transport:** a framed Protobuf-wire protocol over mutual TLS 1.3, outbound from the agent ([ADR 0040](adr/0040-hub-wire-protocol.md)). gRPC was measured and not chosen.
+- **Identity:** per-host certificates from the Hub's own CA, one-time enrollment, revocation, renewal and tenant isolation ([ADR 0041](adr/0041-hub-credentials-and-enrollment.md)).
+- **Resilience:** a bounded on-disk spool, idempotent retries with deduplication on `(host, boot_id, seq)`, bounded queues. Batches are not compressed.
+- **Store:** SQLite, a tenant in every key, retention and quotas ([ADR 0042](adr/0042-hub-store.md)).
 - **Correlation:** windows, deploys and cross-machine dependencies; group alerts with the same cause.
 - **Reuse:** consult similar past investigations without assuming the cause is identical.
 - **LLM options:** a local central endpoint (llama.cpp), an endpoint you run, an explicitly configured external API, or no LLM. The Reasoner is configured on the Hub only; agents never contact it ([ADR 0006](adr/0006-ship-small-models-with-the-install.md)).

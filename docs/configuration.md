@@ -13,7 +13,7 @@ error: invalid configuration: TOML parse error at line 1, column 2
   |
 1 | [agnet]
   |  ^^^^^
-unknown field `agnet`, expected one of `agent`, `paths`, `store`, `collectors`, `observers`, `models`, `sinks`, `status`, `recorder`, `logging`, `schedule`, `budget`, `flow`
+unknown field `agnet`, expected one of `agent`, `paths`, `store`, `collectors`, `observers`, `models`, `sinks`, `status`, `recorder`, `hub`, `logging`, `schedule`, `budget`, `flow`
 ```
 
 - The agent validates the whole configuration before it starts: an interval under 1 second, a `store.stale_after` under three intervals, `store.max_series = 0`, a file sink with an empty path or a zero `max_bytes`, an empty status path while the status file is enabled, an empty recorder path or a zero recorder `max_bytes` while the recorder is on, a zero model budget while models are enabled, an unknown log level, any invalid observer rule, a schedule whose floor, multiple and ceiling are not in order or that names a collector that does not exist, budget thresholds that are not in order, and flow limits out of range are all refused.
@@ -674,6 +674,29 @@ The recorder writes the samples and the series interruptions of every round to a
 A trace holds label values such as mount points, device names and the host name, so protect it like a log. At the default interval a trace grows by about 19 MB a day, and the defaults keep between 10 and 14 days, depending on how full the current file is.
 
 A recorder that cannot write is counted in the status, logged once and tried again on the next round. It does not stop the agent. A path that cannot be opened at start is an error, as for a file sink.
+
+## `hub`
+
+The uplink to a [Hub](hub.md). It is off by default, and a section that is left at its defaults is not written by `sysora config show`. It takes effect only in a build with the `uplink` cargo feature: a build without it refuses `enabled = true` at start with a message that names the feature, so a host never silently stops sending.
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `enabled` | boolean | `false` | Connect to the Hub. Requires `address`. |
+| `address` | string | `""` | The Hub as `host:port`. |
+| `server_name` | string | `""` | The name the Hub certificate must carry. Empty uses the host part of `address`. |
+| `identity` | path | `"/var/lib/sysora/hub/identity.pem"` | The identity `sysora hub join` writes. It must be mode `0600`. |
+| `spool_dir` | path | `"/var/lib/sysora/hub/spool"` | The on-disk spool. Created with mode `0700`. |
+| `spool_max_mb` | integer, 1 to 4096 | `32` | The spool is dropped from the oldest segment when it passes this. |
+| `spool_max_records` | integer, 16 to 10000000 | `100000` | The same, in records. |
+| `queue_max_records` | integer, 16 to 65536 | `1024` | The in-memory queue before the spool. |
+| `batch_max_records` | integer, 1 to 4096 | `256` | Most records in one batch. The limit the Hub announces applies too. |
+| `connect_timeout` | duration, 1s to 10m | `"10s"` | Time to connect and finish the TLS handshake. |
+| `io_timeout` | duration, 1s to 10m | `"30s"` | Time for one read or write. |
+| `backoff_min` | duration | `"1s"` | First wait after a failure. |
+| `backoff_max` | duration, up to 1h | `"5m"` | Longest wait between attempts. |
+| `redaction` | string | `"strict"` | `"strict"` or `"none"`, see [what leaves the host](hub.md#what-leaves-the-host). |
+
+A `[hub]` table with an unknown key is an error like any other.
 
 ## `logging`
 

@@ -13,8 +13,8 @@ use sysora_trust::TrustSettings;
 
 use crate::history::MINIMUM_SAVE_EVERY;
 use crate::{
-    BaselineSettings, BudgetConfig, ConfigError, ConfigProblem, FlowConfig, ScheduleConfig,
-    TierSettings,
+    BaselineSettings, BudgetConfig, ConfigError, ConfigProblem, FlowConfig, HubConfig,
+    ScheduleConfig, TierSettings,
 };
 
 const MINIMUM_INTERVAL: Duration = Duration::from_secs(1);
@@ -181,6 +181,8 @@ pub struct Config {
     pub sinks: Vec<SinkConfig>,
     pub status: StatusConfig,
     pub recorder: RecorderConfig,
+    #[serde(skip_serializing_if = "HubConfig::is_default")]
+    pub hub: HubConfig,
     pub logging: LoggingConfig,
     pub schedule: ScheduleConfig,
     pub budget: BudgetConfig,
@@ -202,6 +204,7 @@ impl Default for Config {
             sinks: vec![SinkConfig::Stdout {}],
             status: StatusConfig::default(),
             recorder: RecorderConfig::default(),
+            hub: HubConfig::default(),
             logging: LoggingConfig::default(),
             schedule: ScheduleConfig::default(),
             budget: BudgetConfig::default(),
@@ -289,6 +292,7 @@ impl Config {
             }
         }
         self.validate_optional_collectors()?;
+        self.hub.validate().map_err(ConfigProblem::Hub)?;
         if !LOG_LEVELS.contains(&self.logging.level.as_str()) {
             return Err(ConfigProblem::LogLevel(self.logging.level.clone()));
         }

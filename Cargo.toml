@@ -18,10 +18,12 @@ sysora-cloud = { path = "crates/cloud" }
 sysora-collectors = { path = "crates/collectors" }
 sysora-event-engine = { path = "crates/event-engine" }
 sysora-host = { path = "crates/host" }
+sysora-hub = { path = "crates/hub" }
 sysora-intelligence = { path = "crates/intelligence" }
 sysora-models = { path = "crates/models" }
 sysora-observers = { path = "crates/observers" }
 sysora-prompt = { path = "crates/prompt" }
+sysora-protocol = { path = "crates/protocol" }
 sysora-provider = { path = "crates/provider" }
 sysora-provider-anthropic = { path = "crates/provider-anthropic" }
 sysora-provider-bedrock = { path = "crates/provider-bedrock" }
@@ -30,18 +32,26 @@ sysora-provider-gguf = { path = "crates/provider-gguf" }
 sysora-provider-http = { path = "crates/provider-http" }
 sysora-provider-ollama = { path = "crates/provider-ollama" }
 sysora-provider-openai = { path = "crates/provider-openai" }
-sysora-secret = { path = "crates/secret" }
 sysora-redact = { path = "crates/redact" }
 sysora-registry = { path = "crates/registry" }
 sysora-schema = { path = "crates/schema" }
+sysora-secret = { path = "crates/secret" }
+sysora-spool = { path = "crates/spool" }
 sysora-telemetry = { path = "crates/telemetry" }
+sysora-transport = { path = "crates/transport" }
 sysora-trust = { path = "crates/trust" }
+sysora-uplink = { path = "crates/uplink" }
 
 ed25519-compact = { version = "2.6", default-features = false, features = ["std", "opt_size"] }
 flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
 clap = { version = "4.6", features = ["derive", "env"] }
 clap_complete = "4.6"
 hmac = "0.13"
+pem = "4"
+prost = "0.14"
+rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
+ring = "0.17"
+rusqlite = { version = "0.40", features = ["bundled"] }
 rustix = { version = "1.1", default-features = false, features = ["fs", "param", "std"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 safetensors = "0.8"
@@ -54,6 +64,7 @@ tempfile = "3.27"
 schemars = { version = "1.2", default-features = false, features = ["derive", "std"] }
 ureq = { version = "3.6", default-features = false, features = ["rustls"] }
 thiserror = "2.0"
+time = { version = "0.3", default-features = false }
 toml = "1.2"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "json", "std"] }

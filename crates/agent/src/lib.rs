@@ -11,6 +11,7 @@ mod error;
 mod flow;
 mod governor;
 mod history;
+mod hub;
 mod jsonl;
 mod meter;
 pub mod metric;
@@ -51,6 +52,7 @@ pub use history::{
     BASELINE_SCHEMA, BaselineError, BaselineSettings, BaselineStatus, HistoryStatus,
     MAX_BASELINE_BYTES, TierSettings, encode as encode_baselines,
 };
+pub use hub::{HubConfig, Redaction};
 pub use jsonl::{JsonLinesSink, RotatingFile};
 pub use models::ModelsStatus;
 pub use profile::{EMA_WEIGHT, Stage, StageReport};

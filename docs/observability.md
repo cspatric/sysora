@@ -15,7 +15,7 @@ Sysora must observe hosts **without depending on OpenTelemetry** and without req
 | Docker/containerd, Kubernetes (optional) | Metadata, lifecycle, resources and events | Partly. The container runtime, the orchestrator and the pod, namespace and node names are detected offline. Lifecycle and events are Conceptual. |
 | Git, deployment metadata, Tree-sitter | Commits, diffs, code structure, versions | Partly. The optional `git-changes` collector reads the age of the last `HEAD` move. Commits, diffs and code structure are Conceptual. |
 | HTTP health checks, native metrics | Availability, latency, service-specific signals | Partly. The optional `http-checks` collector checks listed `http://` endpoints. Native metrics are Conceptual. |
-| OTLP/OpenTelemetry, optional SDKs | Traces, exceptions, spans and business context | Conceptual |
+| OTLP/OpenTelemetry, optional SDKs | Traces, exceptions, spans and business context | Conceptual. An OpenTelemetry sink was planned for M10 and is not built |
 
 The sources in this table are read, or will be read, by Sysora's own collectors. **No exporter, collector sidecar, Prometheus or Grafana is needed**; see [Self-contained by design](architecture.md#self-contained-by-design).
 
@@ -595,7 +595,7 @@ What exists in v0.1:
 
 | Design intent | In v0.1 |
 |---|---|
-| Tokio, bounded channels, ring buffers and batching | Ring buffers are implemented, one per series, bounded by `store.capacity_per_series` and `store.max_series`. The agent is synchronous. It has no async runtime and no channel between stages. Besides the main thread, a thread named `sysora-signals` waits for SIGINT and SIGTERM, and a round starts short-lived threads for two collectors, see the paragraph below the table. Records go to the sinks once per round. Tokio, channels and batching are Conceptual. |
+| Tokio, bounded channels, ring buffers and batching | Ring buffers are implemented, one per series, bounded by `store.capacity_per_series` and `store.max_series`. The agent is synchronous. It has no async runtime and no channel between stages. Besides the main thread, a thread named `sysora-signals` waits for SIGINT and SIGTERM, a build with the `uplink` feature and `[hub] enabled` adds one thread named `sysora-uplink` (see [the Hub](hub.md)), and a round starts short-lived threads for two collectors, see the paragraph below the table. Records go to the sinks once per round. Tokio, channels and batching are Conceptual. |
 | Backpressure that never blocks applications | No application talks to the agent, so nothing can block one. Sinks are written inside the round, so a sink that never returns stalls the round. Hangs are not isolated. The status file stops updating, and `sysora health` fails. |
 | Adaptive sampling, priorities, TTLs, deduplication, circuit breakers and jitter | Partly. A failing collector backs off, which acts as a circuit breaker. A series that stops reporting expires after `store.stale_after`. Hysteresis and one incident per domain reduce repeats. The schedule has no jitter. Adaptive sampling and priorities are Conceptual. |
 | Bounded disk spool | Not implemented. The file sink is bounded to `keep` + 1 files of at most `max_bytes` each. It is a log, not a spool for delayed delivery. |

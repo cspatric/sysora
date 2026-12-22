@@ -387,6 +387,18 @@ Because nothing is fetched, the agent cannot report the region, the zone, the in
 
 On managed Kubernetes, the nodes are VMs, so detection works from the node's DMI when the node's `/sys` is mounted and `paths.sys` points at it, as in the DaemonSet. Without that mount, the pod reads the DMI of its own `/sys`, which depends on the runtime. **Verify** on EKS, GKE and AKS nodes.
 
+## The Hub
+
+The Hub is optional. Agents run alone without it. To collect several hosts in one place, build or take a binary with the `hub` feature, see [the Hub](hub.md) for the model and [distribution](distribution.md#features) for what the features cost. The files are in `deploy/hub/`. None of them has been run against a real systemd host, a container registry or a Kubernetes cluster; the Hub itself is tested over loopback.
+
+**systemd.** `deploy/hub/sysora-hub.service` runs `sysora hub start --hub-config /etc/sysora-hub/hub.toml` as a dynamic user with the same sandbox options as the agent unit, except that it may use IPv4 and IPv6 sockets. The state directory `/var/lib/sysora-hub` and the runtime directory with the API socket are created `0700`. Copy `deploy/hub/hub.toml` to `/etc/sysora-hub/hub.toml` and set `server_names` to the names agents will use.
+
+**Container.** `Dockerfile.hub` builds the binary with `--features hub` into a distroless nonroot image with a volume at `/var/lib/sysora-hub`, port 7443 and a minimal `hub.toml`. Mount your own `hub.toml` over `/etc/sysora-hub/hub.toml`. The image has not been built in CI and is not published: the release workflow builds only the agent image.
+
+**Kubernetes.** `deploy/hub/kubernetes/` is a kustomization with a one-replica StatefulSet and a 10 GiB volume claim, a ClusterIP Service on 7443, and a namespace that enforces the `restricted` Pod Security level. The Hub is one writer on one SQLite file, so replicas stay at 1. Expose the port to the agents with the Service type your cluster uses.
+
+**Operating it.** Run the client commands where the API socket is, in a container with `exec`: `kubectl exec -n sysora-hub sysora-hub-0 -- /usr/local/bin/sysora hub enroll --tenant acme --hub-config /etc/sysora-hub/hub.toml`. Back up `data_dir` together, because `pki/` holds the CA and the store holds the credential directory. Losing the CA means every host must enroll again.
+
 ## Health probes
 
 `sysora health` reads the status file. It prints nothing and exits 0 when the agent is running and the file is no older than three intervals. Otherwise it prints one line on stderr and exits 1. See [cli.md](cli.md#health).

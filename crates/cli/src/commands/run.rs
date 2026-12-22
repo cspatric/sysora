@@ -9,9 +9,46 @@ pub(crate) fn execute(context: Context) -> Result<Outcome, CliError> {
     logging::init(&config.logging)?;
     let shutdown = Shutdown::listen()?;
     let explicit = explicit_path(source);
+    let exit = run(config, explicit, &shutdown)?;
+    Ok(outcome_of(&exit))
+}
+
+#[cfg(not(feature = "uplink"))]
+fn run(config: Config, explicit: Option<PathBuf>, shutdown: &Shutdown) -> Result<Exit, CliError> {
+    if config.hub.enabled {
+        return Err(CliError::FeatureDisabled("uplink"));
+    }
     let mut agent =
         Agent::builder(config).reloader(move || reloaded(explicit.as_deref())).build()?;
-    Ok(outcome_of(&agent.run(&shutdown)))
+    Ok(agent.run(shutdown))
+}
+
+#[cfg(feature = "uplink")]
+fn run(config: Config, explicit: Option<PathBuf>, shutdown: &Shutdown) -> Result<Exit, CliError> {
+    if !config.hub.enabled {
+        let mut agent =
+            Agent::builder(config).reloader(move || reloaded(explicit.as_deref())).build()?;
+        return Ok(agent.run(shutdown));
+    }
+    let parts = sysora_uplink::start_from_config(&config.hub, env!("CARGO_PKG_VERSION"))
+        .map_err(|error| CliError::Hub(Box::new(error)))?;
+    let built = Agent::builder(config)
+        .reloader(move || reloaded(explicit.as_deref()))
+        .sink(parts.sink)
+        .observer(parts.vitals)
+        .build();
+    let mut agent = match built {
+        Ok(agent) => agent,
+        Err(error) => {
+            parts.uplink.stop();
+            return Err(error.into());
+        }
+    };
+    parts.uplink.describe(agent.boot_id(), agent.resource());
+    let exit = agent.run(shutdown);
+    drop(agent);
+    parts.uplink.stop();
+    Ok(exit)
 }
 
 fn explicit_path(source: ConfigSource) -> Option<PathBuf> {

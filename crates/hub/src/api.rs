@@ -1,0 +1,112 @@
+use serde_json::{Value, json};
+
+use crate::error::HubError;
+use crate::http::Request;
+use crate::hub::{Inner, now_ms};
+use crate::store::TenantId;
+
+fn failure(error: &HubError) -> (u16, Value) {
+    let status = match error {
+        HubError::Request(_) => 400,
+        HubError::NotFound => 404,
+        _ => 500,
+    };
+    (status, json!({"error": error.to_string()}))
+}
+
+fn tenant(request: &Request) -> Result<TenantId, HubError> {
+    TenantId::new(
+        request
+            .param("tenant")
+            .ok_or_else(|| HubError::Request("the tenant parameter is required".to_owned()))?,
+    )
+}
+
+fn body(request: &Request) -> Result<Value, HubError> {
+    serde_json::from_slice(&request.body)
+        .map_err(|error| HubError::Request(format!("invalid JSON body: {error}")))
+}
+
+fn text<'a>(value: &'a Value, name: &str) -> Result<&'a str, HubError> {
+    value
+        .get(name)
+        .and_then(Value::as_str)
+        .ok_or_else(|| HubError::Request(format!("`{name}` is required")))
+}
+
+pub(crate) fn handle(inner: &Inner, request: &Request) -> (u16, Value) {
+    match route(inner, request) {
+        Ok(value) => (200, value),
+        Err(error) => failure(&error),
+    }
+}
+
+fn route(inner: &Inner, request: &Request) -> Result<Value, HubError> {
+    match (request.method.as_str(), request.path.as_str()) {
+        ("GET", "/v1/status") => Ok(json!({
+            "version": env!("CARGO_PKG_VERSION"),
+            "uptime_seconds": inner.started.elapsed().as_secs(),
+            "connected_hosts": inner.connected_hosts().len(),
+            "tenants": inner.store.tenants()?.len(),
+            "pin": inner.authority.pin().to_hex(),
+        })),
+        ("GET", "/v1/pin") => Ok(json!({"pin": inner.authority.pin().to_hex()})),
+        ("GET", "/v1/tenants") => Ok(json!({"tenants": inner.store.tenants()?})),
+        ("GET", "/v1/hosts") => {
+            let tenant = tenant(request)?;
+            let connected = inner.connected_hosts();
+            let mut hosts = inner.store.hosts(&tenant, now_ms())?;
+            for host in &mut hosts {
+                let id = host["host_id"].as_str().unwrap_or_default().to_owned();
+                host["connected"] =
+                    json!(connected.iter().any(|(t, h)| t == tenant.as_str() && *h == id));
+            }
+            Ok(json!({"tenant": tenant.as_str(), "hosts": hosts}))
+        }
+        ("GET", "/v1/incidents") => {
+            let tenant = tenant(request)?;
+            let open = matches!(request.param("open"), Some("true" | "1"));
+            let limit = request
+                .param("limit")
+                .and_then(|value| value.parse().ok())
+                .unwrap_or(100)
+                .min(1000);
+            let incidents = inner.store.incidents(&tenant, open, request.param("host"), limit)?;
+            Ok(json!({"tenant": tenant.as_str(), "incidents": incidents}))
+        }
+        ("GET", "/v1/cases") => {
+            let tenant = tenant(request)?;
+            let host = request
+                .param("host")
+                .ok_or_else(|| HubError::Request("the host parameter is required".to_owned()))?;
+            let id = request
+                .param("id")
+                .ok_or_else(|| HubError::Request("the id parameter is required".to_owned()))?;
+            let (content_type, bytes) =
+                inner.store.case_file(&tenant, host, id)?.ok_or(HubError::NotFound)?;
+            let content = serde_json::from_slice::<Value>(&bytes)
+                .unwrap_or_else(|_| json!(String::from_utf8_lossy(&bytes)));
+            Ok(
+                json!({"tenant": tenant.as_str(), "host_id": host, "id": id, "content_type": content_type, "content": content}),
+            )
+        }
+        ("POST", "/v1/enroll") => {
+            let value = body(request)?;
+            let tenant = TenantId::new(text(&value, "tenant")?)?;
+            let name = value.get("name").and_then(Value::as_str).unwrap_or("host");
+            let (token, expires_ms) = inner.create_token(&tenant, name)?;
+            Ok(json!({"tenant": tenant.as_str(), "token": token, "expires_ms": expires_ms}))
+        }
+        ("POST", "/v1/revoke") => {
+            let value = body(request)?;
+            let tenant = TenantId::new(text(&value, "tenant")?)?;
+            let host = text(&value, "host_id")?;
+            if !inner.store.host_exists(&tenant, host)? {
+                return Err(HubError::NotFound);
+            }
+            let revoked = inner.store.revoke_host(&tenant, host)?;
+            Ok(json!({"tenant": tenant.as_str(), "host_id": host, "revoked_credentials": revoked}))
+        }
+        _ => Err(HubError::NotFound),
+    }
+}

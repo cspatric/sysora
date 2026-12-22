@@ -312,7 +312,7 @@ mod tests {
             capabilities: Vec::new(),
             observers: Vec::new(),
             models: ModelsStatus::Loaded(LoadSummary::default()),
-            sinks: vec![SinkStatus { name: "stdout".to_owned(), failing: false }],
+            sinks: vec![SinkStatus { name: "stdout".to_owned(), failing: false, detail: None }],
             recorder: None,
             store: StoreReport { series: 80, ..StoreReport::default() },
             incidents: Vec::new(),

@@ -30,7 +30,17 @@ The [autonomy architecture](autonomy.md) and the [agent runtime](agent-runtime.m
 | `sysora-registry` | Pinned, size-bounded pulls of model packs from a directory, an archive or HTTP, with the signature policy and a cache | models, trust | 2,039 |
 | `sysora-schema` | The JSON Schema of the configuration file, generated from the types and committed | agent (only with `generate`) | 47 |
 | `sysora-prompt` | Terminal prompts, a spinner and a virtual screen for tests | none | 3,704 |
-| `sysora-cli` | The `sysora` binary: `init`, `agent`, `stop`, `run`, `snapshot`, `status`, `incidents`, `diagnose`, `health`, `doctor`, `config` with `check`, `show` and `schema`, `models` with `list`, `verify`, `install` and `pull`, `redact`, `replay`, `trace`, `completions`, `version`, and the welcome menu | agent, cloud, collectors, event-engine, host, models, observers, prompt, redact, registry, schema, telemetry, trust | 10,936 |
+| `sysora-cli` | The `sysora` binary: `init`, `agent`, `stop`, `run`, `snapshot`, `status`, `incidents`, `diagnose`, `health`, `doctor`, `config` with `check`, `show` and `schema`, `models` with `list`, `verify`, `install` and `pull`, `redact`, `replay`, `trace`, `completions`, `version`, `hub` (with the `uplink` and `hub` features), and the welcome menu | agent, cloud, collectors, event-engine, host, models, observers, prompt, redact, registry, schema, telemetry, trust, and optionally hub, protocol, transport and uplink | 10,936 |
+
+The M10 crates below also exist. They are built behind the `uplink` and `hub` features of `sysora-cli`, and `sysora-agent` and the host closure do not depend on any of them.
+
+| Crate | Role | Depends on (Sysora) |
+|---|---|---|
+| `sysora-protocol` | The wire frames, the bounded codec and the limits, no transport | none |
+| `sysora-transport` | Mutual TLS 1.3 over rustls, enrollment, identities, pinning, in-memory and fault-injection links for tests | protocol |
+| `sysora-spool` | The bounded, restart-safe on-disk queue | none |
+| `sysora-uplink` | The agent side: the Hub sink, redaction, the worker, the `agent.hub.*` series | agent, observers, protocol, spool, telemetry, transport |
+| `sysora-hub` | The Hub server, the SQLite store and the read API | protocol, telemetry, transport |
 
 The line counts are `wc -l` over every `.rs` file in the directory of the crate, measured on 2026-12-14, except `sysora-redact`, `sysora-trust` and `sysora-registry`, measured on 2026-12-18. `sysora-prompt` depends on no Sysora crate, and only `sysora-cli` depends on it. It is a leaf of the host binary, and it adds no external package: it uses `rustix` and `thiserror`, which the workspace already had. The figures of about 6 MiB resident and 3.5 MB on disk in this document were measured before `sysora-prompt` and the commands `agent`, `stop`, `incidents`, `diagnose` and `models install` existed, and they have not been measured again. **Verify.**
 

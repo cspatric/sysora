@@ -97,6 +97,11 @@ pub enum Command {
         #[command(subcommand)]
         command: ModelsCommand,
     },
+    #[command(about = "Run or operate the Hub, or join this host to one")]
+    Hub {
+        #[command(subcommand)]
+        command: HubCommand,
+    },
     #[command(about = "Run the analysis again over a recorded trace")]
     Replay(TraceArgs),
     #[command(about = "Summarise a recorded trace")]
@@ -315,6 +320,125 @@ pub struct RedactArgs {
     pub sample_window: Duration,
     #[arg(long, value_enum, default_value_t = Format::Text, help = "Format of the report, and of the templates with --fingerprint")]
     pub format: Format,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum HubCommand {
+    #[command(about = "Run the Hub server until it receives SIGINT or SIGTERM")]
+    Start(HubStartArgs),
+    #[command(about = "Show the state of a running Hub")]
+    Status(HubClientArgs),
+    #[command(about = "List the tenants a running Hub holds")]
+    Tenants(HubClientArgs),
+    #[command(about = "Create a one-time enrollment token for a host of a tenant")]
+    Enroll(HubEnrollArgs),
+    #[command(about = "Revoke every credential of a host so it can no longer connect")]
+    Revoke(HubRevokeArgs),
+    #[command(about = "List the hosts of a tenant")]
+    Hosts(HubTenantArgs),
+    #[command(about = "List the incidents of a tenant, optionally only the open ones")]
+    Incidents(HubIncidentsArgs),
+    #[command(about = "Print a case file a host sent")]
+    Case(HubCaseArgs),
+    #[command(about = "Enroll this host with a Hub using a one-time token")]
+    Join(HubJoinArgs),
+}
+
+const HUB_CONFIG: &str = "/etc/sysora/hub.toml";
+
+#[derive(Debug, Args)]
+pub struct HubStartArgs {
+    #[arg(long, value_name = "PATH", default_value = HUB_CONFIG, help = "The Hub configuration file")]
+    pub hub_config: PathBuf,
+}
+
+#[derive(Debug, Args)]
+pub struct HubClientArgs {
+    #[arg(long, value_name = "PATH", default_value = HUB_CONFIG, help = "The Hub configuration file, read for the API socket")]
+    pub hub_config: PathBuf,
+    #[arg(
+        long,
+        value_name = "PATH",
+        help = "The API socket, instead of the one in the Hub configuration"
+    )]
+    pub socket: Option<PathBuf>,
+    #[arg(long, value_enum, default_value_t = Format::Text, help = "Output format")]
+    pub format: Format,
+}
+
+#[derive(Debug, Args)]
+pub struct HubTenantArgs {
+    #[command(flatten)]
+    pub client: HubClientArgs,
+    #[arg(long, value_name = "TENANT", help = "The tenant")]
+    pub tenant: String,
+}
+
+#[derive(Debug, Args)]
+pub struct HubEnrollArgs {
+    #[command(flatten)]
+    pub client: HubClientArgs,
+    #[arg(long, value_name = "TENANT", help = "The tenant the host will belong to")]
+    pub tenant: String,
+    #[arg(long, value_name = "NAME", default_value = "", help = "A display name for the host")]
+    pub name: String,
+}
+
+#[derive(Debug, Args)]
+pub struct HubRevokeArgs {
+    #[command(flatten)]
+    pub client: HubClientArgs,
+    #[arg(long, value_name = "TENANT", help = "The tenant of the host")]
+    pub tenant: String,
+    #[arg(long, value_name = "HOST_ID", help = "The host id `sysora hub hosts` lists")]
+    pub host: String,
+}
+
+#[derive(Debug, Args)]
+pub struct HubIncidentsArgs {
+    #[command(flatten)]
+    pub client: HubClientArgs,
+    #[arg(long, value_name = "TENANT", help = "The tenant")]
+    pub tenant: String,
+    #[arg(long, help = "Only the incidents that are still open")]
+    pub open: bool,
+    #[arg(long, value_name = "HOST_ID", help = "Only the incidents of this host")]
+    pub host: Option<String>,
+    #[arg(
+        long,
+        value_name = "N",
+        default_value_t = 100,
+        help = "At most this many (1000 at most)"
+    )]
+    pub limit: u32,
+}
+
+#[derive(Debug, Args)]
+pub struct HubCaseArgs {
+    #[command(flatten)]
+    pub client: HubClientArgs,
+    #[arg(value_name = "ID", help = "The case file id")]
+    pub id: String,
+    #[arg(long, value_name = "TENANT", help = "The tenant")]
+    pub tenant: String,
+    #[arg(long, value_name = "HOST_ID", help = "The host that sent it")]
+    pub host: String,
+}
+
+#[derive(Debug, Args)]
+pub struct HubJoinArgs {
+    #[arg(long, value_name = "TOKEN", help = "The token `sysora hub enroll` printed on the Hub")]
+    pub token: String,
+    #[arg(long, value_name = "HOST:PORT", help = "The Hub address, instead of [hub] address")]
+    pub address: Option<String>,
+    #[arg(
+        long,
+        value_name = "NAME",
+        help = "The TLS name of the Hub, instead of [hub] server_name"
+    )]
+    pub server_name: Option<String>,
+    #[arg(long, value_name = "NAME", default_value = "", help = "A display name for this host")]
+    pub name: String,
 }
 
 #[derive(Debug, Args)]

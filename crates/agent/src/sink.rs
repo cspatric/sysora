@@ -74,6 +74,10 @@ pub trait Sink: Send {
     fn flush(&mut self) -> Result<(), SinkError> {
         Ok(())
     }
+
+    fn detail(&self) -> Option<serde_json::Value> {
+        None
+    }
 }
 
 impl SinkConfig {
