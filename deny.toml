@@ -1,8 +1,5 @@
 [advisories]
 yanked = "deny"
-ignore = [
-  { id = "RUSTSEC-2026-0459", reason = "The fix is SQLite 3.54.0, which needs rusqlite 0.44 and Rust 1.89, above the MSRV of 1.88. Only a process that opens a database file together with a write-ahead-log file written by a less trusted party is exposed, and the Hub opens only its own file in its data directory, which the shipped unit and manifests create with mode 0700 and which the operator must not share. Remove this entry when the MSRV moves to 1.89 and rusqlite is updated." },
-]
 
 [licenses]
 allow = [
