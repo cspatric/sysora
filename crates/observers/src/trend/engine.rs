@@ -11,7 +11,7 @@ use super::outcome::{
 use super::reach::{Crossing, LineReach, line_reach, margin, toward_of};
 use super::robust::{Line, Thinned, Z_EIGHTY_PERCENT, observation_scale, theil_sen, thin, whole};
 use super::seasonal::{self, PERIOD_SECONDS, Profile, Skipped};
-use super::segment::{self, Segment};
+use super::segment::{self, Segment, median_step_seconds};
 use super::settings::{MIN_POINTS_FLOOR, Method, SeasonalMode, Settings, Target};
 use crate::history::History;
 
@@ -67,15 +67,19 @@ pub fn forecast(history: &History, target: &Target, settings: &Settings) -> Answ
         return Answer::Unfitted(Unfitted::InsufficientHistory { shortage });
     };
     let now = target.now.map_or(last, |now| now.max(last));
-    let context = Context {
-        history,
-        target,
-        used,
-        segment,
-        now,
-        age: now.seconds_since(last),
-        horizon: target.horizon.as_secs_f64(),
-    };
+    let age = now.seconds_since(last);
+    let allowed =
+        settings.gap_factor.zip(median_step_seconds(used)).map(|(factor, step)| factor * step);
+    if let Some(allowed_seconds) = allowed.filter(|allowed| age > *allowed) {
+        return Answer::Unfitted(Unfitted::GapTooLarge {
+            at: last,
+            gap_seconds: age,
+            allowed_seconds,
+            shortage,
+        });
+    }
+    let context =
+        Context { history, target, used, segment, now, age, horizon: target.horizon.as_secs_f64() };
     match context.run(settings) {
         Some(prediction) => Answer::Fitted(Box::new(prediction)),
         None => Answer::Unfitted(Unfitted::InsufficientHistory { shortage }),
@@ -546,9 +550,31 @@ mod tests {
         let points = series(360, 60, |seconds| 1_000_000.0 - 10.0 * seconds);
         let last = 359 * 60;
         let now = run(points.clone(), &falling_to_zero(48));
-        let later = run(points, &falling_to_zero(48).at(at(last + 600)));
+        let later = run(points, &falling_to_zero(48).at(at(last + 300)));
         let difference = time_of(fitted(&now)).0 - time_of(fitted(&later)).0;
-        assert!((difference - 600.0).abs() < 1.0, "{difference}");
+        assert!((difference - 300.0).abs() < 1.0, "{difference}");
+    }
+
+    #[test]
+    fn a_newest_sample_that_is_too_old_for_now_is_a_gap_too_large() {
+        let points = series(360, 60, |seconds| 1_000_000.0 - 10.0 * seconds);
+        let last = 359 * 60;
+        let answer = run(points.clone(), &falling_to_zero(48).at(at(last + 3_600)));
+        let Answer::Unfitted(Unfitted::GapTooLarge {
+            at: when, gap_seconds, allowed_seconds, ..
+        }) = answer
+        else {
+            panic!("{answer:?}");
+        };
+        assert_eq!(when, at(last));
+        assert!((gap_seconds - 3_600.0).abs() < 1e-9);
+        assert!((allowed_seconds - 360.0).abs() < 1e-9);
+        let unchecked = forecast(
+            &History::raw(points),
+            &falling_to_zero(48).at(at(last + 3_600)),
+            &Settings::default().gap_factor(None),
+        );
+        assert!(unchecked.prediction().is_some());
     }
 
     #[test]
