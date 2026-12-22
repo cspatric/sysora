@@ -1,6 +1,6 @@
 # 0026. Context sources beyond the kernel
 
-- **Status:** Accepted
+- **Status:** Accepted. The D-Bus and journald points are superseded by [ADR 0066](0066-journald-and-d-bus-are-approved-sources-with-bounded-exceptions.md); the others stand.
 - **Date:** 2026-12-18
 - **Deciders:** Project maintainers
 
