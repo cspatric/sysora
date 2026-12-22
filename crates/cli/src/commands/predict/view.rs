@@ -26,8 +26,47 @@ fn value(unit: Option<&str>, number: f64) -> String {
     }
 }
 
+const fn decimals(magnitude: f64) -> usize {
+    if magnitude >= 10.0 {
+        0
+    } else if magnitude >= 1.0 {
+        1
+    } else if magnitude >= 0.1 {
+        2
+    } else if magnitude >= 0.01 {
+        3
+    } else if magnitude >= 0.001 {
+        4
+    } else if magnitude >= 0.000_1 {
+        5
+    } else {
+        6
+    }
+}
+
+fn two_digits(number: f64) -> String {
+    if !number.is_finite() {
+        return number.to_string();
+    }
+    let digits = decimals(number.abs());
+    let text = format!("{number:.digits$}");
+    let shown = if text.contains('.') {
+        text.trim_end_matches('0').trim_end_matches('.')
+    } else {
+        text.as_str()
+    };
+    if shown == "-0" { "0".to_owned() } else { shown.to_owned() }
+}
+
 fn per_hour(unit: Option<&str>, per_second: f64) -> String {
-    format!("{} per hour", value(unit, per_second * 3_600.0))
+    let hourly = per_second * 3_600.0;
+    let shown = match unit {
+        Some("bytes") if hourly.abs() < 0.5 => render::bytes(0.0),
+        Some("bytes") => render::bytes(hourly),
+        Some("percent") => format!("{}%", two_digits(hourly)),
+        _ => two_digits(hourly),
+    };
+    format!("{shown} per hour")
 }
 
 fn points(count: usize) -> String {
@@ -354,10 +393,21 @@ mod tests {
 
     #[test]
     fn a_rate_per_second_is_shown_per_hour() {
-        assert_eq!(per_hour(Some("percent"), 0.01), "36.0% per hour");
-        assert_eq!(per_hour(Some("percent"), -0.01), "-36.0% per hour");
+        assert_eq!(per_hour(Some("percent"), 0.01), "36% per hour");
+        assert_eq!(per_hour(Some("percent"), -0.01), "-36% per hour");
         assert_eq!(per_hour(Some("bytes"), 1_048_576.0 / 3_600.0), "1.0 MiB per hour");
         assert_eq!(per_hour(Some("count"), 2.0 / 3_600.0), "2 per hour");
+    }
+
+    #[test]
+    fn a_slope_too_small_to_show_is_never_a_negative_zero() {
+        assert_eq!(per_hour(Some("percent"), -1e-10), "0% per hour");
+        assert_eq!(per_hour(Some("percent"), 0.0), "0% per hour");
+        assert_eq!(per_hour(Some("bytes"), -0.000_1), "0 B per hour");
+        assert_eq!(per_hour(Some("percent"), -0.000_000_2), "-0.00072% per hour");
+        assert_eq!(per_hour(Some("percent"), 0.000_05), "0.18% per hour");
+        assert_eq!(per_hour(Some("percent"), 0.001_25), "4.5% per hour");
+        assert_eq!(per_hour(None, f64::NAN), "NaN per hour");
     }
 
     #[test]
