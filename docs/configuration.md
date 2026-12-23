@@ -293,6 +293,14 @@ max_members = 64
 enabled = true
 dir = "/usr/share/sysora/models"
 memory_budget_mb = 100
+calibration = "pack"
+warmup = "1d"
+host_quantile = 0.99
+host_margin = 1.0
+raise_after = 2
+clear_after = 3
+cooldown = "0s"
+state = "/var/lib/sysora/model-state.json"
 
 [[sinks]]
 kind = "stdout"
