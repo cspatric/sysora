@@ -68,7 +68,6 @@ hub = ["uplink", "dep:sysora-hub"]
 registry-http = ["sysora-registry/http"]
 dbus = ["sysora-collectors/dbus"]
 journal = ["sysora-collectors/journal"]
-metrics-scrape = ["sysora-collectors/metrics-scrape"]
 
 [dev-dependencies]
 sysora-registry = { workspace = true, features = ["http"] }

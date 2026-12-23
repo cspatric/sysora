@@ -30,7 +30,7 @@ pub mod metric;
 mod net_depth;
 mod net_table;
 mod network;
-#[cfg(any(test, not(all(feature = "dbus", feature = "journal", feature = "metrics-scrape"))))]
+#[cfg(any(test, not(all(feature = "dbus", feature = "journal"))))]
 mod not_built;
 pub mod optional_metric;
 pub mod own;

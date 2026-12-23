@@ -15,7 +15,6 @@ readme = "README.md"
 schema = ["dep:schemars", "sysora-telemetry/schema", "sysora-host/schema"]
 dbus = ["dep:sysora-dbus"]
 journal = ["dep:sysora-redact"]
-metrics-scrape = []
 
 [dependencies]
 rustix = { workspace = true, features = ["event", "net"] }
@@ -30,7 +29,7 @@ sysora-telemetry.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
-sysora-collectors = { path = ".", features = ["dbus", "journal", "metrics-scrape"] }
+sysora-collectors = { path = ".", features = ["dbus", "journal"] }
 sysora-dbus = { workspace = true, features = ["fake"] }
 sysora-fixtures.workspace = true
 tempfile.workspace = true
