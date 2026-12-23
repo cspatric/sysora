@@ -204,7 +204,7 @@ Implemented in the `sysora-redact` crate and the `[privacy]` and `[sampling]` ta
 - **Log fingerprints** group lines that differ in numbers, addresses, timestamps and identifiers into a template with a stable hash, after redaction, with a bounded number of templates and a counted overflow. `sysora redact --fingerprint` prints them.
 - **Adaptive sampling** gives each source a budget of events per window and counts the drops. It is off by default and the status file shows the state.
 - No request bodies or sensitive payloads are captured by default.
-- The Reasoner is configured on the Hub. An endpoint outside the user's own network is an explicit opt-in, and incident evidence is redacted before it is sent. An external LLM API is used only when explicitly configured. Conceptual: the Hub and the Reasoner do not exist yet, and `sysora-redact` is the engine they are meant to call.
+- The Reasoner is not part of the host agent. It runs where an operator runs `sysora reason`, with the providers file of that machine. An endpoint outside the user's own network is an explicit opt-in, because the provider must be declared `class = "external"`, and incident evidence is redacted before the egress gate sees it, see [Credentials and model providers](#credentials-and-model-providers). An external LLM API is used only when explicitly configured. A Reasoner that a Hub hosts is Conceptual.
 
 ## Credentials and model providers
 
@@ -262,7 +262,7 @@ enabled = false
 
 [ADR 0018](adr/0018-operator-authority-in-a-policy-file.md) proposes that the `[remediation]` switch does not live in this file at all, but in a separate policy file that only root can write.
 
-`reasoner` is the one model you connect yourself, on the Hub, and it is disabled by default (see [distribution.md](distribution.md#connecting-the-reasoner)). The Predictor ships with the install and needs no key. A Hub address would be a key that is unset by default, because TOML has no null.
+`reasoner` is the one model you connect yourself. In what is built it is not a table of this file but the role `reasoner` of `providers.toml`, which is unbound by default (see [distribution.md](distribution.md#connecting-the-reasoner)). The Predictor ships with the install and needs no key. A Hub address would be a key that is unset by default, because TOML has no null.
 
 What the agent accepts today is a subset, and every other key above is refused with an `unknown field` error. `agent.mode`, `agent.telemetry_budget_mb`, `[remediation]` and `[reasoner]` do not exist, and `[privacy]` exists with the keys of [its reference](configuration.md#privacy). The sketch's `sample_interval` is `agent.interval`, and its `host_budget_mb` is `models.memory_budget_mb`. This is the part that is real:
 
