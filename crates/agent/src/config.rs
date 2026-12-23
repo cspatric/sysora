@@ -416,8 +416,7 @@ mod tests {
             Err(ConfigError::Invalid(ConfigProblem::CollectorSetting(message)))
                 if message.contains("collectors.sock_diag.max_sockets")
         ));
-        let good =
-            "[collectors]\noptional = [\"sock-diag\"]\n[collectors.sock_diag]\ntimeout = \"250ms\"\n";
+        let good = "[collectors]\noptional = [\"sock-diag\"]\n[collectors.sock_diag]\ntimeout = \"250ms\"\n";
         assert!(Config::from_toml(good).is_ok());
     }
 
