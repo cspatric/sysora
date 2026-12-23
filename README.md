@@ -2,7 +2,7 @@
 
 **Autonomous infrastructure intelligence for Linux servers.**
 
-> **Status: a proposal with one part built.** The per-host observer agent, version `0.1.0-alpha.3`, exists and runs, and its pre-release is on GitHub, on `ghcr.io` and on npm. Nothing else does: there is no Hub, no LLM and no remediation, the only trained models are the three small ones of the `sysora-trained` pack, with Lab evidence only, and nothing is published to crates.io. Every performance figure in this repository is an experimental *target*, not a result. See [What works today](#what-works-today) and [docs/roadmap.md](docs/roadmap.md) for what is built, what is planned and in what order.
+> **Status: a proposal with one part built.** The per-host observer agent, version `0.1.0-alpha.3`, exists and runs, and its pre-release is on GitHub, on `ghcr.io` and on npm. The rest is built as libraries and commands behind Cargo features that are off by default, so no release contains it: the Hub and its Console, the harness and its executor, the Reasoner and the Coder. None of the parts that talk to a model was run against a real model. The project has trained no language model, the only trained models are the three small ones of the `sysora-trained` pack, with Lab evidence only, and nothing is published to crates.io. Every performance figure in this repository is an experimental *target*, not a result. See [What works today](#what-works-today) and [docs/roadmap.md](docs/roadmap.md) for what is built, what is planned and in what order.
 
 Sysora is a planned open-source, local-first, cloud-independent platform that turns Linux servers into a network of distributed intelligence. It aims to continuously observe hosts, predict failures, diagnose root causes, propose and (when explicitly authorized) execute remediations, verify the outcome, and communicate incidents — while connecting infrastructure signals to source code without ever changing production arbitrarily.
 
@@ -26,15 +26,19 @@ The agent has not been benchmarked. A first smoke measurement on one machine, wi
 
 The release binaries, the npm packages and the image are built with the default features. These capabilities are in the source tree behind Cargo features that are off by default, so a release does not contain them, and a build from source turns them on:
 
-- `uplink` and `hub`: the agent's link to the Hub over mutual TLS 1.3, and the Hub with its store and read API ([docs/hub.md](docs/hub.md)).
+- `uplink` and `hub`: the agent's link to the Hub over mutual TLS 1.3, which sends status snapshots and case files, and the Hub with its store, its read API on a Unix socket and for operators over mutual TLS, the read-only Console `sysora hub console` and the Rust and Node SDKs ([docs/hub.md](docs/hub.md), [docs/console.md](docs/console.md)). `notify` and `otel` add incident notifications (webhook, Slack, Teams, PagerDuty) and OpenTelemetry export to the Hub. The agent needs neither.
 - `intelligence`: model providers (OpenAI-compatible endpoints, Ollama, Anthropic, Bedrock and a local GGUF model), credential references and the provider commands ([docs/cli.md](docs/cli.md#model-providers) and [docs/agent-runtime.md](docs/agent-runtime.md)).
 - `harness`: the keyed audit chain, the operator policy file, typed tools, sessions and an executor with four actions. Nothing acts until the operator writes a policy file ([docs/security.md](docs/security.md#built-so-far)).
 - `code`, `sandbox` and `mcp`: read-only repository search, confined execution and an MCP client and a read-only MCP server ([docs/sandbox.md](docs/sandbox.md)).
 - `registry-http`: `sysora models pull` from an HTTPS source, with signature checks.
+- `reasoner`: `sysora reason`, which reads a case file, asks a language model for a diagnosis and checks every claim of the answer in code, and `sysora reason eval` ([docs/investigation.md](docs/investigation.md#the-reasoner)).
+- `coder`: `sysora fix`, which works from an incident in a private copy of a repository and writes a patch, a report and a review outside it, and `sysora fix eval` ([docs/agent-runtime.md](docs/agent-runtime.md#sysora-coder)).
+- `dbus` and `journal`: the optional `systemd-units` collector over a read-only D-Bus client, and the optional `journal` collector ([docs/observability.md](docs/observability.md#optional-collectors)).
+- `sign`: `sysora models keygen` and `sysora models sign`.
 
 An entity graph, typed read-only probes and a bounded investigation of open incidents are in the default binary and off by default ([docs/investigation.md](docs/investigation.md)). The Lab injects the faults of a catalog of 22, 20 of which run on an ordinary laptop, on a disposable host, and the Bench scores detectors on its runs ([docs/bench.md](docs/bench.md)).
 
-These do not exist: eBPF, journald and D-Bus collection ([ADR 0027](docs/adr/0027-ebpf-not-built-until-it-can-be-compiled-and-run.md)), the Reasoner and any language model trained by the project, the Coder, the Console and SDK, a read API of the Hub over the network and its scaling, release artifacts that are signed by a pipeline, and `sysora predict`. [docs/roadmap.md](docs/roadmap.md) has the checklist and the milestones after it.
+These do not exist: eBPF collection ([ADR 0027](docs/adr/0027-ebpf-not-built-until-it-can-be-compiled-and-run.md)), a language model trained by the project, a Reasoner that a Hub hosts, a Console with authentication or live updates, an executor authority of the Hub and the scaling of the Hub, an SDK that is published to npm or that streams, and release artifacts that are signed by a pipeline, because the signing steps of the release workflow have not run on a tag. The agent does not start the event sources of the watch module yet. [docs/roadmap.md](docs/roadmap.md) has the checklist and the milestones after it.
 
 ## Quick start
 
@@ -46,7 +50,7 @@ $ sysora version
 $ sysora doctor
 ```
 
-This is a pre-release, and `@next` installs `0.1.0-alpha.3` once the three packages have that version, which on 2026-12-22 only `@sysora/cli-linux-x64` had, see [Publishing to npm](docs/distribution.md#publishing-to-npm). npm runs no install script, so nothing is configured when the package is installed, and `sysora doctor` makes no network call. The package carries the model pack `sysora-trained`, and the agent loads it with no configuration. `0.1.0-alpha.1`, which `@next` installed before, has neither the pack nor `sysora init`, the first-run menu, `sysora agent start`, `sysora stop`, `sysora incidents`, `sysora diagnose`, `sysora models install` and `sysora completions`.
+This is a pre-release, and `@next` installs `0.1.0-alpha.3` once the three packages have that version, which on 2026-12-23 only `@sysora/cli-linux-x64` had, see [Publishing to npm](docs/distribution.md#publishing-to-npm). npm runs no install script, so nothing is configured when the package is installed, and `sysora doctor` makes no network call. The package carries the model pack `sysora-trained`, and the agent loads it with no configuration. `0.1.0-alpha.1`, which `@next` installed before, has neither the pack nor `sysora init`, the first-run menu, `sysora agent start`, `sysora stop`, `sysora incidents`, `sysora diagnose`, `sysora models install` and `sysora completions`.
 
 `sysora init` asks a few questions about the host and writes a configuration file, and it offers only the settings that the agent reads today. Run `sysora` alone on a terminal before any configuration file exists, and it opens a menu with the same setup, a host check and the list of commands. To build from source instead, you need Linux and a Rust toolchain of version 1.89 or newer. A build from source carries no model pack: `sudo target/release/sysora models install models/sysora-trained` puts the one in the repository in `/usr/share/sysora/models`.
 
@@ -116,7 +120,7 @@ flowchart TD
   L --> M[Dataset of validated experiences]
 ```
 
-The default agent implements the part from the host to the structured incident, and writes the incident as a record. The Hub, the harness, the executor and the code tools are built behind features that are off by default, and the Reasoner, the Coder and the Console do not exist. Details in [docs/architecture.md](docs/architecture.md), and the round that the agent runs in [The agent round](docs/architecture.md#the-agent-round).
+The default agent implements the part from the host to the structured incident, and writes the incident as a record. The Hub and its Console, the harness, the executor, the code tools, the Reasoner and the Coder are built behind features that are off by default, and none of the parts that talk to a model was run against a real model. Details in [docs/architecture.md](docs/architecture.md), and the round that the agent runs in [The agent round](docs/architecture.md#the-agent-round).
 
 ## Command line
 
@@ -144,11 +148,12 @@ These commands exist. [docs/cli.md](docs/cli.md) has the options, the output and
 | `sysora models keygen`, `sysora models sign` | Make an Ed25519 signing key, and sign the manifest of a pack with it. Builds with the `sign` feature only |
 | `sysora replay` | Run the analysis again over a recorded trace |
 | `sysora trace` | Summarise a recorded trace |
+| `sysora predict` | Forecast when a series of a recorded trace reaches its limit, with a range and a confidence label, or say why there is no answer |
 | `sysora redact` | Mask secrets in text read from standard input |
 | `sysora completions` | Print the completion script of bash, elvish, fish, PowerShell or zsh |
 | `sysora version` | Print the version and the build target |
 
-`sysora agent start`, `sysora stop`, `sysora reload`, `sysora status` and `sysora health` find the agent through the status file, so they need `[status] enabled = true`, which is the default. `sysora init`, the menu, `sysora agent start`, `sysora stop`, `sysora incidents`, `sysora diagnose`, `sysora models install` and `sysora completions` came in `0.1.0-alpha.2`, and the `0.1.0-alpha.1` binaries do not have them. `sysora service` is newer than `0.1.0-alpha.3`.
+`sysora agent start`, `sysora stop`, `sysora reload`, `sysora status` and `sysora health` find the agent through the status file, so they need `[status] enabled = true`, which is the default. `sysora init`, the menu, `sysora agent start`, `sysora stop`, `sysora incidents`, `sysora diagnose`, `sysora models install` and `sysora completions` came in `0.1.0-alpha.2`, and the `0.1.0-alpha.1` binaries do not have them. `sysora service` and `sysora predict` are newer than `0.1.0-alpha.3`.
 
 ### Commands of builds with features
 
@@ -156,25 +161,27 @@ These commands exist in the source tree and are not in the release binaries, bec
 
 | Feature | Commands |
 |---|---|
-| `uplink`, `hub` | `sysora hub start`, `status`, `tenants`, `enroll`, `revoke`, `hosts`, `incidents`, `case` and `join` |
+| `uplink`, `hub` | `sysora hub start`, `status`, `tenants`, `enroll`, `revoke`, `hosts`, `incidents`, `case`, `join`, `agent-status` and `console` |
+| `notify`, `otel` | `sysora hub notify` and `sysora hub otel` |
 | `intelligence` | `sysora config provider`, `sysora config agent` and `sysora provider test`, and a provider step in `sysora init` |
 | `harness` | `sysora audit`, `sysora policy`, `sysora action` and `sysora session` |
 | `code`, `sandbox`, `mcp` | `sysora code`, `sysora sandbox` and `sysora mcp` |
+| `reasoner` | `sysora reason` and `sysora reason eval` |
+| `coder` | `sysora fix` and `sysora fix eval` |
 
 ### Commands that do not exist
 
 - `sysora models pull reasoner-4b` does not work because the project has no registry that holds a Reasoner. `sysora models pull` fetches a pack from a source that you name and pin.
-- `sysora predict` does not exist because a forecast needs a history of the host, and a command that starts a new process has none. The forecast detector runs inside the agent, which keeps that history.
 
 ## Crate map
 
-The workspace has 43 crates, and [docs/modules.md](docs/modules.md#what-exists) lists each with its role, its Sysora dependencies and its size. They fall into these groups, and the host binary links only the first.
+The workspace has 50 crates, and [docs/modules.md](docs/modules.md#what-exists) lists each with its role, its Sysora dependencies and its size. They fall into these groups, and the host binary links only the first.
 
 | Group | Crates |
 |---|---|
-| Host plane | `sysora-telemetry`, `-host`, `-event-engine`, `-collectors`, `-cloud`, `-observers`, `-models`, `-graph`, `-probes`, `-cognition`, `-agent`, `-redact`, `-trust`, `-registry`, `-schema`, `-prompt` and `-cli` |
-| Hub | `sysora-protocol`, `-transport`, `-spool`, `-uplink` and `-hub` |
-| Intelligence and execution planes | `sysora-secret`, `-provider` and its adapters, `-intelligence`, `-audit`, `-tool`, `-policy`, `-evidence`, `-harness`, `-executor`, `-code`, `-sandbox` and `-mcp` |
+| Host plane | `sysora-telemetry`, `-host`, `-event-engine`, `-collectors`, `-cloud`, `-observers`, `-models`, `-graph`, `-probes`, `-cognition`, `-agent`, `-redact`, `-trust`, `-registry`, `-schema`, `-dbus`, `-prompt` and `-cli` |
+| Hub | `sysora-protocol`, `-transport`, `-spool`, `-uplink`, `-hub`, `-notify`, `-otel`, `-sdk` and `-console` |
+| Intelligence and execution planes | `sysora-secret`, `-provider` and its adapters, `-intelligence`, `-audit`, `-tool`, `-policy`, `-evidence`, `-harness`, `-executor`, `-code`, `-sandbox`, `-mcp`, `-reasoner` and `-coder` |
 | Tooling | `sysora-lab` and `sysora-fixtures` |
 | Python | [`sysora-ml`](ml/README.md): builds and verifies model packs, evaluates detectors on recorded runs, trains small models and prepares the data for the language models. It trained the pack in [`models/sysora-trained`](models/sysora-trained/README.md) |
 
@@ -201,6 +208,11 @@ The workspace has 43 crates, and [docs/modules.md](docs/modules.md#what-exists) 
 | [models/sysora-trained](models/sysora-trained/README.md) | The card of the model pack that ships: data, results and limits |
 | [docs/cli.md](docs/cli.md) | The `sysora` commands, their output and exit codes |
 | [docs/deployment.md](docs/deployment.md) | systemd, Docker and Kubernetes, probes, sizing and host-mount trade-offs |
+| [docs/hub.md](docs/hub.md) | The Hub: protocol, enrollment, store, read API, operators, notifications and OpenTelemetry export |
+| [docs/console.md](docs/console.md) | The read-only Console of a Hub, its limits, controls and measurements, and the SDKs |
+| [docs/investigation.md](docs/investigation.md) | Probes, the case file, the bounded investigation and the Reasoner |
+| [docs/sandbox.md](docs/sandbox.md) | Confined execution tiers, the code tools and the MCP server |
+| [docs/bench.md](docs/bench.md) | The Lab, the Bench and its baselines |
 | [docs/security.md](docs/security.md) | Autonomy levels, remediation safety, threat model and privacy |
 | [docs/distribution.md](docs/distribution.md) | Release channels, packaging, license proposal and install safety |
 | [docs/releasing.md](docs/releasing.md) | How a version is released: the pull request, the tag, the workflow, npm and the checks |
