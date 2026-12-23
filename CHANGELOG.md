@@ -35,6 +35,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `sysora agent start` rotates the log of its agent while the agent runs: a thread checks it once a minute, and a log over 16 MiB is copied to `agent.log.1` and truncated, with three copies kept. A start also shifts the numbered copies instead of replacing `agent.log.1`.
 - `sysora doctor` adds a `container names` line when `[collectors.cgroup.names]` is on, and warns when the Docker socket belongs to root.
 - The documentation says that a SHA-256 file does not show who published a release, and that the releases up to `v0.1.0-alpha.3` and the npm packages published so far are not signed.
+- The agent can send its last status and its case files to the Hub (`[hub] send_status`, `status_period`, `send_cases`, off by default, refused when the egress policy denies the Hub address). The Hub keeps the last status of each host and shows it with `sysora hub hosts` and `sysora hub agent-status`.
+- The Hub has a read-only operator listener over mutual TLS (`operator_listen` in `hub.toml`, off by default) and an operator role (`sysora hub enroll --role operator`, `sysora hub join --role operator`). `sysora hub hosts|incidents|case|agent-status|status|tenants` read through it with `--remote`, `--identity` and `--server-name`.
+- `sysora-notify` and the `notify` feature of the Hub: incident notifications through a webhook, Slack, Teams or PagerDuty, with a destination allowlist, secret references, retries, a rate limit and deduplication (`[notify]` in `hub.toml`, `sysora hub notify status|test`).
+- `sysora-otel` and the `otel` feature of the Hub: findings, incidents and the status of hosts exported as OTLP over HTTP with JSON (`[otel]` in `hub.toml`, `sysora hub otel status|test`). Nothing else in Sysora needs OpenTelemetry.
+- ADRs 0063 to 0065.
+- `sysora hub console`, a read-only web view of one tenant of a Hub (fleet, hosts, incidents, case files), server-rendered, bound to loopback or a Unix socket, with every host text escaped and a strict Content-Security-Policy. It changes nothing and replaces no external tool. `sysora-console`, [ADR 0071](docs/adr/0071-the-console-is-a-server-rendered-read-only-view-over-the-sdk.md), [docs/console.md](docs/console.md).
+- `sysora-sdk`, a typed, bounded and read-only Rust client of the Hub read API, and `@sysora/sdk`, the same for Node.js 20 or later with no dependency (in the repository, not published to npm). ADRs [0070](docs/adr/0070-a-read-only-sdk-of-the-hub-read-api.md) and [0072](docs/adr/0072-the-npm-sdk-checks-the-pinned-hub-after-the-handshake.md).
+- The optional `systemd-units` collector over a minimal read-only D-Bus client (`sysora-dbus`), behind the `dbus` cargo feature.
+- The optional `journal` collector over one fixed `journalctl` call, behind the `journal` cargo feature, with entry counts by priority and unit and counters for failed and restarted units.
+- `cpu.core_iowait_percent` and reported cgroups without pressure files as `unsupported`.
+- The optional `sock-diag` collector (`NETLINK_SOCK_DIAG`): TCP sockets by state, queue sums and maxima, full accept queues and retransmitting sockets, bounded by a deadline and a record limit.
+- Netlink link and route wake-up sources, a cgroup lifecycle source over inotify and a process lifecycle source over the process connector to the watch module; the agent does not start them yet.
+- The key `collectors.kernel_log.position_file`, which resumes the kernel log after a restart.
+- ADRs 0066 to 0069.
 
 ### Changed
 
@@ -47,6 +61,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The range of the `robust` estimator now counts the uncertainty of the current level and the autocorrelation of the residuals in time order, so on a clean straight line it holds the truth 95% of the time and at the one hour lead of E5 the tier covers 100% where it covered 51%; the E5 numbers in `docs/observers.md` were measured again.
 - The shipped forecast rules, their defaults and their findings are unchanged: `least_squares` on raw points.
 - `docs/models.md` says that no Predictor exists and why.
+- The Hub read API pages hosts (`limit`, `after`, `host`) and incidents (`limit`, `before`, `id`), replies with `next`, adds `received_ms` to incident rows and serves a change feed of incidents with `since`. Requests without the new parameters return what they returned, plus the new fields.
 
 ### Fixed
 
