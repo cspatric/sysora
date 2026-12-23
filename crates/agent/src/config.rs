@@ -341,6 +341,11 @@ impl Config {
                 ConfigProblem::CollectorSetting(format!("collectors.journal.{message}"))
             })?;
         }
+        if collectors.optional.contains(&OptionalKind::KernelLog) {
+            collectors.kernel_log.validate().map_err(|message| {
+                ConfigProblem::CollectorSetting(format!("collectors.kernel_log.{message}"))
+            })?;
+        }
         if collectors.optional.contains(&OptionalKind::SockDiag) {
             collectors.sock_diag.validate().map_err(|message| {
                 ConfigProblem::CollectorSetting(format!("collectors.sock_diag.{message}"))
@@ -384,6 +389,20 @@ mod tests {
         ));
         let good =
             "[collectors]\noptional = [\"journal\"]\n[collectors.journal]\nunit_labels = true\n";
+        assert!(Config::from_toml(good).is_ok());
+    }
+
+    #[test]
+    fn a_listed_kernel_log_position_file_must_be_absolute() {
+        let bad = "[collectors.kernel_log]\nposition_file = \"position\"\n";
+        assert!(Config::from_toml(bad).is_ok());
+        let listed = format!("[collectors]\noptional = [\"kernel-log\"]\n{bad}");
+        assert!(matches!(
+            Config::from_toml(&listed),
+            Err(ConfigError::Invalid(ConfigProblem::CollectorSetting(message)))
+                if message.contains("collectors.kernel_log.position_file")
+        ));
+        let good = "[collectors]\noptional = [\"kernel-log\"]\n[collectors.kernel_log]\nposition_file = \"/var/lib/sysora/kernel-log.position\"\n";
         assert!(Config::from_toml(good).is_ok());
     }
 

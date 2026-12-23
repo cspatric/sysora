@@ -135,7 +135,8 @@
         },
         "kernel_log": {
           "max_events_per_round": 64,
-          "max_records_per_round": 4096
+          "max_records_per_round": 4096,
+          "position_file": null
         },
         "network": {
           "exclude_names": [
@@ -783,7 +784,8 @@
           "$ref": "#/$defs/KernelLogSettings",
           "default": {
             "max_events_per_round": 64,
-            "max_records_per_round": 4096
+            "max_records_per_round": 4096,
+            "position_file": null
           }
         },
         "network": {
@@ -1546,6 +1548,13 @@
           "format": "uint",
           "default": 4096,
           "minimum": 0
+        },
+        "position_file": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
         }
       },
       "additionalProperties": false
