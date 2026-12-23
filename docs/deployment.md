@@ -387,6 +387,13 @@ The optional `journal` collector starts `journalctl` once a round and counts the
 - **In a container,** the image holds the agent and its models and no `journalctl`, so the collector reports `unsupported`. Running it in a container needs a `journalctl` in the image and the journal directory mounted, and `collectors.journal.directory` set to where it is mounted below `paths.root`. Nothing on this page does that, and it was not run: **Verify**.
 - **A host with no journal files** reports `unsupported`. A volatile journal under `/run/log/journal` was not tried. Only the journal that `journalctl` shows on the host is read: nothing is fetched from another machine.
 
+## Netlink
+
+The optional `sock-diag` collector (see [`sock-diag`](observability.md#sock-diag)) and the netlink event sources open `AF_NETLINK` sockets. They need no capability for TCP counts or for receiving link and route notifications, which was measured as an unprivileged user on the development host.
+
+- **Under systemd,** the shipped unit has `RestrictAddressFamilies=AF_UNIX`, so the kernel refuses the socket and the collector reports `denied` with `permission_denied`. A drop-in with `RestrictAddressFamilies=AF_UNIX AF_NETLINK` allows it. The unit's `SystemCallFilter` was not checked against the netlink calls (`socket`, `bind`, `sendto`, `recvfrom`): **Verify** the collector under the shipped unit with that drop-in, which was not run here.
+- **In a container,** the sockets of the container's own network namespace are counted, as `/proc/net/tcp` would show. A container runtime whose default seccomp profile refuses `AF_NETLINK` makes the collector `denied`; Docker's default profile allows it, which was **not run here**.
+
 ## Installing a model pack
 
 The release ships one pack, `sysora-trained`, with three Nano models and Lab evidence only ([the model card](../models/sysora-trained/README.md)). The container image and a tarball install put it in `/usr/share/sysora/models`, and an npm install keeps it next to the binary. Without a pack the agent runs on its statistical observers. A pack is a directory with `manifest.toml` and one `.safetensors` file per model. See [The model pack](observers.md#the-model-pack).
