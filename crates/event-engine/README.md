@@ -29,6 +29,28 @@ assert!(trend.slope_per_second < 0.0);
 assert!((seconds_left - 110.0).abs() < 1.0);
 ```
 
+## Statistics
+
+`stats` holds two streaming primitives that detectors and calibration use, written here and with no dependency beyond `serde`.
+
+- `Ewma` is an exponentially weighted moving average defined by a half-life in seconds. The weight of the past decays with the time between two points, so irregular spacing and gaps need no special case: after a gap of ten half-lives the old value counts for about a thousandth. A value that is not finite is refused (`EwmaOutcome::NotFinite`) and never absorbed, a point older than the last one is refused, and a second point at the same instant adds nothing.
+- `QuantileSketch` is a log-bucketed sketch with a fixed relative error. A quantile it returns is within `relative_error` of the exact value at that rank, between 0.1% and 10%, 1% by default. Count, minimum and maximum are exact, and the quantile of 0 and of 1 are the exact extremes. A value with a magnitude below `MIN_VALUE` (1e-9) shares one bucket with zero and is answered as 0, so the error there is absolute. Negative values have their own buckets, mirrored. The number of buckets is bounded (2048 by default, 4096 at most): above the bound the lowest bucket is merged into the next one, which gives up accuracy for the lowest ranks only, and `guaranteed(q)` says whether a quantile is still inside the bound. Two sketches with the same relative error merge, and the merge equals the sketch of the concatenation, also after a collapse.
+
+```rust
+use sysora_event_engine::QuantileSketch;
+
+let mut sketch = QuantileSketch::with_defaults();
+for step in 1..=1_000_u32 {
+    sketch.insert(f64::from(step));
+}
+let p99 = sketch.quantile(0.99).unwrap();
+assert!((p99 - 990.0).abs() <= 0.01 * 990.0);
+assert_eq!(sketch.count(), 1_000);
+assert_eq!(sketch.max(), Some(1_000.0));
+```
+
+The state of a sketch serializes with serde as `SketchState`, version 1. Decoding refuses an unknown version, a relative error or a bucket limit outside the allowed range, more buckets than 4096 (while reading, before they are stored), unordered or empty buckets, counts that do not add up, and extremes that do not fit the buckets. Memory is the one `Vec` of 16-byte buckets: at most `QuantileSketch::memory_bound(max_buckets)` bytes, which is 2,160 bytes for 64 buckets, 65,648 bytes for 2048 and 131,184 bytes for 4096. The test `cargo test -p sysora-event-engine --test stats_memory -- --nocapture` reads the capacity after every insert of 300,000 values spread over 26 decades and prints the largest one: 2,128, 65,616 and 131,152 bytes. That is the size of the single allocation as requested, not a reading from the allocator.
+
 ## Limits
 
 Memory is bounded by `capacity_per_series * max_series` points. A sample for a new series is rejected once `max_series` is reached, and the rejection is counted, so a runaway label set shows up in the totals instead of in the process size.
