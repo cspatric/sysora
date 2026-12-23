@@ -49,7 +49,7 @@ Times are unix milliseconds or dates with a zone. A date without a zone is refus
 
 ## Making a run
 
-`sysora-lab` is the runner for the fault catalog of [the Bench](bench.md), with 22 faults, a guard and a clean-up, and it writes the same files plus `run.toml`, which holds the agent, its configuration digest, the host, its load and the cost. This section describes the first scripts, which remain. The first short campaign of the Lab, 19 runs on one laptop, is in [Laptop campaign, round 1](bench.md#laptop-campaign-round-1); it is not a held-out result, and its numbers were measured once and are not reproduced in this tree.
+`sysora-lab` is the runner for the fault catalog of [the Bench](bench.md), with 22 faults, a guard and a clean-up, and it writes the same files plus `run.toml`, which holds the agent, its configuration digest, the host, its load and the cost. This section describes the first scripts, which remain. The first short campaign of the Lab, 19 fault runs and five fault-free runs on one laptop, is in [Laptop campaign, round 1 and five fault-free runs](bench.md#laptop-campaign-round-1-and-five-fault-free-runs); it is not a held-out result, and its numbers were measured once and are not reproduced in this tree.
 
 `scripts/lab-run.sh` makes one run with a known cause on the machine it runs on. It starts the agent with the recorder on, at a one second interval unless `SYSORA_LAB_INTERVAL` names another number of seconds from 1 to 60, waits for a quiet lead period, injects one fault, waits again, and then writes the timeline and the replay alerts next to the trace:
 
@@ -427,7 +427,7 @@ For the two baselines, an escalated case is one that the local layer did not res
 
 ### What was measured
 
-Three sets of recordings, all from development machines and none held out: the 13 runs of the [first measurement](#first-measurement), the 13 runs of the [second measurement](#second-measurement), and the 19 runs of the [laptop campaign](bench.md#laptop-campaign-round-1). The traces stay outside the repository. A correct abstention counts as correct.
+Three sets of recordings, all from development machines and none held out: the 13 runs of the [first measurement](#first-measurement), the 13 runs of the [second measurement](#second-measurement), and the 19 runs of the [laptop campaign](bench.md#laptop-campaign-round-1-and-five-fault-free-runs). The traces stay outside the repository. A correct abstention counts as correct.
 
 | Recordings | Arm | Cases | Resolved locally | Correct | Wrong | Missed | Unsupported claims | Probes (cost) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
