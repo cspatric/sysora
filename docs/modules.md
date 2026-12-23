@@ -15,7 +15,7 @@ The [autonomy architecture](autonomy.md) and the [agent runtime](agent-runtime.m
 
 ## What exists
 
-Every crate below is in the workspace. The dependencies are the Sysora crates in the `[dependencies]` of the crate, found with `cargo metadata`, and a name in parentheses is an optional dependency that a feature of the crate turns on. The line counts are `wc -l` over every `.rs` file in the directory of the crate, tests included, measured on 2026-12-22.
+Every crate below is in the workspace. The dependencies are the Sysora crates in the `[dependencies]` of the crate, found with `cargo metadata`, and a name in parentheses is an optional dependency that a feature of the crate turns on. The line counts are `wc -l` over every `.rs` file in the directory of the crate, tests included, measured on 2026-12-22, except `sysora-collectors` and `sysora-dbus`, measured on 2026-12-23.
 
 ### Host plane
 
@@ -24,7 +24,8 @@ Every crate below is in the workspace. The dependencies are the Sysora crates in
 | `sysora-telemetry` | Timestamp, metric, label and sample types shared by every Sysora component. | none | 1,399 |
 | `sysora-host` | Resolves /proc, /sys and the host root so Sysora can observe a host from a container. | none | 127 |
 | `sysora-event-engine` | Bounded in-memory time series, windows and trend statistics for Sysora. | telemetry | 2,512 |
-| `sysora-collectors` | Collectors that read Linux kernel interfaces and produce Sysora telemetry samples. | graph, host, telemetry | 23,357 |
+| `sysora-collectors` | Collectors that read Linux kernel interfaces and produce Sysora telemetry samples. | graph, host, telemetry, (dbus), (redact) | 30,244 |
+| `sysora-dbus` | A minimal read-only D-Bus client for the system bus: the subset of the wire protocol that the `systemd-units` collector needs. | none | 3,767 |
 | `sysora-cloud` | Offline detection of the cloud, orchestrator and container a Sysora agent runs in. | host, telemetry | 1,513 |
 | `sysora-observers` | Observers that turn metric streams into findings and incidents: statistical detectors and small models. | event-engine, models, telemetry | 7,887 |
 | `sysora-models` | Model packs, integrity checks and CPU inference for the small Sysora models. | none | 4,755 |

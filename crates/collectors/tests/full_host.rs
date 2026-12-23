@@ -11,7 +11,10 @@ use sysora_telemetry::Timestamp;
 fn every_collector_runs_against_a_complete_host_and_the_catalog_is_exact() {
     let dir = tempfile::tempdir().unwrap();
     let paths = HostPaths::under(dir.path());
-    let mut collectors = support::everything().build();
+    let _bus = support::start_bus(dir.path());
+    let mut settings = support::everything();
+    settings.journal.executables = vec![support::start_journal(dir.path())];
+    let mut collectors = settings.build();
     let mut emitted = BTreeSet::new();
     for round in 0..2 {
         support::populate(dir.path(), round);
@@ -38,19 +41,23 @@ fn every_collector_runs_against_a_complete_host_and_the_catalog_is_exact() {
 }
 
 #[test]
-fn an_empty_host_makes_every_collector_unavailable_except_the_network_check() {
+fn an_empty_host_makes_every_collector_that_reads_it_unavailable() {
     let dir = tempfile::tempdir().unwrap();
     let paths = HostPaths::under(dir.path());
     let mut collectors = support::everything().build();
     let report = collectors.collect(&paths, Timestamp::EPOCH);
-    assert!(report.samples.iter().all(|sample| sample.metric.name().starts_with("http.")));
-    assert_eq!(report.failures.len(), collectors.len() - 1);
-    assert!(report.failures.iter().all(|failure| failure.unavailable));
+    assert!(report.samples.iter().all(|sample| {
+        let name = sample.metric.name();
+        name.starts_with("http.") || name.starts_with("net.tcp_diag_")
+    }));
     let healthy: Vec<&str> = collectors
         .status()
         .iter()
         .filter(|status| status.health != CollectorHealth::Unavailable)
         .map(|status| status.name)
         .collect();
-    assert_eq!(healthy, ["http-checks"]);
+    assert_eq!(healthy.first(), Some(&"http-checks"));
+    assert!(healthy.iter().all(|name| ["http-checks", "sock-diag"].contains(name)));
+    assert_eq!(report.failures.len(), collectors.len() - healthy.len());
+    assert!(report.failures.iter().all(|failure| failure.unavailable));
 }

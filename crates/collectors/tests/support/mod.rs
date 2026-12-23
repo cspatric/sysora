@@ -3,12 +3,15 @@
 use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpListener;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::thread;
 
 use sysora_collectors::{
-    CollectorsSettings, GitRepository, GitSettings, HttpChecksSettings, HttpEndpoint, OptionalKind,
+    CollectorsSettings, GitRepository, GitSettings, HttpChecksSettings, HttpEndpoint,
+    JournalSettings, OptionalKind, SystemdUnitsSettings,
 };
+use sysora_dbus::fake::{FakeBus, FakeUnit};
 
 pub fn write(root: &Path, relative: &str, content: &str) {
     let path = root.join(relative);
@@ -327,6 +330,37 @@ pub fn populate(root: &Path, round: u64) {
     populate_processes(root, round);
 }
 
+pub fn start_bus(root: &Path) -> FakeBus {
+    let units = vec![
+        FakeUnit::service("ok.service", "active", "running"),
+        FakeUnit::service("broken.service", "failed", "failed")
+            .result("exit-code")
+            .restarts(1)
+            .entered_at(1_000_000),
+        FakeUnit::service("loop.service", "activating", "auto-restart").restarts(3),
+        FakeUnit::service("dbus.socket", "active", "listening"),
+    ];
+    FakeBus::systemd(&root.join("run/dbus/system_bus_socket"), units).unwrap()
+}
+
+const JOURNALCTL: &str = "#!/bin/sh
+case \"$*\" in
+  *--after-cursor=*)
+    echo '{\"__CURSOR\":\"s=a;i=2\",\"PRIORITY\":\"3\",\"_SYSTEMD_UNIT\":\"ok.service\"}'
+    echo '{\"__CURSOR\":\"s=a;i=3\",\"PRIORITY\":\"6\",\"_SYSTEMD_UNIT\":\"broken.service\",\"MESSAGE_ID\":\"d9b373ed55a64feb8242e02dbe79a49c\"}'
+    ;;
+  *) echo '{\"__CURSOR\":\"s=a;i=1\",\"PRIORITY\":\"6\"}' ;;
+esac
+";
+
+pub fn start_journal(root: &Path) -> PathBuf {
+    let program = root.join("bin/journalctl");
+    fs::create_dir_all(program.parent().unwrap()).unwrap();
+    fs::write(&program, JOURNALCTL).unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    program
+}
+
 pub fn everything() -> CollectorsSettings {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -340,6 +374,12 @@ pub fn everything() -> CollectorsSettings {
     });
     CollectorsSettings {
         optional: OptionalKind::ALL.into_iter().collect(),
+        systemd_units: SystemdUnitsSettings { unit_names: true, ..SystemdUnitsSettings::default() },
+        journal: JournalSettings {
+            executables: vec![PathBuf::from("/nonexistent/journalctl")],
+            unit_labels: true,
+            ..JournalSettings::default()
+        },
         http_checks: HttpChecksSettings {
             endpoints: vec![HttpEndpoint {
                 name: "local".to_owned(),

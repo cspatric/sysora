@@ -10,6 +10,7 @@ use sysora_telemetry::{CapabilityState, Labels, Metric, Reason, ReasonCode, Samp
 use crate::buffer::SampleBuffer;
 use crate::container::{ContainerNames, ContainerNamesSettings};
 use crate::discover::{self, DiscoverySettings};
+use crate::error::is_absent_kind;
 use crate::glob;
 use crate::math::percent_of;
 use crate::metric::{
@@ -21,7 +22,7 @@ use crate::metric::{
     CGROUP_PRESSURE_FULL_AVG10, CGROUP_PRESSURE_FULL_STALL_PERCENT, CGROUP_PRESSURE_SOME_AVG10,
     CGROUP_PRESSURE_SOME_STALL_PERCENT,
 };
-use crate::parse::{read_limit, read_noted, read_number, read_optional, space_pairs};
+use crate::parse::{read_limit, read_number, read_optional, read_text, space_pairs};
 use crate::pressure::{parse_pressure, stall_percent};
 use crate::{CollectContext, CollectError, Collector, RateTracker, Step};
 
@@ -146,6 +147,45 @@ fn note_working_set_unavailable(context: &CollectContext<'_>, metric: &Metric, l
         "memory.stat has no inactive_file, so the working set cannot be computed",
     );
     context.notes().signal(metric, labels, CapabilityState::Unsupported, reason);
+}
+
+fn pressure_text(
+    context: &CollectContext<'_>,
+    scope: &Scope,
+    path: &Path,
+    labels: &Labels,
+) -> Option<String> {
+    let source = match read_text(path) {
+        Ok(text) => return Some(text),
+        Err(CollectError::Read { source, .. }) => source,
+        Err(_) => return None,
+    };
+    let (state, reason) = if source.kind() == io::ErrorKind::PermissionDenied {
+        (
+            CapabilityState::Denied,
+            Reason::new(
+                ReasonCode::PermissionDenied,
+                format!("cannot read {}: {source}", path.display()),
+            ),
+        )
+    } else if is_absent_kind(source.kind()) && scope.directory.is_dir() {
+        (
+            CapabilityState::Unsupported,
+            Reason::new(
+                ReasonCode::NotPresent,
+                format!(
+                    "{} does not exist: the kernel has no pressure stall information for \
+                     cgroups, it is switched off with cgroup_disable=pressure or psi=0, or \
+                     cgroup.pressure is 0 for this cgroup",
+                    path.display()
+                ),
+            ),
+        )
+    } else {
+        return None;
+    };
+    context.notes().signal(&CGROUP_PRESSURE_SOME_AVG10, labels, state, reason);
+    None
 }
 
 fn memory(
@@ -462,8 +502,7 @@ impl CgroupCollector {
         for resource in PRESSURE_RESOURCES {
             let path = scope.directory.join(format!("{resource}.pressure"));
             let labels = labels.with("resource", resource);
-            let noted = read_noted(context, &path, &CGROUP_PRESSURE_SOME_AVG10, &labels);
-            let Some(text) = noted.ok().flatten() else { continue };
+            let Some(text) = pressure_text(context, scope, &path, &labels) else { continue };
             let Ok(parsed) = parse_pressure(&path, &text) else { continue };
             for (line, average, stall, kind) in [
                 (
@@ -479,7 +518,20 @@ impl CgroupCollector {
                     "full",
                 ),
             ] {
-                let Some(line) = line else { continue };
+                let Some(line) = line else {
+                    for metric in [average, stall] {
+                        context.notes().signal(
+                            metric,
+                            &labels,
+                            CapabilityState::Unsupported,
+                            Reason::new(
+                                ReasonCode::NotPresent,
+                                format!("{} has no {kind} line", path.display()),
+                            ),
+                        );
+                    }
+                    continue;
+                };
                 buffer.labeled(average, &labels, line.avg10);
                 let Some(total) = line.total_micros else { continue };
                 let key = format!("{}\0pressure.{resource}.{kind}", scope.label);
@@ -675,6 +727,23 @@ mod tests {
         host
     }
 
+    fn apart_from_pressure(
+        found: Vec<(String, CapabilityState)>,
+    ) -> Vec<(String, CapabilityState)> {
+        found.into_iter().filter(|(name, _)| !name.starts_with("cgroup.pressure_")).collect()
+    }
+
+    fn pressure_signals(
+        found: Vec<(String, CapabilityState)>,
+        state: CapabilityState,
+    ) -> Vec<String> {
+        found
+            .into_iter()
+            .filter(|(name, found)| name.starts_with("cgroup.pressure_") && *found == state)
+            .map(|(name, _)| name)
+            .collect()
+    }
+
     fn own(samples: &[sysora_telemetry::Sample], name: &str) -> f64 {
         value_where(samples, name, "cgroup", "self")
     }
@@ -790,8 +859,8 @@ mod tests {
         let samples = CgroupCollector::default().collect(&context).unwrap();
         assert_eq!(count(&samples, "cgroup.pressure_some_avg10"), 1);
         assert_eq!(
-            signals(&context),
-            [("cgroup.pressure_some_avg10".to_owned(), CapabilityState::Denied)]
+            pressure_signals(signals(&context), CapabilityState::Denied),
+            ["cgroup.pressure_some_avg10"]
         );
     }
 
@@ -852,7 +921,7 @@ mod tests {
         assert!(!has(&samples, "cgroup.memory_working_set_bytes"));
         assert!(!has(&samples, "cgroup.memory_used_percent"));
         assert_eq!(
-            signals(&context),
+            apart_from_pressure(signals(&context)),
             [
                 ("cgroup.memory_working_set_bytes".to_owned(), CapabilityState::Unsupported),
                 ("cgroup.memory_used_percent".to_owned(), CapabilityState::Unsupported),
@@ -865,7 +934,7 @@ mod tests {
         let host = host();
         let context = host.context(0);
         CgroupCollector::default().collect(&context).unwrap();
-        assert_eq!(signals(&context), []);
+        assert_eq!(apart_from_pressure(signals(&context)), []);
     }
 
     #[test]
@@ -1723,6 +1792,120 @@ mod tests {
         };
         assert_close(stall("cgroup.pressure_some_stall_percent"), 11.0);
         assert_close(stall("cgroup.pressure_full_stall_percent"), 2.5);
+    }
+
+    const SLICE_CPU: &str = "some avg10=0.00 avg60=0.17 avg300=0.87 total=2055247952\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=207514778\n";
+    const SLICE_MEMORY: &str = "some avg10=0.00 avg60=0.00 avg300=0.04 total=200270027\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=153103555\n";
+    const SLICE_IO: &str = "some avg10=0.20 avg60=1.61 avg300=0.92 total=778546138\nfull avg10=0.18 avg60=1.50 avg300=0.79 total=593551698\n";
+
+    #[test]
+    fn the_three_pressure_files_of_a_real_slice_give_stall_percents_for_some_and_full() {
+        let host = host();
+        let file = |name: &str| format!("{SELF_DIR}/{name}.pressure");
+        host.sys(&file("cpu"), SLICE_CPU)
+            .sys(&file("memory"), SLICE_MEMORY)
+            .sys(&file("io"), SLICE_IO);
+        let mut collector = CgroupCollector::new(CgroupSettings::default());
+        let first = collect_at(&mut collector, &host, 0);
+        assert!(!has(&first, "cgroup.pressure_some_stall_percent"));
+        assert_eq!(count(&first, "cgroup.pressure_some_avg10"), 3);
+        assert_eq!(count(&first, "cgroup.pressure_full_avg10"), 3);
+        host.sys(&file("cpu"), "some avg10=0.00 avg60=0.17 avg300=0.87 total=2056247952\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=207764778\n")
+            .sys(&file("memory"), "some avg10=0.00 avg60=0.00 avg300=0.04 total=200320027\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=153103555\n")
+            .sys(&file("io"), "some avg10=0.20 avg60=1.61 avg300=0.92 total=780546138\nfull avg10=0.18 avg60=1.50 avg300=0.79 total=595051698\n");
+        let samples = collect_at(&mut collector, &host, 10);
+        let stall = |name: &str, resource: &str| {
+            samples
+                .iter()
+                .find(|s| s.metric.name() == name && s.labels.get("resource") == Some(resource))
+                .map(|s| s.value)
+                .unwrap()
+        };
+        assert_close(stall("cgroup.pressure_some_stall_percent", "cpu"), 10.0);
+        assert_close(stall("cgroup.pressure_full_stall_percent", "cpu"), 2.5);
+        assert_close(stall("cgroup.pressure_some_stall_percent", "memory"), 0.5);
+        assert_close(stall("cgroup.pressure_full_stall_percent", "memory"), 0.0);
+        assert_close(stall("cgroup.pressure_some_stall_percent", "io"), 20.0);
+        assert_close(stall("cgroup.pressure_full_stall_percent", "io"), 15.0);
+        assert_eq!(count(&samples, "cgroup.pressure_some_stall_percent"), 3);
+        assert_eq!(count(&samples, "cgroup.pressure_full_stall_percent"), 3);
+    }
+
+    #[test]
+    fn a_cgroup_without_pressure_files_is_unsupported_for_each_resource() {
+        let host = FakeHost::new();
+        host.sys("fs/cgroup/cgroup.controllers", "memory\n")
+            .proc("self/cgroup", "0::/slice\n")
+            .sys("fs/cgroup/slice/memory.current", "1000\n");
+        let context = host.context(0);
+        let samples = CgroupCollector::default().collect(&context).unwrap();
+        assert_eq!(count(&samples, "cgroup.pressure_some_avg10"), 0);
+        assert_eq!(count(&samples, "cgroup.pressure_some_stall_percent"), 0);
+        assert_eq!(
+            pressure_signals(signals(&context), CapabilityState::Unsupported),
+            ["cgroup.pressure_some_avg10"; 3]
+        );
+        assert_eq!(degradations(&context), []);
+    }
+
+    #[test]
+    fn a_cgroup_that_does_not_exist_is_not_reported_as_lacking_pressure() {
+        let host = FakeHost::new();
+        host.sys("fs/cgroup/cgroup.controllers", "memory\n").proc("self/cgroup", "0::/gone\n");
+        let context = host.context(0);
+        let _ = CgroupCollector::default().collect(&context);
+        assert_eq!(
+            pressure_signals(signals(&context), CapabilityState::Unsupported),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn a_cpu_file_without_a_full_line_has_no_full_series_and_says_so() {
+        let host = host();
+        let context = host.context(0);
+        let samples = CgroupCollector::default().collect(&context).unwrap();
+        let cpu = |name: &str| {
+            samples
+                .iter()
+                .filter(|s| s.metric.name() == name && s.labels.get("resource") == Some("cpu"))
+                .count()
+        };
+        assert_eq!(cpu("cgroup.pressure_some_avg10"), 1);
+        assert_eq!(cpu("cgroup.pressure_full_avg10"), 0);
+        let unsupported = pressure_signals(signals(&context), CapabilityState::Unsupported);
+        assert!(unsupported.iter().any(|name| name == "cgroup.pressure_full_avg10"));
+        assert!(unsupported.iter().any(|name| name == "cgroup.pressure_full_stall_percent"));
+    }
+
+    #[test]
+    fn a_cgroup_that_switches_pressure_off_and_on_starts_a_new_segment() {
+        let host = host();
+        let memory = format!("{SELF_DIR}/memory.pressure");
+        let mut collector = CgroupCollector::new(CgroupSettings::default());
+        host.sys(&memory, SLICE_MEMORY);
+        collect_at(&mut collector, &host, 0);
+        fs::remove_file(host.paths().sys_path(&memory)).unwrap();
+        let context = host.context(10);
+        let samples = collector.collect(&context).unwrap();
+        assert!(!samples.iter().any(|s| {
+            s.metric.name().starts_with("cgroup.pressure_")
+                && s.labels.get("resource") == Some("memory")
+        }));
+        assert!(
+            pressure_signals(signals(&context), CapabilityState::Unsupported)
+                .iter()
+                .any(|name| name == "cgroup.pressure_some_avg10")
+        );
+        host.sys(&memory, "some avg10=0.00 avg60=0.00 avg300=0.00 total=0\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n");
+        let context = host.context(20);
+        let samples = collector.collect(&context).unwrap();
+        assert!(!has(&samples, "cgroup.pressure_full_stall_percent"));
+        assert_eq!(count(&samples, "cgroup.pressure_some_avg10"), 2);
+        assert!(interruptions(&context).iter().any(|(name, reason)| {
+            name.contains("cgroup.pressure_some_stall_percent")
+                && *reason == GapReason::CounterReset
+        }));
     }
 
     fn discovery_settings(top: usize) -> CgroupSettings {

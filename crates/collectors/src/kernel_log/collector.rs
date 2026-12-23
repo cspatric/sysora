@@ -1,11 +1,12 @@
 use std::fmt;
 use std::io::ErrorKind;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use sysora_telemetry::{Sample, Timestamp};
+use sysora_telemetry::{Reason, ReasonCode, Sample, Timestamp};
 
 use super::event::{Classifier, Evidence, KernelEvent, KernelEventKind};
+use super::position;
 use super::record::{MAX_RECORD_BYTES, parse};
 use super::source::{Device, Opener, Source, Start};
 use crate::buffer::SampleBuffer;
@@ -33,6 +34,7 @@ const UNKNOWN_BOOT: &str = "unknown";
 pub struct KernelLogSettings {
     pub max_records_per_round: usize,
     pub max_events_per_round: usize,
+    pub position_file: Option<PathBuf>,
 }
 
 impl Default for KernelLogSettings {
@@ -40,6 +42,21 @@ impl Default for KernelLogSettings {
         Self {
             max_records_per_round: DEFAULT_RECORDS_PER_ROUND,
             max_events_per_round: DEFAULT_EVENTS_PER_ROUND,
+            position_file: None,
+        }
+    }
+}
+
+impl KernelLogSettings {
+    pub fn validate(&self) -> Result<(), String> {
+        match &self.position_file {
+            Some(path) if !path.is_absolute() => {
+                Err("position_file must be an absolute path".to_owned())
+            }
+            Some(path) if path.file_name().is_none() => {
+                Err("position_file must name a file".to_owned())
+            }
+            _ => Ok(()),
         }
     }
 }
@@ -80,6 +97,8 @@ pub struct KernelLogCollector {
     source: Option<Box<dyn Source>>,
     boot_id: Option<String>,
     last_sequence: Option<u64>,
+    saved_sequence: Option<u64>,
+    restored: bool,
     classifier: Classifier,
     totals: Totals,
     events: Vec<KernelEvent>,
@@ -109,6 +128,8 @@ impl KernelLogCollector {
             source: None,
             boot_id: None,
             last_sequence: None,
+            saved_sequence: None,
+            restored: false,
             classifier: Classifier::default(),
             totals: Totals::default(),
             events: Vec::new(),
@@ -125,9 +146,46 @@ impl KernelLogCollector {
         if self.boot_id.as_deref().is_some_and(|known| known != current) {
             self.source = None;
             self.last_sequence = None;
+            self.saved_sequence = None;
             self.classifier = Classifier::default();
         }
         self.boot_id = Some(current);
+    }
+
+    fn known_boot(&self) -> Option<&str> {
+        self.boot_id.as_deref().filter(|boot| *boot != UNKNOWN_BOOT)
+    }
+
+    fn restore(&mut self) {
+        if self.restored {
+            return;
+        }
+        self.restored = true;
+        let (Some(path), Some(boot)) = (&self.settings.position_file, self.known_boot()) else {
+            return;
+        };
+        if let Some(sequence) = position::load(path, boot) {
+            self.last_sequence = Some(sequence);
+            self.saved_sequence = Some(sequence);
+        }
+    }
+
+    fn persist(&mut self, context: &CollectContext<'_>) {
+        let (Some(path), Some(boot), Some(sequence)) =
+            (&self.settings.position_file, self.known_boot(), self.last_sequence)
+        else {
+            return;
+        };
+        if self.saved_sequence == Some(sequence) {
+            return;
+        }
+        match position::store(path, boot, sequence) {
+            Ok(()) => self.saved_sequence = Some(sequence),
+            Err(error) => context.notes().degrade(Reason::new(
+                ReasonCode::Faulted,
+                format!("the position file {} could not be written: {error}", path.display()),
+            )),
+        }
     }
 
     fn attach(&mut self, path: &Path) -> Result<(), CollectError> {
@@ -224,11 +282,13 @@ impl Collector for KernelLogCollector {
 
     fn collect(&mut self, context: &CollectContext<'_>) -> Result<Vec<Sample>, CollectError> {
         self.boot_changed(context);
+        self.restore();
         let path = context.paths.host_path("/dev/kmsg");
         if self.source.is_none() {
             self.attach(&path)?;
         }
         self.drain(&path, context.at)?;
+        self.persist(context);
         Ok(self.samples(context.at))
     }
 
@@ -378,7 +438,7 @@ mod tests {
         assert_eq!(counter(&samples, "kernel.log_dropped_total"), 0);
         let events = collector.take_events();
         assert_eq!(kinds(&events), ["oom_kill", "segfault"]);
-        let HostEvent::Kernel(first) = &events[0];
+        let HostEvent::Kernel(first) = &events[0] else { unreachable!() };
         assert_eq!(first.at, host.context(10).at);
         assert_eq!(first.evidence.boot_id, BOOT);
         assert_eq!(first.evidence.sequence, 6);
@@ -585,7 +645,7 @@ mod tests {
         assert_eq!(script.opens(), [Start::End, Start::End]);
         assert_eq!(counter(&samples, "kernel.log_dropped_total"), 0);
         let events = collector.take_events();
-        let HostEvent::Kernel(event) = &events[0];
+        let HostEvent::Kernel(event) = &events[0] else { unreachable!() };
         assert_eq!(event.evidence.boot_id, "d0e5d6aa-0000-4000-8000-000000000002");
         assert_eq!(event.evidence.sequence, 3);
     }
@@ -599,7 +659,7 @@ mod tests {
         script.record(1, KILL);
         round(&mut collector, &host, 10).unwrap();
         let events = collector.take_events();
-        let HostEvent::Kernel(event) = &events[0];
+        let HostEvent::Kernel(event) = &events[0] else { unreachable!() };
         assert_eq!(event.evidence.boot_id, "unknown");
     }
 
@@ -610,7 +670,7 @@ mod tests {
         script.record(1, KILL);
         round(&mut collector, &host, 10).unwrap();
         let events = collector.take_events();
-        let HostEvent::Kernel(event) = &events[0];
+        let HostEvent::Kernel(event) = &events[0] else { unreachable!() };
         assert_eq!(event.evidence.boot_id.len(), 64);
     }
 
@@ -650,5 +710,143 @@ mod tests {
         let samples = round(&mut collector, &host, 10).unwrap();
         assert!(has(&samples, "kernel.log_records_total"));
         assert!(has(&samples, "kernel.log_allocation_failures_total"));
+    }
+
+    fn with_position(dir: &Path) -> KernelLogSettings {
+        KernelLogSettings { position_file: Some(dir.join("position")), ..Default::default() }
+    }
+
+    fn saved(dir: &Path) -> Option<u64> {
+        crate::kernel_log::position::load(&dir.join("position"), BOOT)
+    }
+
+    #[test]
+    fn a_restart_resumes_after_the_saved_position_and_replays_nothing_older() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut first, script, host) = setup(with_position(dir.path()));
+        script.record(3, "x").record(4, KILL).record(5, "y");
+        round(&mut first, &host, 10).unwrap();
+        assert_eq!(script.opens(), [Start::End]);
+        assert_eq!(saved(dir.path()), Some(5));
+        let (mut second, script, host) = setup(with_position(dir.path()));
+        script.record(4, KILL).record(5, "y").record(6, SEGFAULT).record(7, "z");
+        let samples = round(&mut second, &host, 20).unwrap();
+        assert_eq!(script.opens(), [Start::Beginning]);
+        assert_eq!(counter(&samples, "kernel.log_records_total"), 2);
+        assert_eq!(counter(&samples, "kernel.log_segfaults_total"), 1);
+        assert_eq!(counter(&samples, "kernel.log_oom_kills_total"), 0);
+        assert_eq!(counter(&samples, "kernel.log_dropped_total"), 0);
+        assert_eq!(kinds(&second.take_events()), ["segfault"]);
+        assert_eq!(saved(dir.path()), Some(7));
+    }
+
+    #[test]
+    fn records_the_kernel_dropped_while_the_agent_was_down_are_counted() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut first, script, host) = setup(with_position(dir.path()));
+        script.record(5, "x");
+        round(&mut first, &host, 10).unwrap();
+        let (mut second, script, host) = setup(with_position(dir.path()));
+        script.record(9, "y");
+        let samples = round(&mut second, &host, 20).unwrap();
+        assert_eq!(counter(&samples, "kernel.log_dropped_total"), 3);
+        assert_eq!(counter(&samples, "kernel.log_records_total"), 1);
+    }
+
+    #[test]
+    fn a_position_from_another_boot_is_ignored_and_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut first, script, host) = setup(with_position(dir.path()));
+        script.record(90, "x");
+        round(&mut first, &host, 10).unwrap();
+        assert_eq!(saved(dir.path()), Some(90));
+        let (mut second, script, host) = setup(with_position(dir.path()));
+        let other = "d0e5d6aa-0000-4000-8000-000000000002";
+        host.proc("sys/kernel/random/boot_id", &format!("{other}\n"));
+        script.record(1, SEGFAULT).record(2, "y");
+        let samples = round(&mut second, &host, 20).unwrap();
+        assert_eq!(script.opens(), [Start::End]);
+        assert_eq!(counter(&samples, "kernel.log_records_total"), 2);
+        assert_eq!(counter(&samples, "kernel.log_dropped_total"), 0);
+        assert_eq!(saved(dir.path()), None);
+        assert_eq!(crate::kernel_log::position::load(&dir.path().join("position"), other), Some(2));
+    }
+
+    #[test]
+    fn a_corrupt_position_file_is_ignored_and_then_overwritten() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("position"), b"\xff\x00 not a position").unwrap();
+        let (mut collector, script, host) = setup(with_position(dir.path()));
+        script.record(8, "x");
+        let samples = round(&mut collector, &host, 10).unwrap();
+        assert_eq!(script.opens(), [Start::End]);
+        assert_eq!(counter(&samples, "kernel.log_records_total"), 1);
+        assert_eq!(saved(dir.path()), Some(8));
+    }
+
+    #[test]
+    fn a_missing_directory_degrades_the_round_and_keeps_the_samples() {
+        let dir = tempfile::tempdir().unwrap();
+        let settings = KernelLogSettings {
+            position_file: Some(dir.path().join("absent").join("position")),
+            ..Default::default()
+        };
+        let (mut collector, script, host) = setup(settings);
+        script.record(1, "x");
+        let context = host.context(10);
+        let samples = collector.collect(&context).unwrap();
+        assert_eq!(counter(&samples, "kernel.log_records_total"), 1);
+        let notes = context.notes().take();
+        assert_eq!(notes.len(), 1);
+        assert!(!dir.path().join("absent").exists());
+    }
+
+    #[test]
+    fn the_position_is_written_only_when_it_moves() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut collector, script, host) = setup(with_position(dir.path()));
+        script.record(1, "x");
+        round(&mut collector, &host, 10).unwrap();
+        std::fs::remove_file(dir.path().join("position")).unwrap();
+        round(&mut collector, &host, 20).unwrap();
+        assert_eq!(saved(dir.path()), None);
+        script.record(2, "y");
+        round(&mut collector, &host, 30).unwrap();
+        assert_eq!(saved(dir.path()), Some(2));
+    }
+
+    #[test]
+    fn nothing_is_stored_when_the_boot_cannot_be_identified() {
+        let dir = tempfile::tempdir().unwrap();
+        let script = Script::default();
+        let host = FakeHost::new();
+        let mut collector =
+            KernelLogCollector::with_opener(with_position(dir.path()), Box::new(script.clone()));
+        script.record(1, "x");
+        round(&mut collector, &host, 10).unwrap();
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn without_a_position_file_nothing_is_written_and_a_restart_starts_at_the_end() {
+        let (mut collector, script, host) = setup(KernelLogSettings::default());
+        script.record(1, "x");
+        round(&mut collector, &host, 10).unwrap();
+        let (mut again, script, host) = setup(KernelLogSettings::default());
+        script.record(1, "x");
+        round(&mut again, &host, 10).unwrap();
+        assert_eq!(script.opens(), [Start::End]);
+    }
+
+    #[test]
+    fn the_position_file_must_be_an_absolute_path_to_a_file() {
+        let mut settings = KernelLogSettings::default();
+        assert_eq!(settings.validate(), Ok(()));
+        settings.position_file = Some("/var/lib/sysora/kernel-log.position".into());
+        assert_eq!(settings.validate(), Ok(()));
+        for bad in ["position", "relative/position", "/"] {
+            settings.position_file = Some(bad.into());
+            assert!(settings.validate().is_err(), "{bad}");
+        }
     }
 }

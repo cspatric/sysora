@@ -211,6 +211,36 @@ max_events_per_round = 64
 [collectors.units]
 max_units = 1024
 
+[collectors.systemd_units]
+socket = "/run/dbus/system_bus_socket"
+timeout = "2s"
+max_units = 4096
+max_property_units = 64
+max_tracked_units = 1024
+flap_restarts = 3
+flap_window = "10m"
+unit_names = false
+max_named_units = 16
+
+[collectors.journal]
+executables = [
+    "/usr/bin/journalctl",
+    "/bin/journalctl",
+]
+timeout = "3s"
+max_entries_per_round = 2000
+max_output_bytes = 4194304
+unit_labels = false
+max_units = 16
+capture_messages = false
+capture_max_priority = 3
+max_messages_per_round = 8
+message_bytes = 256
+
+[collectors.sock_diag]
+timeout = "1s"
+max_sockets = 262144
+
 [collectors.http_checks]
 endpoints = []
 
@@ -467,13 +497,16 @@ The collectors in this list run in addition to the ones in `enabled`. They are o
 | Name | Reads | Metrics |
 | --- | --- | --- |
 | `memory-depth` | `<proc>/meminfo`, `<proc>/vmstat` | `mem.committed_bytes`, `mem.commit_limit_bytes`, `mem.commit_ratio`, `mem.slab_*`, `mem.dirty_bytes`, `mem.writeback_bytes`, `mem.page_tables_bytes`, `mem.hardware_corrupted_bytes`, `vm.direct_reclaim_scan_pages_per_second`, `vm.kswapd_scan_pages_per_second`, `vm.reclaim_efficiency_percent`, `vm.workingset_refaults_per_second`, `vm.compaction_stalls_per_second` |
-| `cpu-cores` | `<proc>/stat` | `cpu.core_usage_percent`, `cpu.core_softirq_percent`, `cpu.core_steal_percent`, `cpu.busiest_core_percent` |
+| `cpu-cores` | `<proc>/stat` | `cpu.core_usage_percent`, `cpu.core_softirq_percent`, `cpu.core_steal_percent`, `cpu.core_iowait_percent`, `cpu.busiest_core_percent` |
 | `disk-depth` | `<proc>/diskstats`, `<sys>/block`, with the keys of [`collectors.disk`](#collectorsdisk) | `disk.discard_*`, `disk.flush_*` |
 | `raid` | `<proc>/mdstat` | `raid.*` |
 | `network-depth` | `<proc>/net/snmp`, `<proc>/net/netstat`, `<proc>/net/softnet_stat` | `net.udp_*`, `net.tcp_listen_*`, `net.tcp_timeouts_per_second`, `net.softnet_*` and more, see [`network-depth`](observability.md#network-depth) |
 | `sockets` | `<proc>/net/tcp`, `tcp6`, `udp`, `udp6` | `net.tcp_sockets`, `net.tcp_*queue*`, `net.udp_sockets`, `net.udp_recv_queue_*` |
 | `conntrack` | `<proc>/net/stat/nf_conntrack` | `net.conntrack_*` |
 | `units` | the cgroup v2 tree under `paths.cgroup`, with the keys of [`collectors.units`](#collectorsunits) | `unit.*` |
+| `systemd-units` | the system bus socket, with the keys of [`collectors.systemd_units`](#collectorssystemd_units). Needs a build with the `dbus` cargo feature. | `systemd.*` |
+| `journal` | one `journalctl` call a round, with the keys of [`collectors.journal`](#collectorsjournal). Needs a build with the `journal` cargo feature. | `journal.*` |
+| `sock-diag` | one `NETLINK_SOCK_DIAG` dump for IPv4 and one for IPv6 a round, with the keys of [`collectors.sock_diag`](#collectorssock_diag) | `net.tcp_diag_*` |
 | `hardware` | `<sys>/class/hwmon`, `<sys>/class/thermal`, `<sys>/class/power_supply`, `<sys>/devices/system/edac`, `<sys>/devices/system/cpu` | `hw.*` |
 | `http-checks` | the endpoints of [`collectors.http_checks`](#collectorshttp_checks) | `http.check_*` |
 | `git-changes` | the repositories of [`collectors.git`](#collectorsgit) | `git.*` |
@@ -503,12 +536,89 @@ The settings of an optional collector are in a table named after it, with the hy
 | --- | --- | --- | --- |
 | `max_records_per_round` | integer | `4096` | The most records read from `/dev/kmsg` in one round. A value of `0` reads one record and a value above `65536` is capped to it. What is left is read in the next round. |
 | `max_events_per_round` | integer | `64` | The most events kept in one round. A value of `0` keeps one and a value above `1024` is capped. Events over the cap are counted in `kernel.log_events_unreported_total`. |
+| `position_file` | string | unset | An absolute path of a file where the position in the kernel log is kept, for example `/var/lib/sysora/kernel-log.position`, so that a restart resumes where the agent stopped. The directory must exist and be writable, and the agent never creates it. Unset keeps the position in memory only. Checked at start when `kernel-log` is in `optional`. |
 
 #### `collectors.units`
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `max_units` | integer | `1024` | The most cgroup directories visited in a round. A value of `0` visits one and a value above `8192` is capped. A larger tree is reported as `degraded` with the reason `limited`. |
+
+#### `collectors.systemd_units`
+
+Used only when `systemd-units` is in `optional`, and then validated at start. The collector exists only in a build with the `dbus` cargo feature; without it the name is accepted and the collector reports `unsupported`. It connects to the system bus and calls read-only methods, see [`systemd-units`](observability.md#systemd-units) and [The system bus](deployment.md#the-system-bus).
+
+```toml
+[collectors]
+optional = ["systemd-units"]
+
+[collectors.systemd_units]
+unit_names = true
+max_named_units = 8
+```
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `socket` | string | `"/run/dbus/system_bus_socket"` | The absolute path of the bus socket, resolved below `paths.root`. |
+| `timeout` | duration | `"2s"` | One deadline for the whole round: connecting, listing and reading properties. Between `100ms` and `10s`. |
+| `max_units` | integer | `4096` | The most units classified. A manager that lists more makes the round `degraded` with the reason `limited`. From 1 to 16384. |
+| `max_property_units` | integer | `64` | The most services whose properties are read in a round, three calls each. Failed and restarting services come first. From 1 to 256. |
+| `max_tracked_units` | integer | `1024` | The most services whose restart counter is followed, with 32 readings each. From 1 to 4096. |
+| `flap_restarts` | integer | `3` | The increase of `NRestarts` inside `flap_window` from which a service is flapping. From 2 to 100. |
+| `flap_window` | duration | `"10m"` | The window of `systemd.restarts_in_window`, `systemd.flapping_units` and `systemd.units_started_recently`. Between `1m` and `24h`. |
+| `unit_names` | boolean | `false` | Report unit names in the label `unit` of `systemd.unit_failed`, `systemd.unit_restarts` and `systemd.unit_age_seconds`. Names are host data that you may treat as sensitive. |
+| `max_named_units` | integer | `16` | The most units named when `unit_names` is true. From 1 to 64. |
+
+An unknown key and a value out of its range fail the configuration, and `sysora config check` reports the key.
+
+#### `collectors.journal`
+
+Used only when `journal` is in `optional`, and then validated at start. The collector exists only in a build with the `journal` cargo feature; without it the name is accepted and the collector reports `unsupported`. It starts `journalctl` once a round with fixed arguments, see [`journal`](observability.md#journal) and [The journal](deployment.md#the-journal).
+
+```toml
+[collectors]
+optional = ["journal"]
+
+[collectors.journal]
+unit_labels = true
+max_units = 32
+```
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `executables` | array of strings | `["/usr/bin/journalctl", "/bin/journalctl"]` | The absolute paths to try, in order. The first one that is an executable file is started, and `PATH` is never searched. From 1 to 8 paths. |
+| `directory` | string | unset | An absolute path of a journal directory, resolved below `paths.root` and passed as `--directory`. Unset reads the journal of the host. |
+| `timeout` | duration | `"3s"` | One wall-clock deadline for the whole call. The child is killed when it passes. Between `100ms` and `30s`. |
+| `max_entries_per_round` | integer | `2000` | The most entries counted in a round. Past it the child is killed and the rest is read in the next rounds. From 1 to 100000. |
+| `max_output_bytes` | integer | `4194304` | The most bytes read from the output in a round. From 4096 to 67108864. |
+| `unit_labels` | boolean | `false` | Count entries by unit in `journal.unit_entries_total`. Unit names are host data that you may treat as sensitive. |
+| `max_units` | integer | `16` | The most different unit names used as labels. From 1 to 256. |
+| `capture_messages` | boolean | `false` | Read the text of messages, redact it and hand it over as host events, which the agent logs. Off, the text is not even requested from `journalctl`. |
+| `capture_max_priority` | integer | `3` | The highest priority number whose messages are captured: 0 is `emerg`, 3 is `err`, 5 is `notice`. From 0 to 5, because the agent logs at `info` and would read its own lines. |
+| `max_messages_per_round` | integer | `8` | The most messages captured in a round. From 1 to 64. |
+| `message_bytes` | integer | `256` | The most bytes kept of a message, cut on a character boundary after redaction. From 16 to 4096. |
+
+An unknown key and a value out of its range fail the configuration, and `sysora config check` reports the key.
+
+#### `collectors.sock_diag`
+
+Used only when `sock-diag` is in `optional`, and then validated at start. See [`sock-diag`](observability.md#sock-diag) for what is counted.
+
+```toml
+[collectors]
+optional = ["sock-diag"]
+
+[collectors.sock_diag]
+timeout = "500ms"
+max_sockets = 100000
+```
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `timeout` | duration | `"1s"` | One wall-clock deadline for the two dumps of a round. Past it the round is `stuck`. Between `50ms` and `10s`. |
+| `max_sockets` | integer | `262144` | The most records a round examines. Past it the counts are partial and the round is `degraded` with `limited`. From 1 to 8388608. |
+
+An unknown key and a value out of its range fail the configuration, and `sysora config check` reports the key.
 
 #### `collectors.http_checks`
 

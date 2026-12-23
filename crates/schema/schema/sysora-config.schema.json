@@ -117,9 +117,26 @@
         "http_checks": {
           "endpoints": []
         },
+        "journal": {
+          "capture_max_priority": 3,
+          "capture_messages": false,
+          "directory": null,
+          "executables": [
+            "/usr/bin/journalctl",
+            "/bin/journalctl"
+          ],
+          "max_entries_per_round": 2000,
+          "max_messages_per_round": 8,
+          "max_output_bytes": 4194304,
+          "max_units": 16,
+          "message_bytes": 256,
+          "timeout": "3s",
+          "unit_labels": false
+        },
         "kernel_log": {
           "max_events_per_round": 64,
-          "max_records_per_round": 4096
+          "max_records_per_round": 4096,
+          "position_file": null
         },
         "network": {
           "exclude_names": [
@@ -161,6 +178,21 @@
           "sockets": true,
           "time_budget": "50ms",
           "top_k": 8
+        },
+        "sock_diag": {
+          "max_sockets": 262144,
+          "timeout": "1s"
+        },
+        "systemd_units": {
+          "flap_restarts": 3,
+          "flap_window": "10m",
+          "max_named_units": 16,
+          "max_property_units": 64,
+          "max_tracked_units": 1024,
+          "max_units": 4096,
+          "socket": "/run/dbus/system_bus_socket",
+          "timeout": "2s",
+          "unit_names": false
         },
         "units": {
           "max_units": 1024
@@ -729,11 +761,31 @@
             "endpoints": []
           }
         },
+        "journal": {
+          "$ref": "#/$defs/JournalSettings",
+          "default": {
+            "capture_max_priority": 3,
+            "capture_messages": false,
+            "directory": null,
+            "executables": [
+              "/usr/bin/journalctl",
+              "/bin/journalctl"
+            ],
+            "max_entries_per_round": 2000,
+            "max_messages_per_round": 8,
+            "max_output_bytes": 4194304,
+            "max_units": 16,
+            "message_bytes": 256,
+            "timeout": "3s",
+            "unit_labels": false
+          }
+        },
         "kernel_log": {
           "$ref": "#/$defs/KernelLogSettings",
           "default": {
             "max_events_per_round": 64,
-            "max_records_per_round": 4096
+            "max_records_per_round": 4096,
+            "position_file": null
           }
         },
         "network": {
@@ -788,6 +840,27 @@
             "sockets": true,
             "time_budget": "50ms",
             "top_k": 8
+          }
+        },
+        "sock_diag": {
+          "$ref": "#/$defs/SockDiagSettings",
+          "default": {
+            "max_sockets": 262144,
+            "timeout": "1s"
+          }
+        },
+        "systemd_units": {
+          "$ref": "#/$defs/SystemdUnitsSettings",
+          "default": {
+            "flap_restarts": 3,
+            "flap_window": "10m",
+            "max_named_units": 16,
+            "max_property_units": 64,
+            "max_tracked_units": 1024,
+            "max_units": 4096,
+            "socket": "/run/dbus/system_bus_socket",
+            "timeout": "2s",
+            "unit_names": false
           }
         },
         "units": {
@@ -1417,6 +1490,78 @@
       },
       "additionalProperties": false
     },
+    "JournalSettings": {
+      "type": "object",
+      "properties": {
+        "capture_max_priority": {
+          "type": "integer",
+          "format": "uint8",
+          "default": 3,
+          "maximum": 255,
+          "minimum": 0
+        },
+        "capture_messages": {
+          "type": "boolean",
+          "default": false
+        },
+        "directory": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "executables": {
+          "type": "array",
+          "default": [
+            "/usr/bin/journalctl",
+            "/bin/journalctl"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "max_entries_per_round": {
+          "type": "integer",
+          "format": "uint",
+          "default": 2000,
+          "minimum": 0
+        },
+        "max_messages_per_round": {
+          "type": "integer",
+          "format": "uint",
+          "default": 8,
+          "minimum": 0
+        },
+        "max_output_bytes": {
+          "type": "integer",
+          "format": "uint",
+          "default": 4194304,
+          "minimum": 0
+        },
+        "max_units": {
+          "type": "integer",
+          "format": "uint",
+          "default": 16,
+          "minimum": 0
+        },
+        "message_bytes": {
+          "type": "integer",
+          "format": "uint",
+          "default": 256,
+          "minimum": 0
+        },
+        "timeout": {
+          "type": "string",
+          "default": "3s"
+        },
+        "unit_labels": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": false
+    },
     "KernelLogSettings": {
       "type": "object",
       "properties": {
@@ -1431,6 +1576,13 @@
           "format": "uint",
           "default": 4096,
           "minimum": 0
+        },
+        "position_file": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
         }
       },
       "additionalProperties": false
@@ -1691,7 +1843,10 @@
         "units",
         "hardware",
         "http-checks",
-        "git-changes"
+        "git-changes",
+        "systemd-units",
+        "journal",
+        "sock-diag"
       ]
     },
     "PeerAddresses": {
@@ -2081,6 +2236,22 @@
         }
       ]
     },
+    "SockDiagSettings": {
+      "type": "object",
+      "properties": {
+        "max_sockets": {
+          "type": "integer",
+          "format": "uint",
+          "default": 262144,
+          "minimum": 0
+        },
+        "timeout": {
+          "type": "string",
+          "default": "1s"
+        }
+      },
+      "additionalProperties": false
+    },
     "SourceOverride": {
       "type": "object",
       "properties": {
@@ -2178,6 +2349,58 @@
               "agent.memory_rss_bytes"
             ]
           }
+        }
+      },
+      "additionalProperties": false
+    },
+    "SystemdUnitsSettings": {
+      "type": "object",
+      "properties": {
+        "flap_restarts": {
+          "type": "integer",
+          "format": "uint32",
+          "default": 3,
+          "minimum": 0
+        },
+        "flap_window": {
+          "type": "string",
+          "default": "10m"
+        },
+        "max_named_units": {
+          "type": "integer",
+          "format": "uint",
+          "default": 16,
+          "minimum": 0
+        },
+        "max_property_units": {
+          "type": "integer",
+          "format": "uint",
+          "default": 64,
+          "minimum": 0
+        },
+        "max_tracked_units": {
+          "type": "integer",
+          "format": "uint",
+          "default": 1024,
+          "minimum": 0
+        },
+        "max_units": {
+          "type": "integer",
+          "format": "uint",
+          "default": 4096,
+          "minimum": 0
+        },
+        "socket": {
+          "type": "string",
+          "default": "/run/dbus/system_bus_socket"
+        },
+        "timeout": {
+          "type": "string",
+          "default": "2s"
+        },
+        "unit_names": {
+          "type": "boolean",
+          "default": false
         }
       },
       "additionalProperties": false

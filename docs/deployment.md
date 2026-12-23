@@ -375,6 +375,31 @@ The optional `kernel-log` collector reads `/dev/kmsg` (see [`kernel-log`](observ
 - **In a container,** the device node must be present in the container and allowed by its device rules, and the capability added (`--cap-add SYSLOG` in Docker, `securityContext.capabilities.add: ["SYSLOG"]` in Kubernetes). The agent reads `/dev/kmsg` under its host root (`paths.root`), so a container that has the host's `/dev` mounted at the root path reads the host's log. A container runtime's own policy may still refuse it: **Verify**.
 - **The kernel log is shared.** The ring buffer is the node's, not the container's, so every line the agent reads, including lines about other tenants' processes, stays in the agent's memory only as the typed fields of its events. The agent does not store raw lines.
 
+## The system bus
+
+The optional `systemd-units` collector connects to the D-Bus system bus and reads the state of the systemd units (see [`systemd-units`](observability.md#systemd-units)). It is off by default, and it exists only in a build with the `dbus` cargo feature.
+
+- **Who may connect.** On the development host the socket `/run/dbus/system_bus_socket` is `srw-rw-rw-`, and a user without root could list the units and read their properties, which is how the bus daemon of a common distribution is set. The bus policy of your host decides, and not the agent: when the bus refuses a call the collector reports `denied`, and when the socket does not exist it reports `unsupported`. The authentication is `EXTERNAL`, which gives the bus the user id of the process, and nothing else is sent.
+- **Under systemd,** the shipped unit allows `AF_UNIX` and does not hide `/run`, so the socket should be reachable with `DynamicUser=yes` and no capability. That was **not run** with the unit on a real host here, so **Verify** it, and the same for a unit that you hardened further.
+- **In a container,** the socket has to be mounted into the container, at the path that `collectors.systemd_units.socket` has below `paths.root`. The container then has the same access to the bus as a host process with the user id that the bus sees. The agent calls only the methods on its read-only list, but a mounted socket does not enforce that for other processes in the container, so mount it only where you accept that. Nothing on this page mounts it. **Verify**: it was not run in a container here.
+- **Remote hosts and user sessions** are out of reach: the collector reads the system manager of the host whose socket it sees, and not the user managers.
+
+## The journal
+
+The optional `journal` collector starts `journalctl` once a round and counts the entries of the systemd journal (see [`journal`](observability.md#journal)). It is off by default, it exists only in a build with the `journal` cargo feature, and it is the one place where the agent starts another program: the path comes from `collectors.journal.executables`, the arguments are fixed, the environment is empty but `LC_ALL=C`, and the call has a deadline, an output limit and an entry limit, see [Security](security.md).
+
+- **Who may read the journal.** On the development host a user in the group `adm` and without root read the system journal. `journalctl` run by a user outside those groups sees only that user's own entries and says so on standard error, and the collector then reports `degraded` with the reason `limited` and names the groups `systemd-journal` and `adm`. That hint could **not be reproduced** here, because the development user is in `adm`: **Verify** it with a user that is in neither group. A file permission that refuses the read is reported as `denied`.
+- **Under systemd,** the shipped unit runs the agent as a dynamic user without a supplementary group, so the journal is not readable until a drop-in adds `SupplementaryGroups=systemd-journal`. The child inherits the unit's sandbox: a read-only system, no capability, `AF_UNIX` sockets only and the system call filter `@system-service`. `journalctl` was **not run inside that unit**, so **Verify** both the group and the sandbox, and the same for a unit that you hardened further.
+- **In a container,** the image holds the agent and its models and no `journalctl`, so the collector reports `unsupported`. Running it in a container needs a `journalctl` in the image and the journal directory mounted, and `collectors.journal.directory` set to where it is mounted below `paths.root`. Nothing on this page does that, and it was not run: **Verify**.
+- **A host with no journal files** reports `unsupported`. A volatile journal under `/run/log/journal` was not tried. Only the journal that `journalctl` shows on the host is read: nothing is fetched from another machine.
+
+## Netlink
+
+The optional `sock-diag` collector (see [`sock-diag`](observability.md#sock-diag)) and the netlink event sources open `AF_NETLINK` sockets. They need no capability for TCP counts or for receiving link and route notifications, which was measured as an unprivileged user on the development host.
+
+- **Under systemd,** the shipped unit has `RestrictAddressFamilies=AF_UNIX`, so the kernel refuses the socket and the collector reports `denied` with `permission_denied`. A drop-in with `RestrictAddressFamilies=AF_UNIX AF_NETLINK` allows it. The unit's `SystemCallFilter` was not checked against the netlink calls (`socket`, `bind`, `sendto`, `recvfrom`): **Verify** the collector under the shipped unit with that drop-in, which was not run here.
+- **In a container,** the sockets of the container's own network namespace are counted, as `/proc/net/tcp` would show. A container runtime whose default seccomp profile refuses `AF_NETLINK` makes the collector `denied`; Docker's default profile allows it, which was **not run here**.
+
 ## Installing a model pack
 
 The release ships one pack, `sysora-trained`, with three Nano models and Lab evidence only ([the model card](../models/sysora-trained/README.md)). The container image and a tarball install put it in `/usr/share/sysora/models`, and an npm install keeps it next to the binary. Without a pack the agent runs on its statistical observers. A pack is a directory with `manifest.toml` and one `.safetensors` file per model. See [The model pack](observers.md#the-model-pack).

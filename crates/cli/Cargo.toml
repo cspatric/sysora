@@ -75,6 +75,8 @@ notify = ["hub", "sysora-hub/notify"]
 otel = ["hub", "sysora-hub/otel"]
 registry-http = ["sysora-registry/http"]
 sign = ["sysora-trust/sign"]
+dbus = ["sysora-collectors/dbus"]
+journal = ["sysora-collectors/journal"]
 
 [dev-dependencies]
 sysora-registry = { workspace = true, features = ["http"] }

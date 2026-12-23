@@ -21,6 +21,7 @@ sysora-coder = { path = "crates/coder" }
 sysora-cognition = { path = "crates/cognition" }
 sysora-collectors = { path = "crates/collectors" }
 sysora-console = { path = "crates/console" }
+sysora-dbus = { path = "crates/dbus" }
 sysora-event-engine = { path = "crates/event-engine" }
 sysora-evidence = { path = "crates/evidence" }
 sysora-executor = { path = "crates/executor" }

@@ -1,0 +1,27 @@
+[package]
+name = "sysora-dbus"
+description = "A minimal read-only D-Bus client: EXTERNAL authentication, a bounded message codec, a deadline on every call and a closed list of methods"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish.workspace = true
+readme = "README.md"
+
+[features]
+fake = []
+
+[dependencies]
+rustix = { workspace = true, features = ["net", "process"] }
+thiserror.workspace = true
+
+[dev-dependencies]
+sysora-dbus = { path = ".", features = ["fake"] }
+sysora-fixtures.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

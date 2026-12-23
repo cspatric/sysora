@@ -1431,9 +1431,12 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "sysora-collectors",
+ "sysora-dbus",
  "sysora-fixtures",
  "sysora-graph",
  "sysora-host",
+ "sysora-redact",
  "sysora-telemetry",
  "tempfile",
  "thiserror",
@@ -1460,6 +1463,17 @@ dependencies = [
  "tempfile",
  "thiserror",
  "tracing",
+]
+
+[[package]]
+name = "sysora-dbus"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "rustix",
+ "sysora-dbus",
+ "sysora-fixtures",
+ "tempfile",
+ "thiserror",
 ]
 
 [[package]]

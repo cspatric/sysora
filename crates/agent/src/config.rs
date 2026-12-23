@@ -349,6 +349,26 @@ impl Config {
                 ConfigProblem::CollectorSetting(format!("collectors.git.{message}"))
             })?;
         }
+        if collectors.optional.contains(&OptionalKind::SystemdUnits) {
+            collectors.systemd_units.validate().map_err(|message| {
+                ConfigProblem::CollectorSetting(format!("collectors.systemd_units.{message}"))
+            })?;
+        }
+        if collectors.optional.contains(&OptionalKind::Journal) {
+            collectors.journal.validate().map_err(|message| {
+                ConfigProblem::CollectorSetting(format!("collectors.journal.{message}"))
+            })?;
+        }
+        if collectors.optional.contains(&OptionalKind::KernelLog) {
+            collectors.kernel_log.validate().map_err(|message| {
+                ConfigProblem::CollectorSetting(format!("collectors.kernel_log.{message}"))
+            })?;
+        }
+        if collectors.optional.contains(&OptionalKind::SockDiag) {
+            collectors.sock_diag.validate().map_err(|message| {
+                ConfigProblem::CollectorSetting(format!("collectors.sock_diag.{message}"))
+            })?;
+        }
         Ok(())
     }
 }
@@ -360,6 +380,63 @@ mod tests {
 
     use super::{Config, LogFormat, SinkConfig};
     use crate::{ConfigError, ConfigProblem};
+
+    #[test]
+    fn listed_systemd_units_settings_are_validated_and_unlisted_ones_are_not() {
+        let bad = "[collectors.systemd_units]\nmax_units = 0\n";
+        assert!(Config::from_toml(bad).is_ok());
+        let listed = format!("[collectors]\noptional = [\"systemd-units\"]\n{bad}");
+        assert!(matches!(
+            Config::from_toml(&listed),
+            Err(ConfigError::Invalid(ConfigProblem::CollectorSetting(message)))
+                if message.contains("collectors.systemd_units.max_units")
+        ));
+        let good = "[collectors]\noptional = [\"systemd-units\"]\n[collectors.systemd_units]\nunit_names = true\n";
+        assert!(Config::from_toml(good).is_ok());
+    }
+
+    #[test]
+    fn listed_journal_settings_are_validated_and_unlisted_ones_are_not() {
+        let bad = "[collectors.journal]\nexecutables = [\"journalctl\"]\n";
+        assert!(Config::from_toml(bad).is_ok());
+        let listed = format!("[collectors]\noptional = [\"journal\"]\n{bad}");
+        assert!(matches!(
+            Config::from_toml(&listed),
+            Err(ConfigError::Invalid(ConfigProblem::CollectorSetting(message)))
+                if message.contains("collectors.journal.executables")
+        ));
+        let good =
+            "[collectors]\noptional = [\"journal\"]\n[collectors.journal]\nunit_labels = true\n";
+        assert!(Config::from_toml(good).is_ok());
+    }
+
+    #[test]
+    fn a_listed_kernel_log_position_file_must_be_absolute() {
+        let bad = "[collectors.kernel_log]\nposition_file = \"position\"\n";
+        assert!(Config::from_toml(bad).is_ok());
+        let listed = format!("[collectors]\noptional = [\"kernel-log\"]\n{bad}");
+        assert!(matches!(
+            Config::from_toml(&listed),
+            Err(ConfigError::Invalid(ConfigProblem::CollectorSetting(message)))
+                if message.contains("collectors.kernel_log.position_file")
+        ));
+        let good = "[collectors]\noptional = [\"kernel-log\"]\n[collectors.kernel_log]\nposition_file = \"/var/lib/sysora/kernel-log.position\"\n";
+        assert!(Config::from_toml(good).is_ok());
+    }
+
+    #[test]
+    fn listed_sock_diag_settings_are_validated_and_unlisted_ones_are_not() {
+        let bad = "[collectors.sock_diag]\nmax_sockets = 0\n";
+        assert!(Config::from_toml(bad).is_ok());
+        let listed = format!("[collectors]\noptional = [\"sock-diag\"]\n{bad}");
+        assert!(matches!(
+            Config::from_toml(&listed),
+            Err(ConfigError::Invalid(ConfigProblem::CollectorSetting(message)))
+                if message.contains("collectors.sock_diag.max_sockets")
+        ));
+        let good = "[collectors]\noptional = [\"sock-diag\"]\n[collectors.sock_diag]\ntimeout = \"250ms\"\n";
+        assert!(Config::from_toml(good).is_ok());
+    }
 
     #[test]
     fn listed_http_checks_and_git_settings_are_validated_and_unlisted_ones_are_not() {

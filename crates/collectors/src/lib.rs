@@ -19,6 +19,7 @@ mod glob;
 mod hardware;
 mod http_checks;
 mod input;
+mod journal;
 pub mod kernel_log;
 mod limits;
 mod load;
@@ -29,6 +30,8 @@ pub mod metric;
 mod net_depth;
 mod net_table;
 mod network;
+#[cfg(any(test, not(all(feature = "dbus", feature = "journal"))))]
+mod not_built;
 pub mod optional_metric;
 pub mod own;
 mod parse;
@@ -42,12 +45,18 @@ mod rate;
 mod scan;
 mod set;
 mod settings;
+mod sock_diag;
 mod sockets;
+mod sources_metric;
+mod systemd_units;
 mod tcp;
 mod units;
 mod uptime;
 mod vmstat;
 pub mod watch;
+mod watch_cgroup;
+mod watch_netlink;
+mod watch_process;
 
 #[cfg(test)]
 mod testing;
@@ -68,6 +77,9 @@ pub use filesystem::{FilesystemCollector, FilesystemSettings};
 pub use git_changes::{GitChangesCollector, GitRepository, GitSettings};
 pub use hardware::HardwareCollector;
 pub use http_checks::{EndpointError, HttpChecksCollector, HttpChecksSettings, HttpEndpoint};
+#[cfg(feature = "journal")]
+pub use journal::JournalCollector;
+pub use journal::{JournalEvent, JournalSettings};
 pub use kernel_log::{KernelLogCollector, KernelLogSettings};
 pub use limits::LimitsCollector;
 pub use load::LoadCollector;
@@ -88,8 +100,21 @@ pub use set::{
     CollectorSet, CollectorStatus, Discontinuity,
 };
 pub use settings::{CollectorKind, CollectorsSettings, OptionalKind};
+pub use sock_diag::{SockDiagCollector, SockDiagSettings};
 pub use sockets::SocketsCollector;
+#[cfg(feature = "dbus")]
+pub use systemd_units::SystemdUnitsCollector;
+pub use systemd_units::SystemdUnitsSettings;
 pub use tcp::TcpCollector;
 pub use units::{UnitsCollector, UnitsSettings};
 pub use uptime::UptimeCollector;
 pub use vmstat::VmstatCollector;
+pub use watch_cgroup::{
+    CgroupLifecycleSource, LifecycleCounts, LifecycleSnapshot, MAX_LIFECYCLE_PARENTS, ParentCounts,
+};
+pub use watch_netlink::{
+    NetlinkSource, RTMGRP_IPV4_ROUTE, RTMGRP_IPV6_ROUTE, RTMGRP_LINK, netlink_sources,
+};
+pub use watch_process::{
+    PROCESS_EVENTS_GROUP, ProcessCounts, ProcessLifecycleCounts, ProcessLifecycleSource,
+};

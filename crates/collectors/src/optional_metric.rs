@@ -1,6 +1,9 @@
+use std::sync::LazyLock;
+
 use sysora_telemetry::{Metric, Unit};
 
 use crate::metric::define_metrics;
+use crate::sources_metric;
 
 define_metrics! {
     MEM_COMMITTED_BYTES = gauge("mem.committed_bytes", Bytes);
@@ -104,7 +107,9 @@ define_metrics! {
 }
 
 pub fn optional_catalog() -> &'static [Metric] {
-    ALL
+    static CATALOG: LazyLock<Vec<Metric>> =
+        LazyLock::new(|| ALL.iter().chain(sources_metric::catalog()).cloned().collect());
+    &CATALOG
 }
 
 #[cfg(test)]
