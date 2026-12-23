@@ -160,9 +160,9 @@ The API listens on a Unix socket with mode `0600` in a `0700` directory, and the
 | `GET /v1/status` | Version, uptime, connected hosts, tenant count, CA pin |
 | `GET /v1/pin` | The CA pin |
 | `GET /v1/tenants` | Tenant names |
-| `GET /v1/hosts?tenant=` | Hosts with last seen time, connection, credential state, open incidents, the summary of the last status and when it arrived, spool report, clock skew |
+| `GET /v1/hosts?tenant=&limit=&after=&host=` | Hosts with last seen time, connection, credential state, open incidents, the summary of the last status and when it arrived, spool report, clock skew. Ordered by host id. `limit` (1 to 1,000) pages the list and the reply carries `next`, the host id to pass as `after`, or `null` on the last page. `host` selects one host. Without `limit` the whole tenant is returned, as before |
 | `GET /v1/hosts/status?tenant=&host=` | The last status snapshot of a host with its boot, sequence and time, or 404 |
-| `GET /v1/incidents?tenant=&open=&host=&limit=` | Incidents, newest first, 1,000 at most |
+| `GET /v1/incidents?tenant=&open=&host=&id=&limit=&before=&since=` | Incidents, newest first, `limit` of 100 by default and 1,000 at most. The reply carries `next`, a cursor for `before`, or `null` on the last page. `id` with `host` selects one incident. Every row carries `received_ms`, when the Hub stored the last change. `since` reads the change feed, see [paging and the change feed](#paging-and-the-change-feed) |
 | `GET /v1/cases?tenant=&host=&id=` | A case file |
 | `GET /v1/operators?tenant=` | The operator credentials of a tenant |
 | `GET /v1/notify` | The counters and the last error of every notification channel, 404 without a `[notify]` table |
@@ -175,6 +175,14 @@ The API listens on a Unix socket with mode `0600` in a `0700` directory, and the
 The `tenant` parameter is required where it is shown; leaving it out is a 400. A request is parsed with a head of at most 16 KiB and a body of at most 8 KiB, and only `GET` and `POST` are accepted. A `dry_run` that is not `true` or `false` is a 400, so a mistyped flag cannot turn a rehearsal into a real delivery.
 
 An incident that belongs to an earlier boot of a host and was never resolved shows the state `unresolved_at_restart`. The Hub does not decide that it ended.
+
+#### Paging and the change feed
+
+A cursor is opaque text that the Hub builds and checks: a malformed or foreign cursor is a 400, and a cursor is scoped to the tenant of the request, so it cannot read another tenant. A list of incidents is ordered by `(updated_ms, host_id, id)` newest first and is continued with `before=<next>`. A walk does not repeat or skip rows that stay unchanged while it runs, which offset paging would do. A row that is updated during the walk moves to the newest end, behind the cursor, so that walk does not see its new state: the change feed is for that.
+
+`since` reads a change feed instead of a list. It is ordered by `(received_ms, host_id, id)` oldest first, so an incident that is updated or resolved appears again, and a record that a host delivered late after a partition, with an old timestamp, is still seen because the order is the arrival at the Hub. `since=head` returns no rows and a cursor that points at the present, and the `next` of every reply is the cursor to pass next time. The feed reports the latest state of each incident that changed, not every transition between two reads. `since` cannot be combined with `open` or `before` (400). It is a poll: the Hub does not hold a connection open. [ADR 0070](adr/0070-a-read-only-sdk-of-the-hub-read-api.md) records the decision, and [`sysora-sdk`](../crates/sdk/README.md) and [`@sysora/sdk`](../packages/sdk/README.md) are its clients.
+
+There is no route for findings: the Hub stores them but has no index on their time, so they reach a reader only as members of incidents. The uplink does not forward shadow records, so the Hub holds none.
 
 ### Operators over the network
 
