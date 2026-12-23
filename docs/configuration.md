@@ -1025,7 +1025,31 @@ A threshold rule compares the latest value with a limit.
 | `comparison` | string | required | `"above"` breaches when the value is greater than the limit. `"below"` breaches when it is smaller. |
 | `warning` | number | none | The warning limit. |
 | `critical` | number | none | The critical limit. |
-| `signal` | string | `"latest"` | `"latest"` compares the newest value. `"delta"` compares the change since the previous round, which suits counters such as `vm.oom_kills_total`. A delta finding says `rose by 1 (above 0)`, and its evidence holds the change as `value` and the counter itself as `latest`. `"onset"` raises only when a reading is in a worse band than the previous one, and then lasts while the newest reading stays beyond the limit, which suits a flag such as `fs.read_only`. |
+| `signal` | string | `"latest"` | `"latest"` compares the newest value. `"delta"` compares the change since the previous round, which suits counters such as `vm.oom_kills_total`. A delta finding says `rose by 1 (above 0)`, and its evidence holds the change as `value` and the counter itself as `latest`. `"onset"` raises only when a reading is in a worse band than the previous one, and then lasts while the newest reading stays beyond the limit, which suits a flag such as `fs.read_only`. `"ewma"` compares an exponentially weighted moving average of the points of the window, and `"quantile"` compares a quantile of those points. Both suit a level that should be high for a while, not for one round. |
+| `half_life` | duration | none | Required for `signal = "ewma"` and refused for every other signal. The time after which a point counts half as much as the newest one. The weight depends on the time between points, so a gap or an uneven interval needs no special case. Between `"1ms"` and one year. |
+| `quantile` | number | none | Required for `signal = "quantile"` and refused for every other signal. Above 0 and below 1, for example `0.95`. The value is the point at rank `floor(quantile * (n - 1))` of the sorted points of the window, which is exact because the window is bounded by `store.capacity_per_series`. |
+| `window` | duration | none | Required for `signal = "quantile"`, optional for `signal = "ewma"` (the default is four half-lives, so the first point of the window weighs at most 6.25%), refused for the other signals. How far back from the newest point the statistic reads, inside the uninterrupted run of the series. For `"ewma"` it must not be shorter than `half_life`. |
+
+A statistic is computed only over a window that the history covers. When the points do not reach back the whole `window`, when the series was interrupted inside it, or, for a quantile, when there are fewer points than `ceil(1 / min(quantile, 1 - quantile))` (at least 3, so the quantile is not simply the maximum), the round counts as `insufficient` in the observer outcomes and no value, finding or evidence is produced. A series that stopped reporting counts as `unavailable`. The default ring holds 360 points, one hour at the default interval, so a window longer than that, or a quantile above 0.997, never has enough history and stays `insufficient`. A finding says what it computed, for example `has a moving average of 99 over 2m (half-life 1m) (above 97)` or `has a quantile of 95 over 1h (quantile 0.95) (above 90)`, and its evidence holds `value`, `latest` (the newest point), `threshold`, `window_seconds`, `points` and either `half_life_seconds` or `quantile`.
+
+A key that does not belong to the signal is refused when the file is loaded, and the error lists the valid signals:
+
+```text
+the key `half_life` does not apply to signal = "latest", it belongs to signal = ewma; the valid signals are latest, delta, onset, ewma, quantile
+```
+
+```toml
+[[observers.threshold.rules]]
+id = "custom.memory_stays_high"
+description = "Memory use stayed high"
+metric = "mem.used_percent"
+domain = "memory"
+comparison = "above"
+warning = 90.0
+signal = "ewma"
+half_life = "5m"
+window = "20m"
+```
 
 Set `warning`, `critical` or both. With both, they must be ordered for the comparison: for `"above"`, `warning` is not above `critical`, and for `"below"`, `warning` is not below `critical`.
 
