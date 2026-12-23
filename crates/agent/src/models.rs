@@ -139,7 +139,12 @@ mod tests {
     const INTERVAL: Duration = Duration::from_secs(10);
 
     fn config(dir: &Path) -> ModelsConfig {
-        ModelsConfig { enabled: true, dir: dir.to_path_buf(), memory_budget_mb: 100 }
+        ModelsConfig {
+            enabled: true,
+            dir: dir.to_path_buf(),
+            memory_budget_mb: 100,
+            ..ModelsConfig::default()
+        }
     }
 
     #[test]

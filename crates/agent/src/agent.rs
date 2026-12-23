@@ -19,6 +19,7 @@ use crate::announce::finding_of;
 use crate::caps::{self, Caps};
 use crate::history::{self, Baselines};
 use crate::investigation::Investigations;
+use crate::learned::Persistence;
 use crate::meter::SelfMeter;
 use crate::metric::{
     BUDGET_RATIO, GovernorVitals, Labeled, LastTick, MODEL_INFERENCES_TOTAL, MODEL_LATENCY_SECONDS,
@@ -123,7 +124,10 @@ impl AgentBuilder {
             .unwrap_or_else(|| Environment::detect(&Sources::from_process(config.paths.clone())));
         let guard = Guard::new(&config.privacy, &config.sampling).map_err(ConfigError::Invalid)?;
         let models = models::load(&config.models, config.agent.interval, &config.trust);
-        let mut pipeline = config.observers.pipeline(models.loaded)?;
+        let (mut learned, entries) = Persistence::start(&config.models, replay.is_some());
+        let policy = config.models.policy(config.agent.interval, entries);
+        let (mut pipeline, restored) = config.observers.pipeline_with(models.loaded, policy)?;
+        learned.note(restored);
         let configured_observers = pipeline.len();
         for observer in custom {
             pipeline.push(observer);
@@ -198,6 +202,7 @@ impl AgentBuilder {
             baselines,
             retired: Retired::default(),
             model_entries: models.entries,
+            learned,
             configured_observers,
             configured_sinks,
             replaying: replay.is_some(),
@@ -254,6 +259,7 @@ pub struct Agent {
     baselines: Baselines,
     retired: Retired,
     model_entries: Vec<ModelEntry>,
+    learned: Persistence,
     configured_observers: usize,
     configured_sinks: usize,
     replaying: bool,
@@ -503,6 +509,8 @@ impl Agent {
         if let Some(tiers) = &self.tiers {
             self.baselines.save_if_due(tiers, at);
         }
+        let pipeline = &self.pipeline;
+        self.learned.save_if_due(at, || pipeline.learned());
         self.last_tick = Some(*report);
         let writing = Stopwatch::start();
         self.write_status(at, true);
@@ -588,6 +596,7 @@ impl Agent {
         if let Some(tiers) = &self.tiers {
             self.baselines.save(tiers, Timestamp::now());
         }
+        self.learned.save(Timestamp::now(), self.pipeline.learned());
         self.write_status(Timestamp::now(), false);
         info!(ticks = self.ticks, "the agent stopped");
     }
@@ -777,6 +786,7 @@ impl Agent {
             stopped_reason: self.stopped_reason.clone(),
             reload: (self.reload.status.attempts > 0).then(|| self.reload.status.clone()),
             history: self.tiers.as_ref().map(|tiers| self.baselines.report(tiers)),
+            calibration: self.learned.status(self.pipeline.calibration()),
             privacy: self.guard.status(),
             sampling: self.guard.sampling().snapshot(),
         }

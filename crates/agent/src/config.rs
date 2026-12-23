@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use sysora_collectors::{CollectorsSettings, OptionalKind};
 use sysora_event_engine::StoreLimits;
 use sysora_host::HostPaths;
-use sysora_observers::ObserversConfig;
+use sysora_observers::{HostCalibration, Hysteresis, LearnedEntry, ModelPolicy, ObserversConfig};
 use sysora_redact::{PrivacySettings, SamplingSettings};
 use sysora_trust::TrustSettings;
 
@@ -18,6 +18,7 @@ use crate::{
 };
 
 const MINIMUM_INTERVAL: Duration = Duration::from_secs(1);
+const MAX_COOLDOWN: Duration = Duration::from_secs(7 * 24 * 3_600);
 const LOG_LEVELS: [&str; 5] = ["error", "warn", "info", "debug", "trace"];
 
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -76,6 +77,65 @@ pub struct ModelsConfig {
     pub enabled: bool,
     pub dir: PathBuf,
     pub memory_budget_mb: u64,
+    pub calibration: CalibrationMode,
+    #[serde(with = "sysora_telemetry::duration::text")]
+    #[cfg_attr(feature = "schema", schemars(with = "String"))]
+    pub warmup: Duration,
+    pub host_quantile: f64,
+    pub host_margin: f64,
+    pub raise_after: u32,
+    pub clear_after: u32,
+    #[serde(with = "sysora_telemetry::duration::text")]
+    #[cfg_attr(feature = "schema", schemars(with = "String"))]
+    pub cooldown: Duration,
+    pub state: PathBuf,
+}
+
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CalibrationMode {
+    #[default]
+    Pack,
+    Host,
+}
+
+impl ModelsConfig {
+    pub fn host_calibration(&self, interval: Duration) -> Option<HostCalibration> {
+        (self.calibration == CalibrationMode::Host).then_some(HostCalibration {
+            warmup: self.warmup,
+            quantile: self.host_quantile,
+            margin: self.host_margin,
+            interval,
+        })
+    }
+
+    pub fn policy(&self, interval: Duration, learned: Vec<LearnedEntry>) -> ModelPolicy {
+        ModelPolicy {
+            hysteresis: Hysteresis::new(self.raise_after, self.clear_after),
+            cooldown: self.cooldown,
+            host: self.host_calibration(interval),
+            learned,
+        }
+    }
+
+    fn validate(&self, interval: Duration) -> Result<(), ConfigProblem> {
+        if self.raise_after == 0 || self.clear_after == 0 {
+            return Err(ConfigProblem::ModelPersistence);
+        }
+        if self.cooldown > MAX_COOLDOWN {
+            return Err(ConfigProblem::ModelCooldown);
+        }
+        if self.calibration == CalibrationMode::Host {
+            if let Some(host) = self.host_calibration(interval) {
+                host.validate().map_err(ConfigProblem::ModelCalibration)?;
+            }
+            if self.state.as_os_str().is_empty() {
+                return Err(ConfigProblem::EmptyModelState);
+            }
+        }
+        Ok(())
+    }
 }
 
 impl Default for ModelsConfig {
@@ -84,6 +144,14 @@ impl Default for ModelsConfig {
             enabled: true,
             dir: PathBuf::from("/usr/share/sysora/models"),
             memory_budget_mb: 100,
+            calibration: CalibrationMode::Pack,
+            warmup: Duration::from_secs(24 * 3_600),
+            host_quantile: 0.99,
+            host_margin: 1.0,
+            raise_after: 2,
+            clear_after: 3,
+            cooldown: Duration::ZERO,
+            state: PathBuf::from("/var/lib/sysora/model-state.json"),
         }
     }
 }
@@ -278,6 +346,7 @@ impl Config {
         if self.models.enabled && self.models.memory_budget_mb == 0 {
             return Err(ConfigProblem::NoModelBudget);
         }
+        self.models.validate(self.agent.interval)?;
         if self.recorder.enabled {
             if self.recorder.path.as_os_str().is_empty() {
                 return Err(ConfigProblem::EmptyRecorderPath);
