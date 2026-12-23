@@ -220,9 +220,17 @@
     "models": {
       "$ref": "#/$defs/ModelsConfig",
       "default": {
+        "calibration": "pack",
+        "clear_after": 3,
+        "cooldown": "0s",
         "dir": "/usr/share/sysora/models",
         "enabled": true,
-        "memory_budget_mb": 100
+        "host_margin": 1.0,
+        "host_quantile": 0.99,
+        "memory_budget_mb": 100,
+        "raise_after": 2,
+        "state": "/var/lib/sysora/model-state.json",
+        "warmup": "1d"
       }
     },
     "observers": {
@@ -552,6 +560,13 @@
         }
       },
       "additionalProperties": false
+    },
+    "CalibrationMode": {
+      "type": "string",
+      "enum": [
+        "pack",
+        "host"
+      ]
     },
     "CgroupSettings": {
       "type": "object",
@@ -1431,6 +1446,20 @@
     "ModelsConfig": {
       "type": "object",
       "properties": {
+        "calibration": {
+          "$ref": "#/$defs/CalibrationMode",
+          "default": "pack"
+        },
+        "clear_after": {
+          "type": "integer",
+          "format": "uint32",
+          "default": 3,
+          "minimum": 0
+        },
+        "cooldown": {
+          "type": "string",
+          "default": "0s"
+        },
         "dir": {
           "type": "string",
           "default": "/usr/share/sysora/models"
@@ -1439,11 +1468,35 @@
           "type": "boolean",
           "default": true
         },
+        "host_margin": {
+          "type": "number",
+          "format": "double",
+          "default": 1.0
+        },
+        "host_quantile": {
+          "type": "number",
+          "format": "double",
+          "default": 0.99
+        },
         "memory_budget_mb": {
           "type": "integer",
           "format": "uint64",
           "default": 100,
           "minimum": 0
+        },
+        "raise_after": {
+          "type": "integer",
+          "format": "uint32",
+          "default": 2,
+          "minimum": 0
+        },
+        "state": {
+          "type": "string",
+          "default": "/var/lib/sysora/model-state.json"
+        },
+        "warmup": {
+          "type": "string",
+          "default": "1d"
         }
       },
       "additionalProperties": false
