@@ -51,7 +51,7 @@ The v0.1 release line builds the per-host part of the first diagram, up to the s
 | Policy engine, typed tools, audit chain, harness, restricted executor | Built as libraries behind the `harness` feature, not wired into the agent. The executor has four actions with dry run and rollback, and nothing acts until the operator writes a policy file, see [security](security.md#built-so-far) | `crates/policy`, `crates/tool`, `crates/audit`, `crates/harness`, `crates/executor` |
 | Model providers and credential references | Built behind the `intelligence` feature: OpenAI-compatible endpoints, Ollama, Anthropic, Bedrock and a supervised GGUF server. No adapter ran against a real service | `crates/provider*`, `crates/secret`, `crates/intelligence` |
 | Code intelligence, sandbox, MCP | Built behind the `code`, `sandbox` and `mcp` features, see [sandbox](sandbox.md) | `crates/code`, `crates/sandbox`, `crates/mcp` |
-| Console, SDK | Conceptual | |
+| Console, SDK | Built. `sysora hub console` serves a read-only web view of one tenant on loopback or a Unix socket, see [the Console](console.md). `sysora-sdk` and `@sysora/sdk` are read-only clients of the Hub read API that page it and poll a change feed. The agent links none of them. The npm package is not published | `crates/console`, `crates/sdk`, `packages/sdk` |
 | Lab | `sysora-lab` injects the faults of a catalog of 22, 20 of them runnable on a laptop, with unprivileged mechanisms, on a host that is marked disposable, records each run and writes its fault timeline. Two older scripts remain. Two faults of the catalog cannot run on the development laptop, and the virtual machine environments are Conceptual | `crates/lab`, `bench`, `scripts` |
 | Bench | The benchmark definition, the baselines B0 to B3 and B7, the metrics, the report generator and the overhead check are built, and a short campaign on one laptop was run. No result exists for the held-out splits or for another host | `bench`, `crates/lab`, `ml/` |
 | Trained models beyond the first pack | The reference architectures, the versioned feature specification, the pack schema 2 and shadow mode are built, see [models](models.md). The SFT, QLoRA and DPO entry points exist and were tested only on tiny synthetic data, and the torch training never ran. No model beyond the first pack is trained | `ml/`, `crates/models` |
@@ -111,17 +111,17 @@ Sysora must work end to end **without Grafana, Prometheus, an OpenTelemetry Coll
 | Transport | OTLP, remote_write, Kafka | Sysora's own gRPC/Protobuf protocol over mTLS, with a bounded on-disk spool |
 | Storage | Prometheus TSDB, Loki, Elasticsearch | Agent: in-memory ring buffer + bounded spool. Hub: embedded store (SQLite for incidents and metadata, Parquet for evidence and rollups) |
 | Detection and alerting | Alertmanager rules, Grafana alerts | Micro-agents and statistical detectors on the host; deduplication and correlation in the Hub |
-| Dashboards | Grafana | **Sysora Console** served by the Hub, and the CLI (`sysora status`, `sysora incidents`) |
+| Dashboards | Grafana | The read-only **Sysora Console** (`sysora hub console`, one tenant, no live updates, no series), and the CLI (`sysora status`, `sysora incidents`). It replaces no dashboard tool, see [the Console](console.md) |
 | Notifications | Alertmanager | Webhooks, Slack, Teams and PagerDuty, optional and off by default; email is not supported |
 | Diagnosis | A human reading dashboards | Investigation orchestrator with typed read-only tools, plus an optional LLM |
 
 Notes:
 
 - The Hub receives **summaries and incident evidence, not the raw stream**, so an embedded store is a reasonable starting point. This must be validated by measurement; ClickHouse remains an optional upgrade for large scale.
-- The Console is proposed to be served from the Hub binary itself (static assets embedded), so there is nothing extra to deploy. This is a design intent, not a decision yet.
-- A read API on the Hub lets third parties build their own views if they want to. That is an option, never a dependency.
+- The Console is part of the same `sysora` binary as the Hub and runs as a separate process, `sysora hub console`, with its stylesheet embedded, so there is nothing extra to install. It is not served by the listeners of the Hub, because those have no authentication of their own for a browser, see [ADR 0071](adr/0071-the-console-is-a-server-rendered-read-only-view-over-the-sdk.md).
+- A read API on the Hub lets third parties build their own views if they want to. That is an option, never a dependency. The Rust and Node SDKs are clients of it, see [ADR 0070](adr/0070-a-read-only-sdk-of-the-hub-read-api.md) and [ADR 0072](adr/0072-the-npm-sdk-checks-the-pinned-hub-after-the-handshake.md).
 
-Optional integrations, never required and not part of the MVP: OTLP ingest of traces and exceptions, SDKs, webhooks, ClickHouse / Arrow / Kafka at large scale.
+Optional integrations, never required and not part of the MVP: OTLP ingest of traces and exceptions, webhooks, ClickHouse / Arrow / Kafka at large scale. The read-only SDKs exist, see above.
 
 Status: the default agent has the agent column of this table, from procfs, sysfs, cgroups v2 and PSI. It does not read journald, has no eBPF and no D-Bus, and its command-line views are `sysora status`, `incidents`, `diagnose`, `snapshot` and `doctor`. Records go to stdout or to a rotating file. The transport, the spool and the Hub exist behind the `uplink` and `hub` features, see [the Hub](hub.md), and the rest of the table is Conceptual.
 
@@ -186,7 +186,7 @@ Where the policy engine is enforced (Hub only, host only, or both) is an **open 
 | **Sysora Hub** | Gateway, cross-host correlation, investigation orchestration. | Partly built behind the `hub` feature: the transport, the store, the local and the operator read APIs, notifications and OpenTelemetry export. Correlation and investigation orchestration are Conceptual. |
 | **Sysora Lab** | Isolated, reproducible fault-injection environment that produces labeled data. | Partly built: `sysora-lab` injects 20 faults of a catalog of 22 with unprivileged mechanisms on a host that is marked disposable, and records labeled runs. Two scripts remain. The virtual machine environments are Conceptual. |
 | **Sysora Bench** | Benchmark suite and methodology. | Partly built: the definition, five baselines, the metrics and the report exist and one laptop campaign was run, see [bench.md](bench.md). The held-out splits and other hosts are Conceptual. |
-| **Sysora SDK / Console** | Subscribe to predictions and incidents; inspect evidence, risk, action and before/after history. | Conceptual. |
+| **Sysora SDK / Console** | Subscribe to predictions and incidents; inspect evidence, risk, action and before/after history. | Partly built: the SDKs and the Console read hosts, incidents and case files, and the SDKs poll a change feed of incidents. They read only. Predictions, series, action history and before/after are not available to them because the Hub holds none, and nothing subscribes by stream. |
 
 Models, and which of them run on hosts versus centrally, are described in [models.md](models.md). How a model runs as an observer is in [observers.md](observers.md) and in [ADR 0007](adr/0007-models-and-detectors-as-observers.md).
 
