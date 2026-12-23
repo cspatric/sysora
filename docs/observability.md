@@ -515,7 +515,7 @@ A reload leaves these counters and the counters of observers and sinks that were
 
 ### Model scores
 
-A loaded model publishes one series, `model.score`, with the label `model=<id>`. It is a gauge with the unit `ratio`, between 0 and 1. It is not produced by a collector: the model observer adds it after the detectors have run, so rules see it in the next round. See [The `model.score` series](observers.md#the-modelscore-series).
+A loaded model publishes one series, `model.score`, with the label `model=<id>`. It is a gauge with the unit `ratio`, between 0 and 1. It is not produced by a collector: the model observer adds it after the detectors have run, so rules see it in the next round. See [The `model.score` series](observers.md#the-modelscore-series). With `models.calibration = "host"` the observer also learns what the score of each output looks like on this host, holds its findings back while it does, and the status shows the learned quantile next to the pack threshold, see [Calibrating a model per host](observers.md#calibrating-a-model-per-host).
 
 ## Limits of what can be seen
 
@@ -567,7 +567,7 @@ What exists in v0.1:
 | Median and MAD, change-point detection | Implemented: the anomaly detector uses the median and the MAD, and the shift detector is a CUSUM. |
 | Trend | Implemented: the forecast detector fits a least-squares line and estimates when a limit is reached. |
 | Compact models | Implemented as a loader and an observer. The `sysora-trained` pack ships three Nano models, with Lab evidence only. |
-| Approximate histograms and quantiles, EWMA | Conceptual. |
+| Approximate histograms and quantiles, EWMA | Implemented as two primitives in `sysora-event-engine` ([`stats`](../crates/event-engine/README.md#statistics)): `Ewma`, an average with a half-life that weighs the past by elapsed time, and `QuantileSketch`, a log-bucketed sketch with a fixed relative error (1% by default) and a hard bound on its buckets that merges exactly. Threshold rules use the first as `signal = "ewma"` and compute `signal = "quantile"` exactly over the window ([configuration](configuration.md#threshold-rules)); the sketch backs the [per-host calibration of model scores](observers.md#calibrating-a-model-per-host). Histograms of metric values are not built. |
 
 History is a ring buffer per series, 360 points by default. At the default interval that is one hour (`store.capacity_per_series`). References to evidence and event priority are Conceptual. Loss is counted in `agent.samples_rejected_total` and `agent.sink_errors_total`.
 
