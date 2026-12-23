@@ -299,7 +299,7 @@ impl ModelObserver {
                     effective_warning,
                     effective_critical,
                     can_alert: plan.thresholds.is_some()
-                        && (!learned || effective_warning.is_some_and(|limit| limit <= 1.0)),
+                        && (!learned || effective_warning.is_some_and(|limit| limit < 1.0)),
                     held_back: baseline.held_back,
                 }
             })
@@ -417,9 +417,9 @@ fn judge(
         }
         return (None, None);
     };
-    let kept = if score >= thresholds.critical.max(gate) {
+    let kept = if score > gate && score >= thresholds.critical {
         Some(Severity::Critical)
-    } else if score >= thresholds.warning.max(gate) {
+    } else if score > gate && score >= thresholds.warning {
         Some(Severity::Warning)
     } else {
         None

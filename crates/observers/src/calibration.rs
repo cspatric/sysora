@@ -16,11 +16,16 @@ pub const STEP_CAP_ROUNDS: u32 = 6;
 pub const MIN_WARMUP: Duration = Duration::from_secs(60);
 pub const MAX_WARMUP: Duration = Duration::from_secs(30 * 24 * 3_600);
 pub const MAX_MARGIN: f64 = 10.0;
+pub const MIN_WARMUP_ROUNDS: u32 = 40;
 
 #[derive(Clone, Debug, Error, PartialEq, Eq)]
 pub enum CalibrationProblem {
     #[error("the warm-up must be between 1m and 30d")]
     Warmup,
+    #[error(
+        "the warm-up must cover at least {MIN_WARMUP_ROUNDS} rounds, so each quarter holds enough readings"
+    )]
+    WarmupShort,
     #[error("the host quantile must be above 0.5 and below 1")]
     Quantile,
     #[error("the margin must be between 1 and 10")]
@@ -39,6 +44,9 @@ impl HostCalibration {
     pub fn validate(&self) -> Result<(), CalibrationProblem> {
         if self.warmup < MIN_WARMUP || self.warmup > MAX_WARMUP {
             return Err(CalibrationProblem::Warmup);
+        }
+        if self.warmup < self.interval.saturating_mul(MIN_WARMUP_ROUNDS) {
+            return Err(CalibrationProblem::WarmupShort);
         }
         if !(self.quantile > 0.5 && self.quantile < 1.0) {
             return Err(CalibrationProblem::Quantile);
@@ -240,20 +248,23 @@ impl OutputBaseline {
             self.observations = self.observations.saturating_add(1);
         }
         if self.progress_ms >= warmup {
-            self.finish(config.quantile);
+            self.finish(config.quantile, self.progress_ms >= warmup.saturating_mul(2));
         }
     }
 
-    fn finish(&mut self, quantile: f64) {
+    fn finish(&mut self, quantile: f64, extended: bool) {
         let usable: Vec<f64> = self
             .chunks
             .iter()
             .filter(|sketch| {
                 sketch.count() >= MIN_CHUNK_OBSERVATIONS && sketch.guaranteed(quantile)
             })
-            .filter_map(|sketch| sketch.quantile(quantile))
+            .filter_map(|sketch| {
+                let estimate = sketch.quantile(quantile)?;
+                Some((estimate * (1.0 + SKETCH_RELATIVE_ERROR)).min(sketch.max()?))
+            })
             .collect();
-        if usable.len() < 2 {
+        if usable.len() < if extended { 1 } else { 2 } {
             return;
         }
         self.learned = usable.into_iter().reduce(f64::min);
@@ -341,6 +352,29 @@ mod tests {
         assert_eq!(bad.validate(), Err(CalibrationProblem::Margin));
         bad.margin = f64::NAN;
         assert_eq!(bad.validate(), Err(CalibrationProblem::Margin));
+    }
+
+    #[test]
+    fn a_warmup_too_short_for_the_interval_is_refused() {
+        let mut short = config(300);
+        short.interval = Duration::from_secs(10);
+        assert_eq!(short.validate(), Err(CalibrationProblem::WarmupShort));
+        short.warmup = Duration::from_secs(400);
+        assert_eq!(short.validate(), Ok(()));
+    }
+
+    #[test]
+    fn a_warmup_whose_quarters_stay_empty_finishes_at_twice_its_length() {
+        let config = config(1_000);
+        let mut baseline = OutputBaseline::new("k".to_owned());
+        baseline.feed(at(0), 0.3, &config);
+        for index in 1..=3 {
+            baseline.feed(at(index * 10), 0.3, &config);
+        }
+        for index in 0..60 {
+            baseline.feed(at(40 + index * 60), 0.3, &config);
+        }
+        assert_eq!(baseline.state(), CalibrationState::Learned);
     }
 
     #[test]
