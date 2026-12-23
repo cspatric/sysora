@@ -249,9 +249,84 @@ It is the same host, the same two faults and five runs of each. The rule was cha
 
 Not done yet: repeat the campaign on a host with no other work, and count incidents and not findings.
 
+## Replaying recordings with host calibration
+
+[Host calibration](observers.md#calibrating-a-model-per-host) was replayed on two recordings of a real server, with the agent code itself and not a copy of its logic. Nothing in this section is a test of the feature on faults with a known cause: the recordings have no labels for findings, so every count below is a count of findings and of rounds, and none says whether a finding was true.
+
+### The recordings
+
+| | Recording A | Recording B |
+| --- | --- | --- |
+| Length | 27.36 h, 9,852 rounds at 10 s | 50.49 h, 18,176 rounds at 10 s |
+| Source | trace files written by the agent | trace files of an agent running `0.1.0-alpha.3` with the trained pack |
+| Rounds with an OOM-kill counter increase | 142, a median of 10 minutes apart, two gaps over 30 minutes | 0 |
+| Memory used | under 50% in about 89% of the rounds, at most 70.5% | under 50% in about 99.7% of the rounds, at most 68.5% |
+| Models that could be evaluated | `nano-memory`; the CPU and I/O models had insufficient history in every round | `nano-cpu`, `nano-io`, `nano-memory` |
+
+The files stay outside the repository and are never printed. Replaying the pack alone on recording B in the same window as the production records reproduces them exactly: 165 findings raised by `nano-cpu`, 1 by `nano-io` and 60 by `nano-memory`.
+
+The Lab traces at a one second interval could not serve as a sanity check. The shipped pack declares an interval of 10 s, the agent refuses a model whose interval differs, and no model observer was evaluated on them. The mechanics are covered by synthetic tests only.
+
+### How to repeat it
+
+The study is `crates/agent/tests/calibration_eval.rs`, three tests marked `#[ignore]` so that no gate runs them. It chains the trace files of a recording in order, replays them through the agent with the pack in `models/sysora-trained`, and prints aggregates.
+
+```sh
+SYSORA_EVAL_TRACES=/path/trace.jsonl.1:/path/trace.jsonl \
+SYSORA_EVAL_WARMUPS=6h,12h SYSORA_EVAL_QUANTILES=0.9,0.99 SYSORA_EVAL_MARGINS=1.0 \
+SYSORA_EVAL_LABEL=recording-a \
+cargo test -p sysora-agent --test calibration_eval -- --ignored --nocapture evaluate
+```
+
+The filter `evaluate` runs the replay arms, `count_the_findings` counts the findings that the production records hold, and `compare_a_frozen` compares a frozen baseline with a rolling one on the scores of the recording. `SYSORA_EVAL_RECORDS`, `SYSORA_EVAL_PACK` and the keys above are read from the environment. The outputs of the runs below were kept outside the repository.
+
+### Recording A: a server with an OOM kill about every ten minutes
+
+Only `nano-memory` was evaluated. Its score has a median of 0.016, a 90th percentile of 0.928, a 99th of 0.996 and a maximum of 1.000. A finding is counted as covering an OOM round when it is open at that round.
+
+| Arm | Findings raised | Per hour | Raised with memory under 50% | Open share of the time | OOM rounds covered by a model finding | Held back in warm-up |
+| --- | --- | --- | --- | --- | --- | --- |
+| Pack, whole run | 55 | 2.01 | 50 (90.9%) | 1.8% | 54 of 142 | 0 |
+| Pack, after 6 h | 46 | 2.15 | 42 (91.3%) | 2.0% | 44 of 103 | 0 |
+| Host 6 h, quantile 0.9, margin 1.0 | 45 | not computed | 41 | 1.9% | 43 of 103 | 56 |
+| Host 6 h, quantile 0.99, margin 1.0 | 4 | 0.19 | 3 | 0.2% | 3 of 103 | 190 |
+| Host 6 h, quantile 0.9, margin 1.1 | 0 | 0 | 0 | 0 | 0 of 103 | 224 |
+| Pack, after 12 h | 32 | 2.08 | 28 | 1.9% | 32 of 68 | 0 |
+| Host 12 h, quantile 0.9 | 32 | not computed | not computed | not computed | 32 of 68 | not computed |
+| Host 12 h, quantile 0.99 | 1 | not computed | 0 | not computed | 1 of 68 | not computed |
+
+- **The server has a chronic incident, so the warm-up learned it as normal.** An OOM kill about every ten minutes falls in every quarter of any warm-up. The learned limit at quantile 0.99 was 0.997 after 6 h and 0.998 after 12 h, which is where the score of the incident already is. This is the case that [ADR 0074](adr/0074-an-incident-in-the-warm-up-is-not-learned-and-the-baseline-is-frozen.md) says the design cannot handle.
+- **Host calibration at quantile 0.99 muted the model on this recording, and with it the findings that overlapped real OOM rounds.** It raised 4 findings where the pack raised 46 in the same period, and covered 3 OOM rounds of 103 where the pack covered 44.
+- **The pack's overlap with the OOM rounds is weak evidence.** The chance of a finding covering an OOM round, at 2.15 findings an hour of about 10.6 minutes each, would be about 32%; the pack measured 43%. Host calibration at quantile 0.99 is at chance. With margin 1.1 and quantile 0.9 the limit is above 1, a score cannot reach it, and the model cannot raise a finding; the agent reports that output as unable to alert.
+- **Memory used under 50% does not separate anything here.** About 89% of the rounds are under 50%, and the container that was killed is a cgroup problem that the host memory figure does not show.
+
+The counterfactual compares rounds at or above the pack's warning level of 0.99 with the rounds above a frozen host limit and above a rolling one, on the scores alone. After 6 h there were 168 such rounds for the pack; the frozen limit at quantile 0.9 (0.907) gave 168 and the rolling one 168; at quantile 0.99 the frozen limit (0.992) gave 142 and the rolling one 149. After 12 h the pack had 109; quantile 0.9 gave 109 both ways, and at quantile 0.99 the frozen limit (0.996) gave 48 and the rolling one 103.
+
+### Recording B: a quiet server with no OOM kill
+
+With the pack alone, the whole run raised 226 findings, 4.48 an hour, all with memory under 50%, and findings were open for 28.1% of the run: 36.8% after 12 h and 46.3% after 24 h. The scores of `nano-cpu` have a median of 0.157, a 90th percentile of 0.833 and a 99th of 0.974; `nano-io` a median of 0.003 and a maximum of 0.877; `nano-memory` a median of 0.004 and a 99th percentile of 0.994.
+
+| Arm | `nano-cpu` | `nano-io` | `nano-memory` | Total |
+| --- | --- | --- | --- | --- |
+| Pack, after 12 h | 165 | 1 | 57 | 223 |
+| Host 12 h, quantile 0.9 or 0.99, margin 1.0 | no change | no change | no change | 223 |
+| Pack, after 24 h | 143 | 1 | 49 | 193 |
+| Host 24 h | 142 | 1 | 49 | 192 |
+
+- **Host calibration removed almost nothing.** The learned limits after 12 h were 0.138 and 0.202 for `nano-cpu`, 0.0029 and 0.0055 for `nano-io` and 0.835 and 0.980 for `nano-memory` at the two quantiles. They are below the pack's thresholds, and a finding needs both, so the pack decides.
+- **The share of time with an open finding is the figure that matters on this server, and calibration did not reduce it.** 36.8% after 12 h is a model alerting most of the day; the recording gives no way to say that this is wrong, and it gives no way to say that it is right.
+- **The score regime shifts after the first day.** The counterfactual on `nano-cpu` shows it. The pack's warning is 0.5. After 12 h there were 4,242 rounds at or above it, a frozen limit gave 4,242, and a rolling one gave 3,354 at quantile 0.9 and 2,823 at quantile 0.99, which is 21% and 33% fewer. After 24 h it was 3,664, 3,664, and 3,403 and 2,822. For `nano-memory` (warning 0.99) after 12 h it was 261, 261, and 261 and 219; after 24 h 218, 218, and 218 and 217. For `nano-io` it was 6 in every arm. A baseline learned in the first day and frozen cannot absorb a change after it, and only a baseline that keeps being refreshed would. A refreshed baseline is not built as product behavior; these numbers were counted offline on the scores.
+
+### What this does and does not show
+
+- **No benefit was measured.** Calibration at quantile 0.9 changed nothing on either recording, and at quantile 0.99 it muted the one model on recording A that could be checked against OOM rounds. The defaults of the host settings are not tuned, because no setting that helps was found. The pack calibration stays the default.
+- **Not answered:** which findings were true or false, since no ground truth exists; whether host calibration covers real incidents on recording B, which has none; an incident that begins inside a warm-up and ends, since neither recording has one; the CPU and I/O models on recording A, whose series are absent; the pooled sketch against the minimum over quarters, which was not built and not measured; and the cost of a rolling baseline in the agent.
+- **A recording is one server.** Two recordings of one machine, 27 h and 50 h long, are not a sample of hosts.
+
 ## What is not built
 
 - Scoring by incident, so that one disturbance counts once.
+- A baseline that is refreshed after the warm-up, and any recording that shows host calibration helping. See [replaying recordings with host calibration](#replaying-recordings-with-host-calibration).
 - The metrics of diagnosis, culprit and mechanism. B6 has an interface and an evaluation hook, and no reasoner is bundled.
 - B4, the foundation model, beyond its interface and hook, and B5, which is not built. No number exists for either.
 - The environments that are virtual machines, the validation and sealed workloads, and any result on them. See [the Bench](bench.md).
