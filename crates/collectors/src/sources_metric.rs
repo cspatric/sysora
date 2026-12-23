@@ -18,6 +18,15 @@ define_metrics! {
     SYSTEMD_UNIT_FAILED = gauge("systemd.unit_failed", Count);
     SYSTEMD_UNIT_AGE_SECONDS = gauge("systemd.unit_age_seconds", Seconds);
 
+    NET_TCP_DIAG_SOCKETS = gauge("net.tcp_diag_sockets", Count);
+    NET_TCP_DIAG_RECV_QUEUE_BYTES = gauge("net.tcp_diag_recv_queue_bytes", Bytes);
+    NET_TCP_DIAG_SEND_QUEUE_BYTES = gauge("net.tcp_diag_send_queue_bytes", Bytes);
+    NET_TCP_DIAG_RECV_QUEUE_MAX_BYTES = gauge("net.tcp_diag_recv_queue_max_bytes", Bytes);
+    NET_TCP_DIAG_SEND_QUEUE_MAX_BYTES = gauge("net.tcp_diag_send_queue_max_bytes", Bytes);
+    NET_TCP_DIAG_LISTEN_QUEUES_FULL = gauge("net.tcp_diag_listen_queues_full", Count);
+    NET_TCP_DIAG_RETRANSMITTING_SOCKETS = gauge("net.tcp_diag_retransmitting_sockets", Count);
+    NET_TCP_DIAG_DROPPED_TOTAL = counter("net.tcp_diag_dropped_total", Count);
+
     JOURNAL_ENTRIES_TOTAL = counter("journal.entries_total", Count);
     JOURNAL_ENTRIES_PER_SECOND = gauge("journal.entries_per_second", CountPerSecond);
     JOURNAL_UNIT_ENTRIES_TOTAL = counter("journal.unit_entries_total", Count);

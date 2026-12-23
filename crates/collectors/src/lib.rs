@@ -45,6 +45,7 @@ mod rate;
 mod scan;
 mod set;
 mod settings;
+mod sock_diag;
 mod sockets;
 mod sources_metric;
 mod systemd_units;
@@ -96,6 +97,7 @@ pub use set::{
     CollectorSet, CollectorStatus, Discontinuity,
 };
 pub use settings::{CollectorKind, CollectorsSettings, OptionalKind};
+pub use sock_diag::{SockDiagCollector, SockDiagSettings};
 pub use sockets::SocketsCollector;
 #[cfg(feature = "dbus")]
 pub use systemd_units::SystemdUnitsCollector;

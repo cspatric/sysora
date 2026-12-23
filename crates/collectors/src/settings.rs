@@ -11,9 +11,9 @@ use crate::{
     HardwareCollector, HttpChecksCollector, HttpChecksSettings, JournalSettings,
     KernelLogCollector, KernelLogSettings, LimitsCollector, LoadCollector, MemoryCollector,
     MemoryDepthCollector, NetworkCollector, NetworkDepthCollector, NetworkSettings,
-    PressureCollector, ProcessCollector, ProcessSettings, RaidCollector, SocketsCollector,
-    SystemdUnitsSettings, TcpCollector, UnitsCollector, UnitsSettings, UptimeCollector,
-    VmstatCollector,
+    PressureCollector, ProcessCollector, ProcessSettings, RaidCollector, SockDiagCollector,
+    SockDiagSettings, SocketsCollector, SystemdUnitsSettings, TcpCollector, UnitsCollector,
+    UnitsSettings, UptimeCollector, VmstatCollector,
 };
 
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -95,10 +95,11 @@ pub enum OptionalKind {
     GitChanges,
     SystemdUnits,
     Journal,
+    SockDiag,
 }
 
 impl OptionalKind {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::MemoryDepth,
         Self::CpuCores,
         Self::DiskDepth,
@@ -113,6 +114,7 @@ impl OptionalKind {
         Self::GitChanges,
         Self::SystemdUnits,
         Self::Journal,
+        Self::SockDiag,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -131,6 +133,7 @@ impl OptionalKind {
             Self::GitChanges => "git-changes",
             Self::SystemdUnits => "systemd-units",
             Self::Journal => "journal",
+            Self::SockDiag => "sock-diag",
         }
     }
 
@@ -152,6 +155,7 @@ impl OptionalKind {
             | Self::Hardware
             | Self::HttpChecks
             | Self::GitChanges => CostClass::C1,
+            Self::SockDiag => CostClass::C2,
             Self::SystemdUnits | Self::Journal => CostClass::C3,
         }
     }
@@ -178,6 +182,7 @@ pub struct CollectorsSettings {
     pub units: UnitsSettings,
     pub systemd_units: SystemdUnitsSettings,
     pub journal: JournalSettings,
+    pub sock_diag: SockDiagSettings,
     pub http_checks: HttpChecksSettings,
     pub git: GitSettings,
     pub process: ProcessSettings,
@@ -197,6 +202,7 @@ impl Default for CollectorsSettings {
             units: UnitsSettings::default(),
             systemd_units: SystemdUnitsSettings::default(),
             journal: JournalSettings::default(),
+            sock_diag: SockDiagSettings::default(),
             http_checks: HttpChecksSettings::default(),
             git: GitSettings::default(),
             process: ProcessSettings::default(),
@@ -243,6 +249,7 @@ impl CollectorsSettings {
             OptionalKind::GitChanges => Box::new(GitChangesCollector::new(self.git.clone())),
             OptionalKind::SystemdUnits => crate::systemd_units::build(&self.systemd_units),
             OptionalKind::Journal => crate::journal::build(&self.journal),
+            OptionalKind::SockDiag => Box::new(SockDiagCollector::new(self.sock_diag.clone())),
         }
     }
 
