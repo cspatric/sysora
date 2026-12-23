@@ -45,6 +45,7 @@ These describe what exists and are checked against the code.
 - [Datasets](datasets.md) and [Language model training](lm-training.md) — data cards, trajectories and gates, and the entry points to train a language model, with what was never run.
 - [The Lab and the Bench](bench.md) — the fault catalog, the baselines, the metrics and the first campaign.
 - [The Hub](hub.md) — the protocol, enrollment, the store and the read API, behind the `hub` and `uplink` features.
+- [The Console](console.md) — the read-only web view of one tenant, its limits, its security controls and its measurements, and the SDKs it reads through.
 - [Sandbox, code and MCP tooling](sandbox.md) — the isolation tiers and the escape tests, with the code and MCP crates.
 - [Deployment](deployment.md) — systemd, Docker and Kubernetes, health probes, sizing and the security trade-offs of host mounts.
 - [Releasing](releasing.md) — how a version goes from `main` to GitHub, `ghcr.io` and npm, and what cannot be undone.
