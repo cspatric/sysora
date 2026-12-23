@@ -198,7 +198,7 @@ fn timespec(wait: Duration) -> Timespec {
     }
 }
 
-fn wait_for(
+pub(crate) fn wait_for(
     descriptor: &impl std::os::fd::AsFd,
     flags: PollFlags,
     timeout: Duration,

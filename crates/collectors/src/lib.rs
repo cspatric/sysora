@@ -54,6 +54,7 @@ mod units;
 mod uptime;
 mod vmstat;
 pub mod watch;
+mod watch_netlink;
 
 #[cfg(test)]
 mod testing;
@@ -106,3 +107,6 @@ pub use tcp::TcpCollector;
 pub use units::{UnitsCollector, UnitsSettings};
 pub use uptime::UptimeCollector;
 pub use vmstat::VmstatCollector;
+pub use watch_netlink::{
+    NetlinkSource, RTMGRP_IPV4_ROUTE, RTMGRP_IPV6_ROUTE, RTMGRP_LINK, netlink_sources,
+};
