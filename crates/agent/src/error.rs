@@ -28,6 +28,14 @@ pub enum ConfigProblem {
     EmptyStatusPath,
     #[error("models.memory_budget_mb must be greater than zero")]
     NoModelBudget,
+    #[error("models.raise_after and models.clear_after must be at least 1")]
+    ModelPersistence,
+    #[error("models.cooldown must be at most 7d")]
+    ModelCooldown,
+    #[error("models.state is empty")]
+    EmptyModelState,
+    #[error("models.calibration = \"host\": {0}")]
+    ModelCalibration(sysora_observers::CalibrationProblem),
     #[error("recorder.path is empty")]
     EmptyRecorderPath,
     #[error("recorder.max_bytes must be greater than zero")]

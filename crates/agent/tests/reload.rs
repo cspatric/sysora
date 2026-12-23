@@ -69,7 +69,12 @@ fn names(agent: &Agent, round: u64) -> Vec<String> {
 
 fn with_models(config: Config, pack: &Path) -> Config {
     Config {
-        models: ModelsConfig { enabled: true, dir: pack.to_path_buf(), memory_budget_mb: 100 },
+        models: ModelsConfig {
+            enabled: true,
+            dir: pack.to_path_buf(),
+            memory_budget_mb: 100,
+            ..ModelsConfig::default()
+        },
         ..config
     }
 }

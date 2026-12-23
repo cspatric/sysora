@@ -17,6 +17,8 @@ samples ──▶ SeriesStore ──▶ Pipeline ──▶ findings ──▶ In
 - The `Pipeline` isolates observers. A panic is caught, reported as a `Fault`, and after three in a row the observer is disabled and the findings it had open are cleared, so one faulty model cannot take the agent down.
 - `IncidentTracker` groups concurrent findings of the same domain (memory, cpu, storage, network, kernel, container, agent, other) into one incident that stays open through short recoveries.
 - A `ModelObserver` also publishes its score as the `model.score` series, so thresholds, forecasts and other observers can watch a model like any other metric.
+- A threshold rule can read `signal = "ewma"`, a time-weighted moving average with a `half_life`, or `signal = "quantile"`, an exact quantile of the retained points of a `window`; both are evaluated inside the uninterrupted segment of the series and skip the round while the history is too short.
+- A `ModelObserver` can calibrate itself to its host (`HostCalibration`, opt-in): during a warm-up it keeps four bounded quantile sketches of its score, learns the lowest of their quantiles as a limit, freezes it, and from then on raises a finding only when the score is above both the limit and the pack threshold. `ObserversConfig::pipeline_with` takes a `ModelPolicy` (hysteresis, cooldown, calibration, restored state) and returns the `Restored` count; `Pipeline::calibration` and `Pipeline::learned` report the state to save. `pipeline` keeps the default behavior. See [per-host calibration](../../docs/observers.md#calibrating-a-model-per-host).
 
 ```rust
 use sysora_event_engine::{SeriesStore, StoreLimits};

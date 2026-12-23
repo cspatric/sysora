@@ -1,14 +1,16 @@
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use sysora_event_engine::{Freshness, Series};
 
 use crate::episodes::{Episodes, Hysteresis};
-use crate::format::number;
+use crate::format::{duration, number};
 use crate::rule::{
     Evaluation, Origin, Rule, RuleProblem, Selector, Skip, Span, check_finite, check_hysteresis,
     check_identity, default_clear_after, default_raise_after, observe_window, run_rule,
 };
+use crate::statistic::{Computed, default_ewma_window, ewma_of, optional_duration, quantile_of};
 use crate::{Domain, Observer, Output, Severity, Update};
 
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -19,6 +21,22 @@ pub enum Signal {
     Latest,
     Delta,
     Onset,
+    Ewma,
+    Quantile,
+}
+
+const VALID_SIGNALS: &str = "latest, delta, onset, ewma, quantile";
+
+impl Signal {
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Latest => "latest",
+            Self::Delta => "delta",
+            Self::Onset => "onset",
+            Self::Ewma => "ewma",
+            Self::Quantile => "quantile",
+        }
+    }
 }
 
 struct Observation {
@@ -49,7 +67,9 @@ impl Signal {
                 let (previous, latest, span) = last_two(series, freshness)?;
                 Ok(Observation { value: latest, previous: Some(previous), latest: None, span })
             }
-            (Self::Latest | Self::Onset, _) => newest(series, freshness),
+            (Self::Latest | Self::Onset | Self::Ewma | Self::Quantile, _) => {
+                newest(series, freshness)
+            }
         }
     }
 }
@@ -119,6 +139,14 @@ pub struct ThresholdRule {
     pub domain: Domain,
     #[serde(default)]
     pub signal: Signal,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "optional_duration")]
+    #[cfg_attr(feature = "schema", schemars(with = "Option<String>"))]
+    pub half_life: Option<Duration>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quantile: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "optional_duration")]
+    #[cfg_attr(feature = "schema", schemars(with = "Option<String>"))]
+    pub window: Option<Duration>,
     pub comparison: Comparison,
     #[serde(default)]
     pub warning: Option<f64>,
@@ -145,6 +173,9 @@ impl ThresholdRule {
             labels: BTreeMap::new(),
             domain,
             signal: Signal::Latest,
+            half_life: None,
+            quantile: None,
+            window: None,
             comparison,
             warning: None,
             critical: None,
@@ -184,6 +215,22 @@ impl ThresholdRule {
     }
 
     #[must_use]
+    pub fn on_ewma(mut self, half_life: Duration, window: Option<Duration>) -> Self {
+        self.signal = Signal::Ewma;
+        self.half_life = Some(half_life);
+        self.window = window;
+        self
+    }
+
+    #[must_use]
+    pub fn on_quantile(mut self, quantile: f64, window: Duration) -> Self {
+        self.signal = Signal::Quantile;
+        self.quantile = Some(quantile);
+        self.window = Some(window);
+        self
+    }
+
+    #[must_use]
     pub fn sustain(mut self, raise_after: u32, clear_after: u32) -> Self {
         self.raise_after = raise_after;
         self.clear_after = clear_after;
@@ -207,7 +254,58 @@ impl ThresholdRule {
         }
     }
 
+    fn evaluate_statistic(&self, series: &Series, freshness: Freshness) -> Evaluation {
+        let (computed, wording, parameters) = if self.signal == Signal::Ewma {
+            let (Some(half_life), window) = (self.half_life, self.window) else {
+                return Evaluation::skipped(Skip::Unavailable);
+            };
+            let window = window.unwrap_or_else(|| default_ewma_window(half_life));
+            let computed = ewma_of(series, freshness, half_life, window);
+            let wording = format!(
+                "over {} (half-life {})",
+                duration(window.as_secs_f64()),
+                duration(half_life.as_secs_f64())
+            );
+            (
+                computed,
+                ("a moving average of", wording),
+                vec![("half_life_seconds", half_life.as_secs_f64())],
+            )
+        } else {
+            let (Some(quantile), Some(window)) = (self.quantile, self.window) else {
+                return Evaluation::skipped(Skip::Unavailable);
+            };
+            let computed = quantile_of(series, freshness, quantile, window);
+            let wording =
+                format!("over {} (quantile {})", duration(window.as_secs_f64()), number(quantile));
+            (computed, ("a quantile of", wording), vec![("quantile", quantile)])
+        };
+        let Computed { value, latest, window, window_seconds } = match computed {
+            Ok(computed) => computed,
+            Err(skip) => return Evaluation::skipped(skip),
+        };
+        let severity = self.severity_for(value);
+        let reading = format!("has {} {} {}", wording.0, number(value), wording.1);
+        let detail = match severity.and_then(|severity| self.limit_for(severity)) {
+            Some(limit) => format!("{reading} ({} {})", self.comparison.word(), number(limit)),
+            None => reading,
+        };
+        let mut evidence = vec![("value", value), ("latest", latest)];
+        if let Some(limit) = severity.and_then(|severity| self.limit_for(severity)) {
+            evidence.push(("threshold", limit));
+        }
+        evidence.extend(parameters);
+        evidence.push(("window_seconds", window_seconds));
+        #[allow(clippy::cast_precision_loss)]
+        evidence.push(("points", window.len() as f64));
+        let span = Span::observed(series, &window);
+        Evaluation::new(severity, detail, &evidence).within(span)
+    }
+
     fn evaluate(&self, series: &Series, freshness: Freshness, active: bool) -> Evaluation {
+        if matches!(self.signal, Signal::Ewma | Signal::Quantile) {
+            return self.evaluate_statistic(series, freshness);
+        }
         let observation = match self.signal.read(series, freshness, active) {
             Ok(observation) => observation,
             Err(skip) => return Evaluation::skipped(skip),
@@ -241,6 +339,57 @@ impl ThresholdRule {
     }
 }
 
+impl ThresholdRule {
+    fn check_statistic(&self) -> Result<(), RuleProblem> {
+        let signal = self.signal;
+        let keys = [
+            ("half_life", self.half_life.is_some(), Signal::Ewma),
+            ("quantile", self.quantile.is_some(), Signal::Quantile),
+        ];
+        for (key, present, owner) in keys {
+            if present && signal != owner {
+                return Err(RuleProblem::ForeignKey {
+                    key,
+                    signal: signal.name(),
+                    belongs_to: owner.name(),
+                    valid: VALID_SIGNALS,
+                });
+            }
+            if !present && signal == owner {
+                return Err(RuleProblem::MissingKey { key, signal: signal.name() });
+            }
+        }
+        if self.window.is_some() && !matches!(signal, Signal::Ewma | Signal::Quantile) {
+            return Err(RuleProblem::ForeignKey {
+                key: "window",
+                signal: signal.name(),
+                belongs_to: "ewma or quantile",
+                valid: VALID_SIGNALS,
+            });
+        }
+        if signal == Signal::Quantile && self.window.is_none() {
+            return Err(RuleProblem::MissingKey { key: "window", signal: signal.name() });
+        }
+        if let Some(quantile) = self.quantile
+            && !(quantile > 0.0 && quantile < 1.0)
+        {
+            return Err(RuleProblem::Quantile);
+        }
+        if let Some(window) = self.window
+            && window.is_zero()
+        {
+            return Err(RuleProblem::NotPositive { field: "window" });
+        }
+        if let Some(half_life) = self.half_life {
+            sysora_event_engine::Ewma::new(half_life).map_err(|_| RuleProblem::HalfLife)?;
+            if self.window.is_some_and(|window| window < half_life) {
+                return Err(RuleProblem::Smaller { field: "window", other: "half_life" });
+            }
+        }
+        Ok(())
+    }
+}
+
 impl Rule for ThresholdRule {
     fn id(&self) -> &str {
         &self.id
@@ -249,6 +398,7 @@ impl Rule for ThresholdRule {
     fn validate(&self) -> Result<(), RuleProblem> {
         check_identity(&self.id, &self.metric)?;
         check_hysteresis(self.raise_after, self.clear_after)?;
+        self.check_statistic()?;
         if self.signal == Signal::Onset && self.raise_after != 1 {
             return Err(RuleProblem::OnsetRaiseAfter);
         }

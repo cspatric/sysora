@@ -15,6 +15,7 @@ mod history;
 mod hub;
 mod investigation;
 mod jsonl;
+mod learned;
 mod meter;
 pub mod metric;
 mod models;
@@ -39,8 +40,8 @@ pub use bounds::{Bound, BoundKind, POINT_BYTES, bounds, declared_memory_bytes};
 pub use budget::{BudgetConfig, BudgetProblem};
 pub use cadence::{Cadence, MAX_MULTIPLE, ScheduleConfig, ScheduleProblem, SourceOverride};
 pub use config::{
-    AgentSection, Config, LogFormat, LoggingConfig, ModelsConfig, RecorderConfig, SinkConfig,
-    StatusConfig, StoreConfig,
+    AgentSection, CalibrationMode, Config, LogFormat, LoggingConfig, ModelsConfig, RecorderConfig,
+    SinkConfig, StatusConfig, StoreConfig,
 };
 pub use error::{AgentError, ConfigError, ConfigProblem, SinkError, StatusError, TraceError};
 pub use flow::{
@@ -57,6 +58,7 @@ pub use history::{
 };
 pub use hub::{HubConfig, Redaction};
 pub use jsonl::{JsonLinesSink, RotatingFile};
+pub use learned::{CalibrationStatus, MAX_STATE_BYTES, SAVE_EVERY, StateFileStatus};
 pub use models::ModelsStatus;
 pub use outbound::Outbound;
 pub use privacy::PrivacyStatus;

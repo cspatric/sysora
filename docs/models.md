@@ -47,7 +47,7 @@ Weight size is parameters × bytes per parameter (4 for FP32, 1 for INT8). Runti
 | 3 | Conceptual. Embed and Verifier run on the Hub, which does not exist. |
 | 4 | Conceptual. |
 
-The model observer, the pack and the `model.score` series are described in [observers.md](observers.md) and in [ADR 0007](adr/0007-models-and-detectors-as-observers.md).
+The model observer, the pack and the `model.score` series are described in [observers.md](observers.md) and in [ADR 0007](adr/0007-models-and-detectors-as-observers.md). The thresholds of a pack are fixed when it is made. An agent can optionally learn a limit per output on its own host and hold findings back until it has: [Calibrating a model per host](observers.md#calibrating-a-model-per-host). On the two recordings of real servers that were replayed it did not reduce the findings that matter, see [the replay study](evaluation.md#replaying-recordings-with-host-calibration), so the pack calibration stays the default.
 
 ### Predictor
 

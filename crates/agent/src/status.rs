@@ -13,8 +13,8 @@ use sysora_telemetry::{CapabilityReport, CapabilityState, Reason, Timestamp};
 use sysora_redact::SamplingSnapshot;
 
 use crate::{
-    Change, GovernorReport, HistoryStatus, ModelsStatus, PrivacyStatus, RecorderStatus,
-    ReloadStatus, SinkFlow, SinkStatus, StageReport, StatusError, TickReport,
+    CalibrationStatus, Change, GovernorReport, HistoryStatus, ModelsStatus, PrivacyStatus,
+    RecorderStatus, ReloadStatus, SinkFlow, SinkStatus, StageReport, StatusError, TickReport,
 };
 
 const STALE_AFTER_INTERVALS: u32 = 3;
@@ -197,6 +197,8 @@ pub struct StatusReport {
     pub reload: Option<ReloadStatus>,
     #[serde(default)]
     pub history: Option<HistoryStatus>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub calibration: Option<CalibrationStatus>,
     #[serde(default)]
     pub privacy: PrivacyStatus,
     #[serde(default)]
@@ -324,6 +326,7 @@ mod tests {
             stopped_reason: None,
             reload: None,
             history: None,
+            calibration: None,
             privacy: PrivacyStatus::default(),
             sampling: SamplingSnapshot::default(),
         }

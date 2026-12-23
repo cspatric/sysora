@@ -14,7 +14,12 @@ use sysora_telemetry::{Labels, SeriesKey, Timestamp};
 
 fn config_with(host: &FakeHost, pack: &Path) -> Config {
     Config {
-        models: ModelsConfig { enabled: true, dir: pack.to_path_buf(), memory_budget_mb: 100 },
+        models: ModelsConfig {
+            enabled: true,
+            dir: pack.to_path_buf(),
+            memory_budget_mb: 100,
+            ..ModelsConfig::default()
+        },
         ..host.config()
     }
 }

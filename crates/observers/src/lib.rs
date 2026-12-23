@@ -2,6 +2,7 @@
 
 mod anomaly;
 mod baseline;
+mod calibration;
 mod config;
 mod defaults;
 mod episodes;
@@ -16,6 +17,7 @@ mod observer;
 mod pipeline;
 mod rule;
 mod shift;
+mod statistic;
 mod threshold;
 pub mod trend;
 
@@ -24,7 +26,11 @@ mod testing;
 
 pub use anomaly::{AnomalyObserver, AnomalyRule};
 pub use baseline::Direction;
-pub use config::{ConfigError, ObserverSection, ObserversConfig};
+pub use calibration::{
+    CHUNKS, CalibrationProblem, CalibrationReport, CalibrationState, HostCalibration,
+    LEARNED_SCHEMA, LearnedEntry, MAX_LEARNED_ENTRIES, Restore,
+};
+pub use config::{ConfigError, ModelPolicy, ObserverSection, ObserversConfig, Restored};
 pub use defaults::{default_anomaly_rules, default_forecast_rules, default_threshold_rules};
 pub use episodes::{Episodes, Hysteresis, Transition, Vanished};
 pub use exhaustion::{

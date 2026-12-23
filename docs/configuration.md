@@ -323,6 +323,14 @@ max_members = 64
 enabled = true
 dir = "/usr/share/sysora/models"
 memory_budget_mb = 100
+calibration = "pack"
+warmup = "1d"
+host_quantile = 0.99
+host_margin = 1.0
+raise_after = 2
+clear_after = 3
+cooldown = "0s"
+state = "/var/lib/sysora/model-state.json"
 
 [[sinks]]
 kind = "stdout"
@@ -867,6 +875,18 @@ Findings of the same domain are grouped into one incident. See [Incidents](obser
 | `enabled` | boolean | `true` | Load the model pack at start. `false` skips loading, and the status reports `disabled`. |
 | `dir` | path | `"/usr/share/sysora/models"` | The directory with `manifest.toml` and the `.safetensors` weight files. When this key is left at its default and that directory does not exist, the command line uses `share/sysora/models` under the prefix of its own executable, such as the directory of an npm platform package, if it holds a `manifest.toml` ([ADR 0021](adr/0021-model-pack-next-to-the-binary.md)). `sysora config show` and `sysora doctor` print the directory in use. A missing directory is not an error: the agent runs on its statistical observers and `sysora doctor` reports it as information. A pack that is present but invalid is reported in the status file, and the agent keeps running. |
 | `memory_budget_mb` | integer, above 0 | `100` | Memory that the loaded models may use together, in MiB (1 MiB is 1,048,576 bytes). Models load in manifest order until the budget is used up, and one that does not fit is rejected whole. Must be above 0 while models are enabled. |
+| `calibration` | string | `"pack"` | `"pack"` judges every score with the thresholds of the pack, as before. `"host"` also learns what the scores of each output look like on this host and holds findings back while it does, see [Calibrating a model per host](observers.md#calibrating-a-model-per-host). |
+| `warmup` | duration | `"24h"` | Only with `calibration = "host"`. How long each output learns before it may raise a finding, counted in time between scored rounds. Between `"1m"` and `"30d"`, and at least 40 rounds at `agent.interval`, so that each quarter of it holds enough readings. The default is not tuned: the [replay study](evaluation.md#replaying-recordings-with-host-calibration) did not find a setting that helps. |
+| `host_quantile` | number | `0.99` | Only with `"host"`. The quantile of the learned scores that sets the host limit. Above 0.5 and below 1. |
+| `host_margin` | number | `1.0` | Only with `"host"`. The host limit is the learned quantile times this. From 1 to 10. A limit of 1 or more means the output can never alert, and the status and `doctor` say so. |
+| `raise_after` | integer, at least 1 | `2` | Consecutive rounds at or above a threshold before a model finding is raised. Applies in both modes. |
+| `clear_after` | integer, at least 1 | `3` | Consecutive rounds below the threshold before it is cleared. Applies in both modes. |
+| `cooldown` | duration, at most `"7d"` | `"0s"` | After a model finding clears, a new one for the same output waits this long. `"0s"` is no cooldown. Applies in both modes. |
+| `state` | path | `"/var/lib/sysora/model-state.json"` | Only with `"host"`. Where the learned state is kept, see below. |
+
+With `calibration = "host"` the learned state is saved in `state` every 10 minutes and when the agent stops, so a restart continues the warm-up and keeps what was learned. The file is written to `<state>.tmp` with mode 0600, synced and renamed. It holds a version, a time, and for each output a key (the SHA-256 of the model file, a colon and the output name), the numbers of the warm-up and the learned quantile, never a host name. It is at most 4 MiB and 256 entries. A file that is missing, damaged, larger than that or of another version is ignored, and so is an entry whose model file changed (another digest), whose `warmup` or `host_quantile` changed, or that is inconsistent: the output starts warming again, and the status counts what was ignored. The agent does not delete the file, and the next save replaces it. A replay never reads or writes it. A change to these keys is picked up by a reload and carries what is learned over. `sysora status` shows the state, see [the status page](cli.md#reading-the-status).
+
+The default of `calibration = "pack"` keeps what ran before: two rounds to raise, three to clear, no cooldown and no file.
 
 The npm packages, the release tarballs and the container image carry the pack `sysora-trained` from `0.1.0-alpha.3` ([the model card](../models/sysora-trained/README.md)). The format and the loader are described in [observers.md](observers.md#the-model-pack).
 
@@ -1140,7 +1160,31 @@ A threshold rule compares the latest value with a limit.
 | `comparison` | string | required | `"above"` breaches when the value is greater than the limit. `"below"` breaches when it is smaller. |
 | `warning` | number | none | The warning limit. |
 | `critical` | number | none | The critical limit. |
-| `signal` | string | `"latest"` | `"latest"` compares the newest value. `"delta"` compares the change since the previous round, which suits counters such as `vm.oom_kills_total`. A delta finding says `rose by 1 (above 0)`, and its evidence holds the change as `value` and the counter itself as `latest`. `"onset"` raises only when a reading is in a worse band than the previous one, and then lasts while the newest reading stays beyond the limit, which suits a flag such as `fs.read_only`. |
+| `signal` | string | `"latest"` | `"latest"` compares the newest value. `"delta"` compares the change since the previous round, which suits counters such as `vm.oom_kills_total`. A delta finding says `rose by 1 (above 0)`, and its evidence holds the change as `value` and the counter itself as `latest`. `"onset"` raises only when a reading is in a worse band than the previous one, and then lasts while the newest reading stays beyond the limit, which suits a flag such as `fs.read_only`. `"ewma"` compares an exponentially weighted moving average of the points of the window, and `"quantile"` compares a quantile of those points. Both suit a level that should be high for a while, not for one round. |
+| `half_life` | duration | none | Required for `signal = "ewma"` and refused for every other signal. The time after which a point counts half as much as the newest one. The weight depends on the time between points, so a gap or an uneven interval needs no special case. Between `"1ms"` and one year. |
+| `quantile` | number | none | Required for `signal = "quantile"` and refused for every other signal. Above 0 and below 1, for example `0.95`. The value is the point at rank `floor(quantile * (n - 1))` of the sorted points of the window, which is exact because the window is bounded by `store.capacity_per_series`. |
+| `window` | duration | none | Required for `signal = "quantile"`, optional for `signal = "ewma"` (the default is four half-lives, so the first point of the window weighs at most 6.25%), refused for the other signals. How far back from the newest point the statistic reads, inside the uninterrupted run of the series. For `"ewma"` it must not be shorter than `half_life`. |
+
+A statistic is computed only over a window that the history covers. When the points do not reach back the whole `window`, when the series was interrupted inside it, or, for a quantile, when there are fewer points than `ceil(1 / min(quantile, 1 - quantile))` (at least 3, so the quantile is not simply the maximum), the round counts as `insufficient` in the observer outcomes and no value, finding or evidence is produced. A series that stopped reporting counts as `unavailable`. The default ring holds 360 points, one hour at the default interval, so a window longer than that, or a quantile above 0.997, never has enough history and stays `insufficient`. A finding says what it computed, for example `has a moving average of 99 over 2m (half-life 1m) (above 97)` or `has a quantile of 95 over 1h (quantile 0.95) (above 90)`, and its evidence holds `value`, `latest` (the newest point), `threshold`, `window_seconds`, `points` and either `half_life_seconds` or `quantile`.
+
+A key that does not belong to the signal is refused when the file is loaded, and the error lists the valid signals:
+
+```text
+the key `half_life` does not apply to signal = "latest", it belongs to signal = ewma; the valid signals are latest, delta, onset, ewma, quantile
+```
+
+```toml
+[[observers.threshold.rules]]
+id = "custom.memory_stays_high"
+description = "Memory use stayed high"
+metric = "mem.used_percent"
+domain = "memory"
+comparison = "above"
+warning = 90.0
+signal = "ewma"
+half_life = "5m"
+window = "20m"
+```
 
 Set `warning`, `critical` or both. With both, they must be ordered for the comparison: for `"above"`, `warning` is not above `critical`, and for `"below"`, `warning` is not below `critical`.
 

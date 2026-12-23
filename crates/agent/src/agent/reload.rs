@@ -1,5 +1,5 @@
 use sysora_models::ModelEntry;
-use sysora_observers::{Finding, Phase, Pipeline};
+use sysora_observers::{Finding, LearnedEntry, Phase, Pipeline, Restored};
 use sysora_telemetry::Timestamp;
 use tracing::{info, warn};
 
@@ -21,8 +21,16 @@ enum Swap {
 }
 
 enum Staged {
-    Keep { models: ModelsStatus },
-    Replace { pipeline: Pipeline, swap: Swap, models: ModelsStatus, entries: Vec<ModelEntry> },
+    Keep {
+        models: ModelsStatus,
+    },
+    Replace {
+        pipeline: Pipeline,
+        swap: Swap,
+        models: ModelsStatus,
+        entries: Vec<ModelEntry>,
+        restored: Restored,
+    },
 }
 
 impl Agent {
@@ -60,7 +68,9 @@ impl Agent {
         if set.entries != self.model_entries {
             differences.include("models");
         }
-        let staged = Self::stage_observers(wanted, set, &differences)?;
+        let learned = self.pipeline.learned();
+        let staged =
+            Self::stage_observers(wanted, set, &differences, learned, self.config.agent.interval)?;
         let sinks = differences.changes("sinks") || differences.changes("flow");
         let staged_sinks = if sinks { Some(stage_sinks(wanted)?) } else { None };
 
@@ -153,14 +163,20 @@ impl Agent {
         wanted: &Config,
         set: ModelSet,
         differences: &Differences,
+        learned: Vec<LearnedEntry>,
+        interval: std::time::Duration,
     ) -> Result<Staged, String> {
         let rules = differences.changes("observers");
         if !rules && !differences.changes("models") {
             return Ok(Staged::Keep { models: set.status });
         }
-        let pipeline = wanted.observers.pipeline(set.loaded).map_err(|error| error.to_string())?;
+        let policy = wanted.models.policy(interval, learned);
+        let (pipeline, restored) = wanted
+            .observers
+            .pipeline_with(set.loaded, policy)
+            .map_err(|error| error.to_string())?;
         let swap = if rules { Swap::Everything } else { Swap::ModelsOnly };
-        Ok(Staged::Replace { pipeline, swap, models: set.status, entries: set.entries })
+        Ok(Staged::Replace { pipeline, swap, models: set.status, entries: set.entries, restored })
     }
 
     fn commit_observers(&mut self, staged: Staged, wanted: &Config, at: Timestamp) -> Vec<Finding> {
@@ -169,7 +185,9 @@ impl Agent {
                 self.models = models;
                 Vec::new()
             }
-            Staged::Replace { pipeline, swap, models, entries } => {
+            Staged::Replace { pipeline, swap, models, entries, restored } => {
+                self.learned.reconfigure(&wanted.models, self.replaying);
+                self.learned.note(restored);
                 if matches!(swap, Swap::Everything) {
                     self.incidents.reconfigure(wanted.observers.incidents.clone());
                 }

@@ -63,6 +63,7 @@ pub fn report(running: bool, updated: u64, incidents: Vec<Incident>) -> StatusRe
         stopped_reason: None,
         reload: None,
         history: None,
+        calibration: None,
         privacy: PrivacyStatus::default(),
         sampling: SamplingSnapshot::default(),
     }

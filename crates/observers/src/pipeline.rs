@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use sysora_telemetry::{Sample, Timestamp};
 
+use crate::calibration::{CalibrationReport, LearnedEntry};
 use crate::{Finding, Observer, Output, Phase, Update};
 
 const MAX_CONSECUTIVE_FAULTS: u32 = 3;
@@ -102,6 +103,14 @@ impl Pipeline {
 
     pub fn stats(&self) -> Vec<ObserverStats> {
         self.slots.iter().map(|slot| slot.stats.clone()).collect()
+    }
+
+    pub fn calibration(&self) -> Vec<CalibrationReport> {
+        self.slots.iter().flat_map(|slot| slot.observer.calibration()).collect()
+    }
+
+    pub fn learned(&self) -> Vec<LearnedEntry> {
+        self.slots.iter().flat_map(|slot| slot.observer.learned()).collect()
     }
 
     pub fn set_paused(&mut self, name_prefix: &str, paused: bool) -> usize {

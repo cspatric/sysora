@@ -134,7 +134,7 @@ An example with `raise_after = 3` and `clear_after = 3`:
 | 9 | quiet | none, 2 of 3 |
 | 10 | quiet | `cleared`, warning |
 
-A model observer uses fixed counts: raise after 2 rounds and clear after 3.
+A model observer raises after 2 rounds and clears after 3 unless `models.raise_after` and `models.clear_after` say otherwise, and `models.cooldown` can make a cleared output wait before it raises again ([configuration](configuration.md#models)).
 
 ### Missing and short data
 
@@ -384,9 +384,21 @@ The format, the loader, the verification and the observer are implemented and te
 A loaded model becomes a `ModelObserver`. Each round it gathers the points that its features need, as [features.md](features.md) defines them. If a required feature does not have them, it does nothing: it never guesses from partial data, and an optional feature is replaced by zeros with a mask that says so. Otherwise it normalizes them, runs the network, calibrates each output, and publishes the result.
 
 - The score is the series `model.score`, a gauge with unit `ratio` and the label `model` set to the model id (and `output` for a schema 2 model, which publishes one per output). It is clamped to `[0, 1]`. A network that fails or produces a value that is not finite produces a soft fault and no score.
-- The score is compared with the manifest's `thresholds`: at or above `critical` is critical, at or above `warning` is a warning. It then goes through hysteresis, raise after 2 rounds and clear after 3, like any other series.
+- The score is compared with the manifest's `thresholds`: at or above `critical` is critical, at or above `warning` is a warning. It then goes through hysteresis, raise after 2 rounds and clear after 3 by default, like any other series. With `models.calibration = "host"` it must also be above a limit learned on this host, see [Calibrating a model per host](#calibrating-a-model-per-host).
 - The finding has `observer` set to `model`, `rule` set to the model id, and the subject `model.score{model="<id>"}`. Its evidence holds `score`, `warning` and `critical`, and its windows name the points of each input series that the network read. In the status file the observer is named `model:<id>`.
 - The score is a series like any other, kept in the store. A threshold, forecast, anomaly or shift rule can watch it, as in [Watching a model score](configuration.md#watching-a-model-score).
+
+### Calibrating a model per host
+
+The thresholds of a pack come from the calibration on Lab machines, and the scores of a real host are distributed differently. `models.calibration = "host"` adds a second condition, learned on the host. It is off by default, and with `"pack"` nothing changes: a test runs 400 scores through an observer built as before and one built with the default policy and compares every finding.
+
+1. **Warm-up.** For `models.warmup`, each output feeds its calibrated score into four [quantile sketches](../crates/event-engine/README.md#statistics), one per quarter of the warm-up. Warm-up time counts only the time between scored rounds, and a gap is capped at six intervals (at least a minute), so downtime and a paused model do not finish it. Findings are held back, never silently: the status says `warming` with the progress, and counts what was held back.
+2. **Learning.** When the time is up, the learned value of an output is the **lowest** of the quarter quantiles at `host_quantile`, each raised by the 1% error of the sketch and capped at the exact maximum of its quarter, and only quarters with at least 5 readings and a guaranteed quantile count. At least two quarters must qualify, or one when the warm-up has run twice as long. Then the sketches are dropped and the value is **frozen**.
+3. **Judging.** A finding needs the score at or above the pack threshold of its severity and **above** the learned value times `host_margin`. The summary says `host limit 0.923` and the evidence holds `host_limit`. If that limit is 1 or more, the output cannot alert and the status says so.
+
+Why the lowest quarter, and why frozen, is in [ADR 0074](adr/0074-an-incident-in-the-warm-up-is-not-learned-and-the-baseline-is-frozen.md). In short: an incident that fills only one or two quarters cannot raise the limit, and a baseline that kept learning would teach itself that a sustained incident is normal. The price is that a real change of regime is never absorbed, and an incident that fills every quarter is learned as normal. The [replay study](evaluation.md#replaying-recordings-with-host-calibration) shows both.
+
+The state is keyed by the digest of the model file and the output name, so a new model starts warming again. `sysora status` shows, for each output, the learned quantile next to the pack warning threshold, the effective limits, and how many readings were held back, which is why a finding did or did not fire. [ADR 0073](adr/0073-per-host-calibration-of-model-alerts-is-opt-in.md) records the decision to make it opt-in.
 
 ### Schema 2 packs
 
