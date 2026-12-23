@@ -4,7 +4,7 @@ This page compares the v0.1 agent, as it exists, with the two directions that th
 
 - **Basis:** the repository at commit `83915d6`, read on 2026-12-11, with its 619 tests, its 13 collectors, its 130 commits and the existing documents.
 - **Measurements:** taken on one development host, Linux 7.0.0-44 with 8 logical CPUs. They show orders of magnitude and not guarantees. The [budgets](budgets.md) page says how they will be measured properly.
-- **Nothing here is implemented.** This is the analysis that comes before the work, and the plan waits for approval. That was true on 2026-12-11. The [update of 2026-12-22](#update-of-2026-12-22) says which gaps the first wave of work has since built.
+- **Nothing here is implemented.** This is the analysis that comes before the work, and the plan waits for approval. That was true on 2026-12-11. The [update of 2026-12-22](#update-of-2026-12-22) says which gaps the first wave of work has since built, and the [update of 2026-12-23](#update-of-2026-12-23) says which the second wave built.
 
 ## Update of 2026-12-22
 
@@ -27,6 +27,20 @@ The analysis below is kept as it was written. A first wave of work followed it, 
 | TL-3 | Built: an executor with four actions, behind the `harness` feature | I9 |
 | CD-1, CD-4 | Built in part: repository access, search, symbols and patches, and the data side of the trajectories. Linking runtime evidence to code, test execution and the Coder are not built | I4, I6, I8 |
 | TE-4 | Built: the Lab runner and one short campaign. Nothing shows yet that the rules beat a plain threshold on held-out workloads | M8, [the Bench](bench.md) |
+
+## Update of 2026-12-23
+
+A second wave followed, with the same limits: what is built is not measured on a reference host, and everything that talks to a model was tested against scripted servers and not run against a real model.
+
+| Gaps | State | Where |
+|---|---|---|
+| PC-7, PC-8, and the `sock_diag` part of PC-4 to PC-6 | Built as optional collectors, off by default: `journal` (one fixed `journalctl` call), `systemd-units` over a minimal read-only D-Bus client, `sock-diag` over `NETLINK_SOCK_DIAG`, a persisted kernel log position, per-core I/O wait and cgroup pressure states. The features `dbus` and `journal` are off in the releases, and the new collectors are unverified under the shipped unit, which allows only `AF_UNIX`, and in a container | M3, M4, [ADR 0066](adr/0066-journald-and-d-bus-are-approved-sources-with-bounded-exceptions.md) to [ADR 0069](adr/0069-lifecycle-event-sources-keep-counts-and-the-kernel-log-position-is-opt-in.md) |
+| PC-9 | Library sources for netlink link and route groups, cgroup create and delete over inotify, and process lifecycle over the process connector. The agent starts none of them, and the cgroup source was not observed against real inotify events | M5 |
+| PC-13 | Still not built. The host has `unprivileged_bpf_disabled=2`, no clang or bpf-linker and no root | [ADR 0027](adr/0027-ebpf-not-built-until-it-can-be-compiled-and-run.md) |
+| Exhaustion forecasting | Built: `sysora predict` and the forecast rules share one core, with a range, a confidence label and named refusals. The range is uncalibrated and no probability is shown | M3, [ADR 0052](adr/0052-one-forecasting-core-serves-the-detectors-and-predict.md) |
+| The Reasoner (I3) | Built, not released: `sysora reason` and `sysora reason eval`, a harness role whose answers are checked in code. Not run against a real model | I3, [investigation](investigation.md#the-reasoner) |
+| CD-2, CD-3 | Built, not released: locating files from generic runtime facts, isolated workspaces, test discovery and execution, a comparison of the base with the patched tree and a deterministic review of the patch. Pull requests, the microVM tier and a run against a real model are not built | I6, [the Coder](agent-runtime.md#sysora-coder) |
+| CG-5, HB-1, HB-2, HB-3 | Built behind features: status snapshots and case files sent to the Hub, an operator listener over mutual TLS, a read-only Console (`sysora hub console`) and the Rust and Node SDKs, optional notifications and an optional OpenTelemetry export in the Hub. Not built: executor authority of the Hub, an authenticated Console, several tenants per Console, live updates and the scaling of the Hub | M10, [the Console](console.md) |
 
 ## Summary
 
