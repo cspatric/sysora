@@ -15,6 +15,7 @@ mod observer;
 mod pipeline;
 mod rule;
 mod shift;
+mod statistic;
 mod threshold;
 
 #[cfg(test)]

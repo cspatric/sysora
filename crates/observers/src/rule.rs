@@ -36,6 +36,21 @@ pub enum RuleProblem {
     TooSmall { field: &'static str, minimum: usize },
     #[error("{field} must not be smaller than {other}")]
     Smaller { field: &'static str, other: &'static str },
+    #[error("signal = \"{signal}\" needs the key `{key}`")]
+    MissingKey { key: &'static str, signal: &'static str },
+    #[error(
+        "the key `{key}` does not apply to signal = \"{signal}\", it belongs to signal = {belongs_to}; the valid signals are {valid}"
+    )]
+    ForeignKey {
+        key: &'static str,
+        signal: &'static str,
+        belongs_to: &'static str,
+        valid: &'static str,
+    },
+    #[error("quantile must be above 0 and below 1")]
+    Quantile,
+    #[error("half_life must be at least 1ms and at most one year")]
+    HalfLife,
     #[error("an onset rule raises on the round of the crossing, so raise_after must be 1")]
     OnsetRaiseAfter,
 }
