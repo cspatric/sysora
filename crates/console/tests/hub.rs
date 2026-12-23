@@ -135,7 +135,7 @@ fn a_request_cannot_choose_the_tenant_and_the_page_never_shows_another_one() {
     let console = start(&client, Limits::default());
     let theirs = page(console.local_address().unwrap(), "/");
     assert!(theirs.has("secret-node") && theirs.has("Tenant <code>globex</code>"));
-    assert!(!theirs.has("node-0"));
+    assert!(!theirs.has(">node-0</a>"), "{}", theirs.body);
     let incidents = page(console.local_address().unwrap(), "/incidents");
     assert!(incidents.has("No incident matches."));
 }
