@@ -37,7 +37,7 @@ Every crate below is in the workspace. The dependencies are the Sysora crates in
 | `sysora-registry` | Pinned, size-bounded and signature-checked retrieval of model packs. | models, trust | 2,039 |
 | `sysora-schema` | The JSON Schema of the Sysora configuration file, generated from the Rust types. | (agent) | 47 |
 | `sysora-prompt` | Interactive terminal prompts with colors and animation, testable without a terminal. | none | 3,965 |
-| `sysora-cli` | The sysora command line: run the agent, inspect a host and check an installation. | agent, cloud, collectors, event-engine, host, models, observers, prompt, redact, registry, schema, telemetry, trust, (audit), (code), (evidence), (executor), (harness), (hub), (intelligence), (mcp), (policy), (protocol), (provider), (sandbox), (secret), (tool), (transport), (uplink) | 19,496 |
+| `sysora-cli` | The sysora command line: run the agent, inspect a host and check an installation. | agent, cloud, collectors, event-engine, host, models, observers, prompt, redact, registry, schema, telemetry, trust, (audit), (code), (console), (evidence), (executor), (harness), (hub), (intelligence), (mcp), (policy), (protocol), (provider), (sandbox), (sdk), (secret), (tool), (transport), (uplink) | 19,922 |
 
 ### Hub
 
@@ -47,7 +47,9 @@ Every crate below is in the workspace. The dependencies are the Sysora crates in
 | `sysora-transport` | TLS 1.3 mutual authentication, framed message streams and credential handling for the Sysora Hub link. | protocol | 3,015 |
 | `sysora-spool` | A bounded, restart-safe on-disk queue that keeps agent records until the Hub acknowledges them. | none | 1,373 |
 | `sysora-uplink` | The agent side of the Hub link: a non-blocking sink with a bounded spool, redaction, store-and-forward, the status and case file producers and its own series. | agent, cognition, observers, protocol, redact, spool, telemetry, transport | 3,774 |
-| `sysora-hub` | The Sysora Hub: receives records from many hosts over mutual TLS, stores incidents per tenant, serves a read API on a Unix socket and to operators over mutual TLS, and announces and exports through optional features. | protocol, telemetry, transport, (notify), (otel) | 6,294 |
+| `sysora-hub` | The Sysora Hub: receives records from many hosts over mutual TLS, stores incidents per tenant, serves a read API, paged and with a change feed of incidents, on a Unix socket and to operators over mutual TLS, and announces and exports through optional features. | protocol, telemetry, transport, (notify), (otel) | 6,987 |
+| `sysora-sdk` | A typed, bounded and read-only client of the Hub read API over the Unix socket or the operator listener: paging, a polled change feed, typed errors, no call that writes. The agent does not link it. The Node counterpart is `packages/sdk`. | protocol, transport | 2,870 |
+| `sysora-console` | The read-only web view of one tenant behind `sysora hub console`: server-rendered pages, every host text escaped, a strict Content-Security-Policy, bounded connections, loopback or Unix socket only. | protocol, sdk | 4,835 |
 | `sysora-notify` | Notification channels of the Hub: webhook, Slack, Teams and PagerDuty, with destination allowlists, deduplication, retries and rate limits. Linked only by a Hub built with the `notify` feature. | provider, provider-http, redact, secret, telemetry | 2,885 |
 | `sysora-otel` | OTLP over HTTP with JSON export of findings, incidents and the status of hosts, with a bounded queue and retries. Linked only by a Hub built with the `otel` feature. | provider, provider-http, redact, secret, telemetry | 1,681 |
 
@@ -84,13 +86,13 @@ Every crate below is in the workspace. The dependencies are the Sysora crates in
 | `sysora-lab` | The Sysora Lab and Bench: fault injection on disposable hosts, labeled runs, overhead and portability measurements. | collectors, host, telemetry | 7,761 |
 | `sysora-fixtures` | Test support: fake /proc and /sys trees, seeded randomness and small statistics for the host-model experiments. | host | 1,328 |
 
-The workspace has 45 crates and 189,559 lines of Rust. `sysora-prompt` depends on no Sysora crate, and only `sysora-cli` depends on it.
+The workspace has 47 crates and 198,383 lines of Rust. `sysora-prompt` depends on no Sysora crate, and only `sysora-cli` depends on it.
 
 The default `sysora` binary links 74 external crates, counted with `cargo tree -p sysora-cli -e normal` on 2026-12-22: `clap`, `rustix`, `safetensors`, `serde`, `toml`, `tracing`, the hashes and the signature crate of the pack checks, and what they need. It has no async runtime and no TLS or HTTP stack. Each feature that adds a stack is off by default and adds crates: `hub` and `mcp` bring the count to about 95 and 97, and `intelligence` to about 95. `notify` and `otel` each add 11 external crates to `hub`, 106 in all, because they use the HTTP client of the providers. That is why the agent is small, and it is the property that the [packaging rules](#packaging) protect.
 
 ## The target map
 
-A crate that is listed under [What exists](#what-exists) is built, whatever its row says about the milestone that created it. The crates that do not exist yet are `sysora-features`, whose specification lives in [features](features.md) and is implemented in `sysora-models` and `ml/`, `sysora-coder` and `sysora-console`. "Needs" names the milestone of the [roadmap](roadmap.md) that creates the crate.
+A crate that is listed under [What exists](#what-exists) is built, whatever its row says about the milestone that created it. The crates that do not exist yet are `sysora-features`, whose specification lives in [features](features.md) and is implemented in `sysora-models` and `ml/`, and `sysora-coder`. "Needs" names the milestone of the [roadmap](roadmap.md) that creates the crate.
 
 ### Shared
 
@@ -134,7 +136,6 @@ A crate that is listed under [What exists](#what-exists) is built, whatever its 
 | `sysora-coder` | The Coder role: locating code, the patch loop, regression detection, diff review | I6 |
 | `sysora-mcp` | MCP client and server. Built, without TLS ([ADR 0048](adr/0048-mcp-client-and-read-only-server.md)) | I4, I7 |
 | `sysora-hub` | Ingest, storage, fleet, case files, the API for the Console and the CLI | M10 |
-| `sysora-console` | The web interface served by the Hub | after M10 |
 
 ### Execution plane
 

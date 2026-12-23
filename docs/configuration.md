@@ -1386,6 +1386,8 @@ The Hub reads `hub.toml`, a strict file of its own: an unknown key is an error a
 
 A URL that carries a secret, a token and a routing key are never written in the file. They are references: `env:NAME`, `file:/absolute/path` or `credential:name` (a systemd credential). They are resolved when the Hub starts, which fails when one does not resolve, and again for every delivery, so a rotated file works without a restart. The `allow` list of a destination holds egress rules: a host name, a `*.suffix`, an address or a CIDR range, each with an optional port. The check is default deny and always allows the local machine. It compares the host in the URL with the rules and does not resolve the name, so list only names you control. See [security](security.md#the-hub).
 
+The [Console](console.md) and the SDKs read no configuration file. `sysora hub console` is set by flags only (`--listen`, `--max-connections`, `--max-per-address`, `--max-upstream`, `--request-timeout`, `--upstream-timeout`, `--hosts-per-page` and `--incidents-per-page`, each with a default and a hard ceiling that the [Console guide](console.md#limits) lists), plus the connection flags of the other `hub` commands. A client of an SDK sets its limits in code.
+
 ### `[notify]`
 
 Notification channels for incidents. The behavior is in [the Hub](hub.md#notifications) and the crate README is [`crates/notify`](../crates/notify/README.md).

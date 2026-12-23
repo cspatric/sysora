@@ -104,6 +104,7 @@ pub(super) fn execute(command: HubCommand, out: &mut dyn Write) -> Result<Outcom
             let value = call(&args.client, "POST", "/v1/revoke", Some(&body))?;
             show(&args.client, &value, out, revoke_text)
         }
+        HubCommand::Console(args) => super::console::execute(&args, out),
         HubCommand::Join(_) => Err(CliError::FeatureDisabled("uplink")),
     }
 }
@@ -138,7 +139,7 @@ pub(super) fn case_content(
     Ok(value["content"].clone())
 }
 
-fn socket(args: &HubClientArgs) -> Result<PathBuf, CliError> {
+pub(super) fn socket(args: &HubClientArgs) -> Result<PathBuf, CliError> {
     if let Some(socket) = &args.socket {
         return Ok(socket.clone());
     }

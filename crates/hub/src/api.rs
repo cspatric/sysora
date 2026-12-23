@@ -1,10 +1,14 @@
 use serde_json::{Value, json};
 use sysora_transport::Role;
 
+use crate::cursor::Cursor;
 use crate::error::HubError;
 use crate::http::Request;
 use crate::hub::{Inner, now_ms};
+use crate::page::{HostFilter, IncidentFilter};
 use crate::store::TenantId;
+
+const MAX_PAGE: u32 = 1000;
 
 fn failure(error: &HubError) -> (u16, Value) {
     let status = match error {
@@ -72,15 +76,39 @@ fn route(inner: &Inner, request: &Request) -> Result<Value, HubError> {
     }
 }
 
+fn page_limit(request: &Request) -> Result<Option<u32>, HubError> {
+    request
+        .param("limit")
+        .map(|text| {
+            text.parse::<u32>().ok().filter(|limit| (1..=MAX_PAGE).contains(limit)).ok_or_else(
+                || HubError::Request(format!("`limit` is a number from 1 to {MAX_PAGE}")),
+            )
+        })
+        .transpose()
+}
+
 fn hosts(inner: &Inner, request: &Request) -> Result<Value, HubError> {
     let tenant = tenant(request)?;
+    let limit = page_limit(request)?;
     let connected = inner.connected_hosts();
-    let mut hosts = inner.store.hosts(&tenant, now_ms())?;
+    let filter = HostFilter {
+        host: request.param("host"),
+        after: request.param("after"),
+        limit: limit.map(|limit| limit + 1),
+    };
+    let mut hosts = inner.store.hosts_filtered(&tenant, now_ms(), filter)?;
+    let mut next = Value::Null;
+    if let Some(limit) = limit.and_then(|limit| usize::try_from(limit).ok())
+        && hosts.len() > limit
+    {
+        hosts.truncate(limit);
+        next = hosts.last().map_or(Value::Null, |host| host["host_id"].clone());
+    }
     for host in &mut hosts {
         let id = host["host_id"].as_str().unwrap_or_default().to_owned();
         host["connected"] = json!(connected.iter().any(|(t, h)| t == tenant.as_str() && *h == id));
     }
-    Ok(json!({"tenant": tenant.as_str(), "hosts": hosts}))
+    Ok(json!({"tenant": tenant.as_str(), "hosts": hosts, "next": next}))
 }
 
 fn host_status(inner: &Inner, request: &Request) -> Result<Value, HubError> {
@@ -100,13 +128,68 @@ fn host_status(inner: &Inner, request: &Request) -> Result<Value, HubError> {
     }))
 }
 
+fn row_cursor(row: &Value, field: &str) -> Cursor {
+    Cursor {
+        ms: row[field].as_u64().unwrap_or(0),
+        host: row["host_id"].as_str().unwrap_or_default().to_owned(),
+        id: row["id"].as_str().unwrap_or_default().to_owned(),
+    }
+}
+
 fn incidents(inner: &Inner, request: &Request) -> Result<Value, HubError> {
     let tenant = tenant(request)?;
     let open = matches!(request.param("open"), Some("true" | "1"));
     let limit =
-        request.param("limit").and_then(|value| value.parse().ok()).unwrap_or(100).min(1000);
-    let incidents = inner.store.incidents(&tenant, open, request.param("host"), limit)?;
-    Ok(json!({"tenant": tenant.as_str(), "incidents": incidents}))
+        request.param("limit").and_then(|value| value.parse().ok()).unwrap_or(100).min(MAX_PAGE);
+    let host = request.param("host");
+    let id = request.param("id");
+    let before = request.param("before").map(Cursor::decode).transpose()?;
+    if let Some(since) = request.param("since") {
+        if open || before.is_some() {
+            return Err(HubError::Request(
+                "`since` cannot be combined with `open` or `before`".to_owned(),
+            ));
+        }
+        return incident_feed(inner, &tenant, host, id, limit.max(1), since);
+    }
+    let mut rows = inner.store.incidents_filtered(
+        &tenant,
+        &IncidentFilter {
+            open_only: open,
+            host,
+            id,
+            limit: limit + 1,
+            before: before.as_ref(),
+            since: None,
+        },
+    )?;
+    let mut next = Value::Null;
+    if rows.len() > usize::try_from(limit).unwrap_or(usize::MAX) {
+        rows.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
+        next = rows.last().map_or(Value::Null, |row| json!(row_cursor(row, "updated_ms").encode()));
+    }
+    Ok(json!({"tenant": tenant.as_str(), "incidents": rows, "next": next}))
+}
+
+fn incident_feed(
+    inner: &Inner,
+    tenant: &TenantId,
+    host: Option<&str>,
+    id: Option<&str>,
+    limit: u32,
+    since: &str,
+) -> Result<Value, HubError> {
+    if since == "head" {
+        let head = inner.store.incident_head(tenant, host)?;
+        return Ok(json!({"tenant": tenant.as_str(), "incidents": [], "next": head.encode()}));
+    }
+    let since = Cursor::decode(since)?;
+    let rows = inner.store.incidents_filtered(
+        tenant,
+        &IncidentFilter { host, id, limit, since: Some(&since), ..IncidentFilter::default() },
+    )?;
+    let next = rows.last().map_or_else(|| since.clone(), |row| row_cursor(row, "received_ms"));
+    Ok(json!({"tenant": tenant.as_str(), "incidents": rows, "next": next.encode()}))
 }
 
 fn case_file(inner: &Inner, request: &Request) -> Result<Value, HubError> {

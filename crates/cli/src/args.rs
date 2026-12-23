@@ -423,6 +423,10 @@ pub enum HubCommand {
     Case(HubCaseArgs),
     #[command(about = "Print the last `sysora status` report a host sent")]
     AgentStatus(HubAgentStatusArgs),
+    #[command(
+        about = "Serve a read-only web view of one tenant of a Hub, on a loopback address or a Unix socket"
+    )]
+    Console(HubConsoleArgs),
     #[command(about = "Test or inspect the notification channels of a Hub")]
     Notify(HubNotifyArgs),
     #[command(about = "Test or inspect the OpenTelemetry export of a Hub")]
@@ -596,6 +600,63 @@ pub struct HubAgentStatusArgs {
     pub host: String,
 }
 
+const CONSOLE_LISTEN: &str = "127.0.0.1:8787";
+
+#[derive(Debug, Args)]
+pub struct HubConsoleArgs {
+    #[command(flatten)]
+    pub client: HubClientArgs,
+    #[arg(
+        long,
+        value_name = "TENANT",
+        help = "The tenant to show. Needed with the local socket, which serves every tenant; with --remote it defaults to the tenant of the operator identity"
+    )]
+    pub tenant: Option<String>,
+    #[arg(
+        long,
+        value_name = "ADDRESS",
+        default_value = CONSOLE_LISTEN,
+        help = "A loopback address and port, or unix:/absolute/path. Any other address is refused, because the Console has no client authentication"
+    )]
+    pub listen: String,
+    #[arg(long, value_name = "N", help = "Connections served at once (default 32, at most 256)")]
+    pub max_connections: Option<usize>,
+    #[arg(
+        long,
+        value_name = "N",
+        help = "Connections served at once for one address (default 8, at most 64)"
+    )]
+    pub max_per_address: Option<usize>,
+    #[arg(
+        long,
+        value_name = "N",
+        help = "Requests that wait for the Hub at once (default 2, at most 4)"
+    )]
+    pub max_upstream: Option<usize>,
+    #[arg(
+        long,
+        value_name = "N",
+        help = "Hosts on one page of the fleet (default 200, at most 1000)"
+    )]
+    pub hosts_per_page: Option<u32>,
+    #[arg(long, value_name = "N", help = "Incidents on one page (default 100, at most 500)")]
+    pub incidents_per_page: Option<u32>,
+    #[arg(
+        long,
+        value_name = "DURATION",
+        value_parser = parse_timeout,
+        help = "Time a client has to send its request (default 10s, at most 60s)"
+    )]
+    pub request_timeout: Option<Duration>,
+    #[arg(
+        long,
+        value_name = "DURATION",
+        value_parser = parse_timeout,
+        help = "Time the Hub has to answer one request (default 5s, at most 60s)"
+    )]
+    pub upstream_timeout: Option<Duration>,
+}
+
 #[derive(Debug, Args)]
 pub struct HubJoinArgs {
     #[arg(long, value_name = "TOKEN", help = "The token `sysora hub enroll` printed on the Hub")]
@@ -633,6 +694,14 @@ pub struct HubJoinArgs {
 pub struct CompletionsArgs {
     #[arg(value_enum, value_name = "SHELL", help = "Shell to print the completion script for")]
     pub shell: Shell,
+}
+
+fn parse_timeout(text: &str) -> Result<Duration, String> {
+    let timeout = sysora_telemetry::duration::parse(text).map_err(|error| error.to_string())?;
+    if timeout < Duration::from_secs(1) {
+        return Err("the timeout must be at least 1s".to_owned());
+    }
+    Ok(timeout)
 }
 
 fn parse_interval(text: &str) -> Result<Duration, String> {

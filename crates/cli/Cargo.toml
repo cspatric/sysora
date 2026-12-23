@@ -28,6 +28,7 @@ sysora-cloud.workspace = true
 sysora-code = { workspace = true, features = ["all-languages"], optional = true }
 sysora-coder = { workspace = true, optional = true }
 sysora-collectors.workspace = true
+sysora-console = { workspace = true, optional = true }
 sysora-event-engine.workspace = true
 sysora-evidence = { workspace = true, optional = true }
 sysora-executor = { workspace = true, optional = true }
@@ -46,6 +47,7 @@ sysora-redact.workspace = true
 sysora-registry.workspace = true
 sysora-sandbox = { workspace = true, optional = true }
 sysora-schema.workspace = true
+sysora-sdk = { workspace = true, optional = true }
 sysora-secret = { workspace = true, optional = true }
 sysora-telemetry.workspace = true
 sysora-trust.workspace = true
@@ -68,7 +70,7 @@ intelligence = ["dep:sysora-intelligence", "dep:sysora-provider", "dep:sysora-se
 reasoner = ["harness", "intelligence", "dep:sysora-reasoner"]
 coder = ["code", "sandbox", "harness", "intelligence", "dep:sysora-coder"]
 uplink = ["dep:sysora-uplink", "dep:sysora-transport", "dep:sysora-protocol"]
-hub = ["uplink", "dep:sysora-hub"]
+hub = ["uplink", "dep:sysora-hub", "dep:sysora-console", "dep:sysora-sdk"]
 notify = ["hub", "sysora-hub/notify"]
 otel = ["hub", "sysora-hub/otel"]
 registry-http = ["sysora-registry/http"]

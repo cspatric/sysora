@@ -44,6 +44,7 @@ fn the_hub_help_lists_every_subcommand() {
         "incidents",
         "case",
         "agent-status",
+        "console",
         "notify",
         "otel",
         "join",
@@ -488,6 +489,235 @@ raise_after = 1
         let operators: Value = serde_json::from_slice(&operators.stdout).unwrap();
         assert_eq!(operators["operators"][0]["credential"], "revoked");
 
+        terminate(&server.0);
+        let exit = wait_for_exit(&mut server.0, Duration::from_secs(10));
+        assert!(exit.is_some_and(|status| status.success()));
+    }
+
+    struct Page {
+        status: u16,
+        head: String,
+        body: String,
+    }
+
+    fn fetch(port: u16, method: &str, path: &str, host: &str) -> Page {
+        use std::io::Write;
+
+        let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        write!(stream, "{method} {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n")
+            .unwrap();
+        let mut raw = Vec::new();
+        stream.read_to_end(&mut raw).unwrap();
+        let raw = String::from_utf8_lossy(&raw).into_owned();
+        let (head, body) = raw.split_once("\r\n\r\n").unwrap();
+        let status = head.split(' ').nth(1).unwrap().parse().unwrap();
+        Page { status, head: head.to_owned(), body: body.to_owned() }
+    }
+
+    fn announced(child: &mut Child) -> Value {
+        use std::io::BufRead;
+
+        let mut line = String::new();
+        std::io::BufReader::new(child.stdout.as_mut().unwrap()).read_line(&mut line).unwrap();
+        serde_json::from_str(&line).unwrap_or_else(|error| panic!("{error}: {line:?}"))
+    }
+
+    fn port_of(announcement: &Value) -> u16 {
+        let url = announcement["url"].as_str().unwrap();
+        url.trim_start_matches("http://")
+            .trim_end_matches('/')
+            .rsplit(':')
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap()
+    }
+
+    fn console_process(arguments: &[&str]) -> Server {
+        Server(
+            Command::new(env!("CARGO_BIN_EXE_sysora"))
+                .args(["hub", "console", "--listen", "127.0.0.1:0", "--format", "json"])
+                .args(arguments)
+                .env_remove("SYSORA_CONFIG")
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap(),
+        )
+    }
+
+    #[test]
+    fn the_console_shows_one_tenant_read_only_through_the_socket_and_the_operator_listener() {
+        let fixture = Fixture::new();
+        let root = fixture.root().to_path_buf();
+        let port = free_port();
+        let operator_port = free_port();
+        let socket = root.join("api.sock");
+        let hub_config = root.join("hub.toml");
+        fs::write(
+            &hub_config,
+            format!(
+                "data_dir = \"{}\"\nlisten = \"127.0.0.1:{port}\"\nserver_names = [\"localhost\"]\napi_listen = \"unix:{}\"\noperator_listen = \"127.0.0.1:{operator_port}\"\n",
+                root.join("hub").display(),
+                socket.display()
+            ),
+        )
+        .unwrap();
+        let hub_arg = hub_config.to_str().unwrap();
+        let mut server = Server(
+            Command::new(env!("CARGO_BIN_EXE_sysora"))
+                .args(["hub", "start", "--hub-config", hub_arg])
+                .env_remove("SYSORA_CONFIG")
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap(),
+        );
+        assert!(wait_until(Duration::from_secs(20), || socket.exists()));
+        let enroll = |role: &str, name: &str| {
+            let output = sysora(&[
+                "hub",
+                "enroll",
+                "--hub-config",
+                hub_arg,
+                "--tenant",
+                "acme",
+                "--name",
+                name,
+                "--role",
+                role,
+                "--format",
+                "json",
+            ]);
+            assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+            serde_json::from_slice::<Value>(&output.stdout).unwrap()["token"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        let address = format!("127.0.0.1:{port}");
+        let agent = fixture
+            .config(&format!("[hub]\nidentity = \"{}\"\n", root.join("identity.pem").display()));
+        let host_token = enroll("host", "node-1");
+        let joined = sysora_with(
+            &agent,
+            &[
+                "hub",
+                "join",
+                "--token",
+                &host_token,
+                "--address",
+                &address,
+                "--server-name",
+                "localhost",
+                "--name",
+                "node-1",
+            ],
+        );
+        assert_eq!(joined.status.code(), Some(0), "{}", text(&joined.stderr));
+        let operator_token = enroll("operator", "alice");
+        let operator_identity = root.join("operator.pem");
+        let operator_path = operator_identity.to_str().unwrap();
+        let operator = sysora(&[
+            "hub",
+            "join",
+            "--role",
+            "operator",
+            "--token",
+            &operator_token,
+            "--address",
+            &address,
+            "--server-name",
+            "localhost",
+            "--name",
+            "alice",
+            "--identity",
+            operator_path,
+        ]);
+        assert_eq!(operator.status.code(), Some(0), "{}", text(&operator.stderr));
+
+        let public = sysora(&[
+            "hub",
+            "console",
+            "--hub-config",
+            hub_arg,
+            "--tenant",
+            "acme",
+            "--listen",
+            "0.0.0.0:8787",
+        ]);
+        assert_eq!(public.status.code(), Some(1));
+        let message = text(&public.stderr);
+        assert!(message.contains("no client authentication"), "{message}");
+        assert!(message.contains("SSH port forwarding"), "{message}");
+
+        let untenanted = sysora(&["hub", "console", "--hub-config", hub_arg]);
+        assert_eq!(untenanted.status.code(), Some(1));
+        assert!(text(&untenanted.stderr).contains("--tenant"), "{}", text(&untenanted.stderr));
+        let lonely = sysora(&["hub", "console", "--remote", "127.0.0.1:1", "--tenant", "acme"]);
+        assert_eq!(lonely.status.code(), Some(2), "{}", text(&lonely.stderr));
+        let tiny = sysora(&[
+            "hub",
+            "console",
+            "--hub-config",
+            hub_arg,
+            "--tenant",
+            "acme",
+            "--max-connections",
+            "0",
+        ]);
+        assert_eq!(tiny.status.code(), Some(1));
+        assert!(text(&tiny.stderr).contains("max_connections"), "{}", text(&tiny.stderr));
+
+        let mut local = console_process(&["--hub-config", hub_arg, "--tenant", "acme"]);
+        let announcement = announced(&mut local.0);
+        assert_eq!(announcement["tenant"], "acme");
+        assert_eq!(announcement["read_only"], true);
+        let local_port = port_of(&announcement);
+        let host = format!("127.0.0.1:{local_port}");
+
+        let health = fetch(local_port, "GET", "/healthz", &host);
+        assert_eq!(health.status, 200);
+        let fleet = fetch(local_port, "GET", "/", &host);
+        assert_eq!(fleet.status, 200);
+        assert!(fleet.body.contains("node-1"), "{}", fleet.body);
+        assert!(fleet.body.contains("Tenant <code>acme</code>"));
+        assert!(!fleet.body.contains("<script"));
+        assert!(
+            fleet.head.contains("Content-Security-Policy: default-src 'none'; style-src 'sha256-"),
+            "{}",
+            fleet.head
+        );
+        assert!(fleet.head.contains("X-Content-Type-Options: nosniff"));
+        assert!(!fleet.head.to_ascii_lowercase().contains("set-cookie"));
+        let posted = fetch(local_port, "POST", "/", &host);
+        assert_eq!(posted.status, 405);
+        let rebound = fetch(local_port, "GET", "/", &format!("evil.example:{local_port}"));
+        assert_eq!(rebound.status, 421);
+        let other_tenant = fetch(local_port, "GET", "/?tenant=globex", &host);
+        assert!(other_tenant.body.contains("Tenant <code>acme</code>"));
+
+        let mut remote = console_process(&[
+            "--remote",
+            &format!("127.0.0.1:{operator_port}"),
+            "--identity",
+            operator_path,
+            "--server-name",
+            "localhost",
+        ]);
+        let announcement = announced(&mut remote.0);
+        assert_eq!(announcement["tenant"], "acme");
+        let remote_port = port_of(&announcement);
+        let remote_fleet = fetch(remote_port, "GET", "/", &format!("127.0.0.1:{remote_port}"));
+        assert_eq!(remote_fleet.status, 200);
+        assert!(remote_fleet.body.contains("node-1"), "{}", remote_fleet.body);
+
+        for process in [&mut local, &mut remote] {
+            terminate(&process.0);
+            let exit = wait_for_exit(&mut process.0, Duration::from_secs(10));
+            assert!(exit.is_some_and(|status| status.success()));
+        }
         terminate(&server.0);
         let exit = wait_for_exit(&mut server.0, Duration::from_secs(10));
         assert!(exit.is_some_and(|status| status.success()));

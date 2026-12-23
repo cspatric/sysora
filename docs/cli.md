@@ -1495,6 +1495,7 @@ Needs a build with the `uplink` feature for `join` and with the `hub` feature fo
 | `hub hosts --tenant T` | The hosts of a tenant: last seen, connection, credential, open incidents, governor level and when the last status arrived. |
 | `hub incidents --tenant T [--open] [--host H] [--limit N]` | The incidents of a tenant, newest first. |
 | `hub case ID --tenant T --host H` | Print a case file. |
+| `hub console --tenant T [--listen ADDR] [--hosts-per-page N] [--incidents-per-page N]` | Serve a read-only web view of one tenant on a loopback address or a Unix socket until SIGINT or SIGTERM, and print the address. Takes `--remote` and `--identity` like the commands that read, and then the tenant defaults to the one of the identity. The limits and what it shows are in the [Console guide](console.md). |
 | `hub agent-status --tenant T --host H` | Print the last `sysora status` report the host sent, or the whole document with `--format json`. 404 when the host never sent one. |
 | `hub notify status` | The counters and the last error of every notification channel. Local socket only. |
 | `hub notify test CHANNEL [--dry-run]` | Send a test notification through one channel, or only render it. Exits 1 when it was not delivered. Local socket only. |

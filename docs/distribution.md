@@ -14,7 +14,7 @@ Sysora Core (daemon), Nano (micro-agents), Predictor, Reasoner/Cortex, Verifier,
 |---|---|---|
 | GitHub | Source code and releases, in one monorepo ([ADR 0005](adr/0005-single-monorepo-under-apache-2-0.md)) | The source is published. The release workflow ran for the tags `v0.1.0-alpha.1` on 2026-12-14, `v0.1.0-alpha.2` on 2026-12-15 and `v0.1.0-alpha.3` on 2026-12-16, and created for each a pre-release with two tarballs and their SHA-256 files. |
 | crates.io | Rust crates | Conceptual. The workspace sets `publish = false`. |
-| npm | The `sysora` launcher and one package with the binary per platform. The SDK is Conceptual. | Built and tested from the release artifacts in [`packages/npm`](../packages/npm/README.md). `0.1.0-alpha.1` was published by hand on 2026-12-14, under the dist-tag `next`, and the registry also points `latest` at it. On 2026-12-23 the registry served `@sysora/cli-linux-x64` at `0.1.0-alpha.2` and `0.1.0-alpha.3`, with `next` on the last, while `sysora` and `@sysora/cli-linux-arm64` were still at `0.1.0-alpha.1`, so `npm install -g sysora@next` installed `0.1.0-alpha.1`. Later versions are meant to come from the release workflow, which has not run, see [Publishing to npm](#publishing-to-npm). |
+| npm | The `sysora` launcher and one package with the binary per platform. The read-only SDK `@sysora/sdk` is in [`packages/sdk`](../packages/sdk/README.md), tested by CI and **not published**, see [SDK and integrations](#sdk-and-integrations). | Built and tested from the release artifacts in [`packages/npm`](../packages/npm/README.md). `0.1.0-alpha.1` was published by hand on 2026-12-14, under the dist-tag `next`, and the registry also points `latest` at it. On 2026-12-23 the registry served `@sysora/cli-linux-x64` at `0.1.0-alpha.2` and `0.1.0-alpha.3`, with `next` on the last, while `sysora` and `@sysora/cli-linux-arm64` were still at `0.1.0-alpha.1`, so `npm install -g sysora@next` installed `0.1.0-alpha.1`. Later versions are meant to come from the release workflow, which has not run, see [Publishing to npm](#publishing-to-npm). |
 | Hugging Face | Model weights, adapters and datasets | Conceptual. The weights of `sysora-trained` ship inside the packages below, and nothing is published on Hugging Face. |
 | Docker Hub / other registry | Hub and Lab images | Conceptual. The agent image is on `ghcr.io/cspatric/sysora`, see below. |
 | Project site | Documentation, installation, architecture, model cards, benchmarks, security guides | Conceptual. The documentation is in `docs/`. |
@@ -312,8 +312,11 @@ A v0.1 pack stores FP32 weights in `safetensors` files, so the FP32 column appli
 
 ## SDK and integrations
 
-Conceptual. None of this exists.
+| Piece | State |
+| --- | --- |
+| `sysora-sdk` | Built. A Rust crate of the workspace, a typed, bounded and read-only client of the Hub read API, [ADR 0070](adr/0070-a-read-only-sdk-of-the-hub-read-api.md). It is not part of the release artifacts and the agent does not link it |
+| `@sysora/sdk` | Built and tested, **not published**. The same client for Node.js 20 or later in [`packages/sdk`](../packages/sdk/README.md), with no dependency and hand-written types, [ADR 0072](adr/0072-the-npm-sdk-checks-the-pinned-hub-after-the-handshake.md). Its `package.json` is `private` at version `0.0.0`. Publishing is an action of a maintainer with the publishing key: the maintainer sets the version, removes `private` and publishes. The release workflow does not publish it. CI runs its tests on Node 20, 22 and 24 in the `npm` job |
+| Console | Built. `sysora hub console`, a read-only web view of one tenant on loopback or a Unix socket, in the same binary as the Hub, see [the Console](console.md) |
+| Webhooks, Slack, Teams and PagerDuty | Built as optional Hub notification channels, off by default, see [the Hub](hub.md#notifications). Email is not supported |
 
-- The npm SDK lets applications subscribe to predictions and incidents through APIs over a Unix socket or gRPC. It **does not replicate models** in each process.
-- Webhooks, Slack, Teams and email are optional and require authentication, retries and redaction.
-- The Console shows evidence, risks, the action taken, before/after, and history.
+The SDKs read hosts, incidents and case files, and poll a change feed of incidents. They do not subscribe to predictions, stream, or speak gRPC: the Hub exposes no predictions and no series, and a stream or a gRPC interface is **Conceptual**. The SDKs **do not replicate models** in each process.

@@ -20,6 +20,7 @@ sysora-code = { path = "crates/code" }
 sysora-coder = { path = "crates/coder" }
 sysora-cognition = { path = "crates/cognition" }
 sysora-collectors = { path = "crates/collectors" }
+sysora-console = { path = "crates/console" }
 sysora-event-engine = { path = "crates/event-engine" }
 sysora-evidence = { path = "crates/evidence" }
 sysora-executor = { path = "crates/executor" }
@@ -51,6 +52,7 @@ sysora-redact = { path = "crates/redact" }
 sysora-registry = { path = "crates/registry" }
 sysora-sandbox = { path = "crates/sandbox" }
 sysora-schema = { path = "crates/schema" }
+sysora-sdk = { path = "crates/sdk" }
 sysora-secret = { path = "crates/secret" }
 sysora-spool = { path = "crates/spool" }
 sysora-telemetry = { path = "crates/telemetry" }
