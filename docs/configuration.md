@@ -237,6 +237,10 @@ capture_max_priority = 3
 max_messages_per_round = 8
 message_bytes = 256
 
+[collectors.sock_diag]
+timeout = "1s"
+max_sockets = 262144
+
 [collectors.http_checks]
 endpoints = []
 
@@ -502,6 +506,7 @@ The collectors in this list run in addition to the ones in `enabled`. They are o
 | `units` | the cgroup v2 tree under `paths.cgroup`, with the keys of [`collectors.units`](#collectorsunits) | `unit.*` |
 | `systemd-units` | the system bus socket, with the keys of [`collectors.systemd_units`](#collectorssystemd_units). Needs a build with the `dbus` cargo feature. | `systemd.*` |
 | `journal` | one `journalctl` call a round, with the keys of [`collectors.journal`](#collectorsjournal). Needs a build with the `journal` cargo feature. | `journal.*` |
+| `sock-diag` | one `NETLINK_SOCK_DIAG` dump for IPv4 and one for IPv6 a round, with the keys of [`collectors.sock_diag`](#collectorssock_diag) | `net.tcp_diag_*` |
 | `hardware` | `<sys>/class/hwmon`, `<sys>/class/thermal`, `<sys>/class/power_supply`, `<sys>/devices/system/edac`, `<sys>/devices/system/cpu` | `hw.*` |
 | `http-checks` | the endpoints of [`collectors.http_checks`](#collectorshttp_checks) | `http.check_*` |
 | `git-changes` | the repositories of [`collectors.git`](#collectorsgit) | `git.*` |
@@ -591,6 +596,26 @@ max_units = 32
 | `capture_max_priority` | integer | `3` | The highest priority number whose messages are captured: 0 is `emerg`, 3 is `err`, 5 is `notice`. From 0 to 5, because the agent logs at `info` and would read its own lines. |
 | `max_messages_per_round` | integer | `8` | The most messages captured in a round. From 1 to 64. |
 | `message_bytes` | integer | `256` | The most bytes kept of a message, cut on a character boundary after redaction. From 16 to 4096. |
+
+An unknown key and a value out of its range fail the configuration, and `sysora config check` reports the key.
+
+#### `collectors.sock_diag`
+
+Used only when `sock-diag` is in `optional`, and then validated at start. See [`sock-diag`](observability.md#sock-diag) for what is counted.
+
+```toml
+[collectors]
+optional = ["sock-diag"]
+
+[collectors.sock_diag]
+timeout = "500ms"
+max_sockets = 100000
+```
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `timeout` | duration | `"1s"` | One wall-clock deadline for the two dumps of a round. Past it the round is `stuck`. Between `50ms` and `10s`. |
+| `max_sockets` | integer | `262144` | The most records a round examines. Past it the counts are partial and the round is `degraded` with `limited`. From 1 to 8388608. |
 
 An unknown key and a value out of its range fail the configuration, and `sysora config check` reports the key.
 
