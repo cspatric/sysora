@@ -49,6 +49,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Netlink link and route wake-up sources, a cgroup lifecycle source over inotify and a process lifecycle source over the process connector to the watch module; the agent does not start them yet.
 - The key `collectors.kernel_log.position_file`, which resumes the kernel log after a restart.
 - ADRs 0066 to 0069.
+- `ewma` and `quantile` signals for threshold rules, with `half_life`, `quantile` and `window`, backed by `Ewma` and `QuantileSketch` in `sysora-event-engine`.
+- Opt-in per-host calibration of model alerts: `models.calibration = "host"` with `warmup`, `host_quantile`, `host_margin`, a state file at `models.state`, and its status in `sysora status` and `sysora doctor`. It showed no benefit on the two recordings measured, so the default stays `pack`.
+- `models.raise_after`, `models.clear_after` and `models.cooldown`, and ADRs 0073 to 0075.
 
 ### Changed
 
@@ -62,6 +65,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The shipped forecast rules, their defaults and their findings are unchanged: `least_squares` on raw points.
 - `docs/models.md` says that no Predictor exists and why.
 - The Hub read API pages hosts (`limit`, `after`, `host`) and incidents (`limit`, `before`, `id`), replies with `next`, adds `received_ms` to incident rows and serves a change feed of incidents with `since`. Requests without the new parameters return what they returned, plus the new fields.
+- The hysteresis of model findings is configurable. The defaults, 2 and 3, are the values that were fixed in code.
 
 ### Fixed
 
