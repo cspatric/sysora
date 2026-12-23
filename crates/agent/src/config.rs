@@ -341,6 +341,11 @@ impl Config {
                 ConfigProblem::CollectorSetting(format!("collectors.journal.{message}"))
             })?;
         }
+        if collectors.optional.contains(&OptionalKind::SockDiag) {
+            collectors.sock_diag.validate().map_err(|message| {
+                ConfigProblem::CollectorSetting(format!("collectors.sock_diag.{message}"))
+            })?;
+        }
         Ok(())
     }
 }
@@ -379,6 +384,21 @@ mod tests {
         ));
         let good =
             "[collectors]\noptional = [\"journal\"]\n[collectors.journal]\nunit_labels = true\n";
+        assert!(Config::from_toml(good).is_ok());
+    }
+
+    #[test]
+    fn listed_sock_diag_settings_are_validated_and_unlisted_ones_are_not() {
+        let bad = "[collectors.sock_diag]\nmax_sockets = 0\n";
+        assert!(Config::from_toml(bad).is_ok());
+        let listed = format!("[collectors]\noptional = [\"sock-diag\"]\n{bad}");
+        assert!(matches!(
+            Config::from_toml(&listed),
+            Err(ConfigError::Invalid(ConfigProblem::CollectorSetting(message)))
+                if message.contains("collectors.sock_diag.max_sockets")
+        ));
+        let good =
+            "[collectors]\noptional = [\"sock-diag\"]\n[collectors.sock_diag]\ntimeout = \"250ms\"\n";
         assert!(Config::from_toml(good).is_ok());
     }
 
