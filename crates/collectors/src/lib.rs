@@ -56,6 +56,7 @@ mod vmstat;
 pub mod watch;
 mod watch_cgroup;
 mod watch_netlink;
+mod watch_process;
 
 #[cfg(test)]
 mod testing;
@@ -113,4 +114,7 @@ pub use watch_cgroup::{
 };
 pub use watch_netlink::{
     NetlinkSource, RTMGRP_IPV4_ROUTE, RTMGRP_IPV6_ROUTE, RTMGRP_LINK, netlink_sources,
+};
+pub use watch_process::{
+    PROCESS_EVENTS_GROUP, ProcessCounts, ProcessLifecycleCounts, ProcessLifecycleSource,
 };
