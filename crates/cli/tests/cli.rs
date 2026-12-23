@@ -456,3 +456,16 @@ fn a_file_in_the_user_directory_is_found_without_any_flag() {
     let checked = sysora_home(fixture.root(), &["config", "check"]);
     assert!(text(&checked.stdout).contains(&expected.display().to_string()));
 }
+
+#[cfg(not(feature = "intelligence"))]
+#[test]
+fn the_default_build_has_no_provider_commands() {
+    let help = sysora(&["--help"]);
+    let printed = text(&help.stdout);
+    assert!(!printed.contains("provider"), "{printed}");
+    assert!(!printed.contains("--providers"), "{printed}");
+    let config = text(&sysora(&["config", "--help"]).stdout);
+    assert!(!config.contains("provider") && !config.contains("agent"), "{config}");
+    let refused = sysora(&["provider", "test"]);
+    assert_eq!(refused.status.code(), Some(2));
+}

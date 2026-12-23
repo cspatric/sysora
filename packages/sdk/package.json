@@ -1,0 +1,43 @@
+{
+  "name": "@sysora/sdk",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A read-only client of the Sysora Hub read API for Node.js, over the local Unix socket or over HTTPS with an operator certificate",
+  "keywords": [
+    "sysora",
+    "observability",
+    "hub",
+    "sdk",
+    "read-only"
+  ],
+  "homepage": "https://github.com/cspatric/sysora#readme",
+  "bugs": {
+    "url": "https://github.com/cspatric/sysora/issues"
+  },
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cspatric/sysora.git",
+    "directory": "packages/sdk"
+  },
+  "type": "module",
+  "main": "./src/index.js",
+  "types": "./types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./types/index.d.ts",
+      "default": "./src/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "sideEffects": false,
+  "files": [
+    "src",
+    "types",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  }
+}

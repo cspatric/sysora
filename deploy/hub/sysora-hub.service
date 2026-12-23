@@ -1,0 +1,48 @@
+[Unit]
+Description=Sysora Hub
+Documentation=https://github.com/cspatric/sysora
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/sysora hub start --hub-config /etc/sysora-hub/hub.toml
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=15s
+
+DynamicUser=yes
+StateDirectory=sysora-hub
+StateDirectoryMode=0700
+RuntimeDirectory=sysora-hub
+RuntimeDirectoryMode=0700
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+
+MemoryMax=1G
+TasksMax=512
+
+[Install]
+WantedBy=multi-user.target

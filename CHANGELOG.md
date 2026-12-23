@@ -6,6 +6,77 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- A governor with the levels Normal, Conserve, Minimal and Safe, cost classes C0 to C3 and a schedule for each source (`[budget]`, `[schedule]`). A bounded queue and a worker thread for each sink (`[flow]`) with a counted drop policy. Series about the agent itself, per-owner series quotas, 1 minute and 10 minute history tiers and checksummed baselines.
+- `sysora reload` and reload on SIGHUP: the `schedule`, `budget`, `flow`, `sinks`, `observers` and `models` tables apply, and the others are reported as needing a restart.
+- Optional collectors, off by default: `memory-depth`, `cpu-cores`, `disk-depth`, `raid`, `kernel-log`, `network-depth`, `sockets`, `conntrack`, `units`, `hardware`, `http-checks` and `git-changes`, with 88 metrics. A `/dev/kmsg` reader that turns kernel events into typed events, a Theil-Sen estimator for the exhaustion forecast, and event sources with polling as reconciliation that the agent does not start yet.
+- A bounded temporal entity graph, a tiered process scan with top-K attribution, a cgroup discovery walk, sixteen typed read-only probes and a bounded investigation of open incidents, all off by default. `sysora incidents <ID>` shows the case summaries.
+- `[privacy]` and `[sampling]`, which mask secrets in every record before a sink sees it, and `sysora redact`. Ed25519 signatures of model pack manifests, `sysora models pull`, `sysora config schema` with a committed JSON Schema, a seccomp and an AppArmor profile, and signing, provenance and an SBOM in the release workflow that no tag has run yet.
+- Model pack schema 2 with named outputs, calibration, shadow mode and shadow records, a versioned feature specification shared with Python, and a GRU, a causal TCN and an autoencoder in the model runtime. In `sysora-ml`: data cards, trajectories, and entry points for SFT, QLoRA, distillation and DPO that were tested only on tiny synthetic data.
+- Behind Cargo features that are off by default, and so not in the release binaries: the Hub and the agent link to it (`hub`, `uplink`) with `sysora hub`; model providers and `sysora config provider` (`intelligence`); the audit chain, the operator policy, typed tools, sessions and an executor with four actions with `sysora audit`, `policy`, `action` and `session` (`harness`); and `sysora code`, `sandbox` and `mcp`.
+- The Lab runner `sysora-lab` for a fault catalog of 22 faults, the Bench with baselines B0 to B3 and B7, `sysora-ml report`, an overhead runner, a weekly bench workflow, and ADRs 0022 to 0051.
+- A project signing key, `ed25519:e7b29ec01bb40d7c575cd4f86d90eb08748e44b41063a4e84b558d02add5ebc7` with id `9d99c37a9d7e5069`, built into the binary as `PROJECT_KEYS`, and a signature of `models/sysora-trained` by it. `sysora models keygen` and `sysora models sign` make and apply an Ed25519 key, in a build with the `sign` feature, which the release binaries do not have. The tarballs, the image and the npm platform packages carry `manifest.toml.sig`, and the release workflow and the image build verify the pack with `require_signed_models = true`.
+- `sysora predict` forecasts when a series reaches its limit from a recorded trace, prints a range and a confidence label or the named reason for no answer, and exits 3 when a series is forecast to reach its limit inside the horizon.
+- One forecasting core in `sysora-observers` (`trend`), shared by the forecast rules and `sysora predict`, with a robust and a damped trend, a daily pattern, a confidence label and the explicit answers `insufficient_history`, `series_reset`, `gap_too_large`, `no_trend`, `not_exhausting_within_horizon`, `limit_reached` and `limit_unknown`.
+- Forecast rules accept `history = "tiered"` with `lookback` to read the retention tiers, and `estimator = "damped"`.
+- `TierStore::track` in `sysora-event-engine` follows a metric that appears after the store was built.
+- A forecast backtest, `cargo test --release -p sysora-observers --test backtest -- --ignored --nocapture`, on nine synthetic classes, a recording of a real server and the Lab runs, with its findings in `docs/evaluation.md`.
+- ADRs 0052, 0053 and 0054.
+- `sysora-reasoner` and `sysora reason`, behind the `reasoner` feature of the command line: a language model reads a case file through a bounded harness session with read-only local probes, and the result is either a diagnosis whose claims were checked in code or an escalation record.
+- `sysora reason eval`, which scores two baselines that need no model, and the Reasoner when a provider is named, against the faults of recorded Lab runs, and `--export-trajectory`, which writes a redacted session in the format that `ml/` reads.
+- A scope in the case file (`cgroup`, `mounts`, `process`), a mutation check script with 22 checks, and ADRs 0055 to 0058.
+- `sysora-coder` and `sysora fix`, behind the `coder` feature of the command line: from an incident, the Coder finds the files that are likely to hold the defect from generic runtime facts, works in a private copy of a repository through nine typed tools, and reports a patch as verified only when the tests of the repository, run in the sandbox on the original and on the patched copy, say so.
+- A report of schema 1, a patch and a summary written outside the repository under the SHA-256 of their content with secrets redacted, a deterministic review of the patch (weakened tests, secrets, CI and dependency files, size), and the exit codes 4 (a patch that is not verified) and 5 (no patch, or tests that cannot be run) for `sysora fix`.
+- `sysora fix eval`, which generates six small repositories with hidden tests, scores two baselines that need no model and the reference solution, and runs the model arm when a provider is named.
+- A mutation check script with 37 checks for the Coder, and ADRs 0059 to 0062.
+- `is_test_path` and `is_ci_path` in `sysora-code`.
+- `sysora service install`, `uninstall` and `status` run the agent as a systemd service of the current user, with no root access. The unit restarts the agent after a failure and limits it to 256M of memory and 64 tasks. The command refuses to run as root, with the built-in defaults, over a unit that it did not write unless `--force` is given, and next to a running agent, and it has `--dry-run`, `--no-start` and `--enable-linger`.
+- `sysora agent start` rotates the log of its agent while the agent runs: a thread checks it once a minute, and a log over 16 MiB is copied to `agent.log.1` and truncated, with three copies kept. A start also shifts the numbered copies instead of replacing `agent.log.1`.
+- `sysora doctor` adds a `container names` line when `[collectors.cgroup.names]` is on, and warns when the Docker socket belongs to root.
+- The documentation says that a SHA-256 file does not show who published a release, and that the releases up to `v0.1.0-alpha.3` and the npm packages published so far are not signed.
+- The agent can send its last status and its case files to the Hub (`[hub] send_status`, `status_period`, `send_cases`, off by default, refused when the egress policy denies the Hub address). The Hub keeps the last status of each host and shows it with `sysora hub hosts` and `sysora hub agent-status`.
+- The Hub has a read-only operator listener over mutual TLS (`operator_listen` in `hub.toml`, off by default) and an operator role (`sysora hub enroll --role operator`, `sysora hub join --role operator`). `sysora hub hosts|incidents|case|agent-status|status|tenants` read through it with `--remote`, `--identity` and `--server-name`.
+- `sysora-notify` and the `notify` feature of the Hub: incident notifications through a webhook, Slack, Teams or PagerDuty, with a destination allowlist, secret references, retries, a rate limit and deduplication (`[notify]` in `hub.toml`, `sysora hub notify status|test`).
+- `sysora-otel` and the `otel` feature of the Hub: findings, incidents and the status of hosts exported as OTLP over HTTP with JSON (`[otel]` in `hub.toml`, `sysora hub otel status|test`). Nothing else in Sysora needs OpenTelemetry.
+- ADRs 0063 to 0065.
+- `sysora hub console`, a read-only web view of one tenant of a Hub (fleet, hosts, incidents, case files), server-rendered, bound to loopback or a Unix socket, with every host text escaped and a strict Content-Security-Policy. It changes nothing and replaces no external tool. `sysora-console`, [ADR 0071](docs/adr/0071-the-console-is-a-server-rendered-read-only-view-over-the-sdk.md), [docs/console.md](docs/console.md).
+- `sysora-sdk`, a typed, bounded and read-only Rust client of the Hub read API, and `@sysora/sdk`, the same for Node.js 20 or later with no dependency (in the repository, not published to npm). ADRs [0070](docs/adr/0070-a-read-only-sdk-of-the-hub-read-api.md) and [0072](docs/adr/0072-the-npm-sdk-checks-the-pinned-hub-after-the-handshake.md).
+- The optional `systemd-units` collector over a minimal read-only D-Bus client (`sysora-dbus`), behind the `dbus` cargo feature.
+- The optional `journal` collector over one fixed `journalctl` call, behind the `journal` cargo feature, with entry counts by priority and unit and counters for failed and restarted units.
+- `cpu.core_iowait_percent` and reported cgroups without pressure files as `unsupported`.
+- The optional `sock-diag` collector (`NETLINK_SOCK_DIAG`): TCP sockets by state, queue sums and maxima, full accept queues and retransmitting sockets, bounded by a deadline and a record limit.
+- Netlink link and route wake-up sources, a cgroup lifecycle source over inotify and a process lifecycle source over the process connector to the watch module; the agent does not start them yet.
+- The key `collectors.kernel_log.position_file`, which resumes the kernel log after a restart.
+- ADRs 0066 to 0069.
+- `ewma` and `quantile` signals for threshold rules, with `half_life`, `quantile` and `window`, backed by `Ewma` and `QuantileSketch` in `sysora-event-engine`.
+- Opt-in per-host calibration of model alerts: `models.calibration = "host"` with `warmup`, `host_quantile`, `host_margin`, a state file at `models.state`, and its status in `sysora status` and `sysora doctor`. It showed no benefit on the two recordings measured, so the default stays `pack`.
+- `models.raise_after`, `models.clear_after` and `models.cooldown`, and ADRs 0073 to 0075.
+
+### Changed
+
+- SIGHUP reloads the configuration instead of ending the agent, and `sysora run` exits 1 when the governor stops the agent so that its supervisor restarts it.
+- `fs.read_only` treats `emergency_ro` as read-only. An agent reads model pack schemas 1 and 2. `Record` has a `Shadow` variant, so exhaustive matches over it need an arm.
+- The minimum supported Rust version is 1.89, and the Hub store uses `rusqlite` 0.44 with the bundled SQLite 3.55.0. That fixes RUSTSEC-2026-0459, so `deny.toml` carries no advisory exceptions. The two image builds use Rust 1.89 as well.
+- `sysora config check`, `sysora models list` and `sysora doctor` report the new tables, the model mode, architecture and version, and the shadow models. The budgets page was rewritten around what is built. ADR 0014 and ADR 0018 are Accepted.
+- `deny.toml` allows the ISC, BSD-3-Clause and CDLA-Permissive-2.0 licenses. Every action in `release.yml` is pinned to a commit.
+- The key ring is no longer empty, so a model pack that carries a signature by a key that is neither built in nor in `trust.keys` is refused whatever `trust.require_signed_models` says. Before, such a signature was accepted unchecked. A pack with no signature still loads unless `require_signed_models` is set, and `models pull --allow-unsigned` no longer accepts a pack that carries a signature by an untrusted key.
+- The range of the `robust` estimator now counts the uncertainty of the current level and the autocorrelation of the residuals in time order, so on a clean straight line it holds the truth 95% of the time and at the one hour lead of E5 the tier covers 100% where it covered 51%; the E5 numbers in `docs/observers.md` were measured again.
+- The shipped forecast rules, their defaults and their findings are unchanged: `least_squares` on raw points.
+- `docs/models.md` says that no Predictor exists and why.
+- The Hub read API pages hosts (`limit`, `after`, `host`) and incidents (`limit`, `before`, `id`), replies with `next`, adds `received_ms` to incident rows and serves a change feed of incidents with `since`. Requests without the new parameters return what they returned, plus the new fields.
+- The hysteresis of model findings is configurable. The defaults, 2 and 3, are the values that were fixed in code.
+
+### Fixed
+
+- A SIGHUP no longer kills the agent while the status file still says it is running.
+- The fixture weights that the Rust and Python tests read are now tracked by Git. A supervised `llama-server` start that races the writer of its binary is retried, and the stderr of a child that exits early is read before the failure is reported.
+- The lag-one autocorrelation of the robust estimator was computed on sorted residuals, which gave about 0.95 whatever the data and made the slope range about six times too wide.
+- The command line no longer holds the stdout and stderr locks for the whole run. Any thread other than the main one that wrote to either stream at an enabled log level blocked for good, and the uplink thread of an agent with the default log level never got past `connected to the Hub`. The records that the main thread writes to the `stdout` sink were not affected.
+- The Reasoner in tool-calling mode and the Coder sent tool names with a dot to the provider, which the hosted providers do not accept. Both now share one encoding, `wire_tool_name` in `sysora-harness`, which writes two underscores for the dot on the wire and restores the dot in the calls that come back.
+- The table of commands in `docs/cli.md` was cut into three by blank lines, so the rows after each cut did not render as a table.
+
+
 ## [0.1.0-alpha.3] - 2026-12-16
 
 ### Added

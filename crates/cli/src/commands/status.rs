@@ -1,8 +1,11 @@
 use std::io::{self, Write};
 
-use sysora_agent::{CollectorState, Config, Liveness, ModelsStatus, StatusFile, StatusReport};
+use sysora_agent::{
+    CollectorState, Config, Liveness, ModelsStatus, StateFileStatus, StatusFile, StatusReport,
+};
 use sysora_telemetry::{CapabilityState, Timestamp, count_as_f64, lossy_f64};
 
+use super::governance;
 use crate::args::{Format, FormatArgs};
 use crate::render::{self, Table};
 use crate::{CliError, Outcome};
@@ -77,6 +80,21 @@ fn write_text(out: &mut dyn Write, report: &StatusReport, now: Timestamp) -> io:
             writeln!(out, "             rejected {}: {}", rejected.id, rejected.reason)?;
         }
     }
+    if let Some(calibration) = &report.calibration {
+        writeln!(out, "calibration  {}", calibration.summary())?;
+        for output in &calibration.outputs {
+            writeln!(out, "             {}", output.describe())?;
+        }
+        if let StateFileStatus::Ignored { reason } = &calibration.file {
+            writeln!(out, "             saved state ignored: {reason}")?;
+        }
+        if let Some(error) = &calibration.last_error {
+            writeln!(out, "             saving the learned state failed: {error}")?;
+        }
+    }
+    governance::write_summary(out, report, now)?;
+    governance::write_reload(out, report)?;
+    governance::write_history(out, report)?;
     let sinks: Vec<String> = report
         .sinks
         .iter()
@@ -110,7 +128,11 @@ fn write_text(out: &mut dyn Write, report: &StatusReport, now: Timestamp) -> io:
             + report.store.rejected_out_of_order
     )?;
     write_collectors(out, report)?;
+    governance::write_schedule(out, report)?;
     write_capabilities(out, report, now)?;
+    governance::write_flow(out, report)?;
+    governance::write_stages(out, report)?;
+    governance::write_caps(out, report)?;
     write_observers(out, report)?;
     write_incidents(out, report, now)
 }
@@ -270,6 +292,68 @@ mod tests {
         assert!(text.contains("threshold"), "{text}");
         assert!(text.contains("open incidents\n"), "{text}");
         assert!(text.contains("memory-"), "{text}");
+    }
+
+    #[test]
+    fn the_text_report_shows_calibration_only_when_the_host_calibrates() {
+        let dir = tempfile::tempdir().unwrap();
+        let (config, now) = run_agent(dir.path(), 30);
+        let mut report = report_of(&config);
+        let mut out = Vec::new();
+        write_text(&mut out, &report, now).unwrap();
+        assert!(!String::from_utf8(out).unwrap().contains("calibration"));
+        report.calibration = Some(sysora_agent::CalibrationStatus {
+            mode: sysora_agent::CalibrationMode::Host,
+            file: sysora_agent::StateFileStatus::Ignored { reason: "it is damaged".to_owned() },
+            ignored_entries: 1,
+            saves: 0,
+            last_error: Some("permission denied".to_owned()),
+            outputs: vec![sysora_observers::CalibrationReport {
+                model: "nano-memory".to_owned(),
+                output: String::new(),
+                state: sysora_observers::CalibrationState::Warming,
+                progress: 0.31,
+                warmup_seconds: 86_400,
+                elapsed_seconds: 26_784,
+                observations: 2_678,
+                host_quantile: 0.99,
+                margin: 1.0,
+                pack_warning: Some(0.6),
+                pack_critical: Some(0.9),
+                learned: None,
+                host_limit: None,
+                effective_warning: None,
+                effective_critical: None,
+                can_alert: true,
+                held_back: 4,
+            }],
+        });
+        let mut out = Vec::new();
+        write_text(&mut out, &report, now).unwrap();
+        let text = String::from_utf8(out).unwrap();
+        assert!(
+            text.contains("calibration  host, 0 learned, 1 warming, the slowest at 31%, findings held back, 1 saved entries ignored"),
+            "{text}"
+        );
+        assert!(text.contains("nano-memory warming 31%"), "{text}");
+        assert!(text.contains("saved state ignored: it is damaged"), "{text}");
+        assert!(text.contains("saving the learned state failed: permission denied"), "{text}");
+    }
+
+    #[test]
+    fn the_text_report_shows_the_governor_the_schedule_the_stages_and_the_caps() {
+        let dir = tempfile::tempdir().unwrap();
+        let (config, now) = run_agent(dir.path(), 30);
+        let mut out = Vec::new();
+        write_text(&mut out, &report_of(&config), now).unwrap();
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.contains("governor     normal"), "{text}");
+        assert!(text.contains("\nschedule\n"), "{text}");
+        assert!(text.contains("memory      C0     1      10s     runs"), "{text}");
+        assert!(text.contains("\nstages\n"), "{text}");
+        assert!(text.contains("collect"), "{text}");
+        assert!(text.contains("\ncaps\n"), "{text}");
+        assert!(text.contains("store.max_series"), "{text}");
     }
 
     #[test]

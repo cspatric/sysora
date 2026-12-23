@@ -86,6 +86,10 @@ The report's AUC margin over the last value and the trend stays a first filter, 
 
 A model that passes is also replayed over a few hours of ordinary use of the laptop, recorded at 10 seconds with a timeline that holds only a tolerance, to count its false alarms on a busy host. The 27.4 hour trace of the pilot can serve the same purpose if it is copied to this machine, as a replay only: training a shipped pack on it would put the statistics of a production server in the manifest.
 
+## What changed in the runtime since this plan
+
+The agent now runs a GRU, a causal TCN and an autoencoder next to the perceptron, reads a versioned feature specification, accepts schema 2 packs with named, calibrated outputs, and can run a model in shadow mode ([features.md](features.md), [ADR 0037](adr/0037-feature-spec-pack-v2-and-shadow-mode.md), [ADR 0038](adr/0038-inference-runtime-and-compact-architectures.md)). The campaign and the success criterion above do not change: the first trained models are still perceptrons, and a model that passes could be run in shadow mode on a host before it alerts. Training a recurrent or convolutional model, the encoder and the per-host adaptation are not built.
+
 ## Work items
 
 Each item is a small pull request, in this order, and nothing after item 1 starts before this plan is approved.
@@ -100,7 +104,7 @@ Each item is a small pull request, in this order, and nothing after item 1 start
 
 ## Environment
 
-The laptop has a Linux 7.0 kernel with cgroup v2 and pressure information, 16 cores and 30 GB of memory. Building and training need a Rust toolchain of version 1.88 or newer, installed with rustup in the home directory, `uv` for the `ml/` environment with `uv sync --extra train`, and `fio` for the I/O fault if the fault uses it. The campaign runs a release build of one commit, and the run directories record which.
+The laptop has a Linux 7.0 kernel with cgroup v2 and pressure information, 16 cores and 30 GB of memory. Building and training need a Rust toolchain of version 1.89 or newer, installed with rustup in the home directory, `uv` for the `ml/` environment with `uv sync --extra train`, and `fio` for the I/O fault if the fault uses it. The campaign runs a release build of one commit, and the run directories record which.
 
 ## Risks
 

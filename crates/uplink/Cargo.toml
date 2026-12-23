@@ -1,0 +1,35 @@
+[package]
+name = "sysora-uplink"
+description = "The agent side of the Hub link: a non-blocking sink with a bounded spool, redaction, store-and-forward and its own series"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish.workspace = true
+readme = "README.md"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+sysora-agent.workspace = true
+sysora-cognition.workspace = true
+sysora-observers.workspace = true
+sysora-protocol.workspace = true
+sysora-redact.workspace = true
+sysora-spool.workspace = true
+sysora-telemetry.workspace = true
+sysora-transport.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+sysora-host.workspace = true
+sysora-transport = { workspace = true, features = ["testing"] }
+tempfile.workspace = true
+
+[lints]
+workspace = true

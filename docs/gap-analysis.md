@@ -4,7 +4,43 @@ This page compares the v0.1 agent, as it exists, with the two directions that th
 
 - **Basis:** the repository at commit `83915d6`, read on 2026-12-11, with its 619 tests, its 13 collectors, its 130 commits and the existing documents.
 - **Measurements:** taken on one development host, Linux 7.0.0-44 with 8 logical CPUs. They show orders of magnitude and not guarantees. The [budgets](budgets.md) page says how they will be measured properly.
-- **Nothing here is implemented.** This is the analysis that comes before the work, and the plan waits for approval.
+- **Nothing here is implemented.** This is the analysis that comes before the work, and the plan waits for approval. That was true on 2026-12-11. The [update of 2026-12-22](#update-of-2026-12-22) says which gaps the first wave of work has since built, and the [update of 2026-12-23](#update-of-2026-12-23) says which the second wave built.
+
+## Update of 2026-12-22
+
+The analysis below is kept as it was written. A first wave of work followed it, with the status of each milestone in the [roadmap](roadmap.md), and this table says which gaps it built, with the limits that the roadmap states. A gap that is built is not measured: the experiments and the reference hosts are still open.
+
+| Gaps | State | Where |
+|---|---|---|
+| SC-2 to SC-7 | Built. Schedules by cost class, the governor, bounded sink queues, the caps reported, reload on SIGHUP, and the series about the agent itself | M1, [budgets](budgets.md) |
+| DM-6, DM-7, IN-6 | Built. Per-owner quotas, 1 minute and 10 minute tiers, persisted baselines | M1 |
+| PC-1, PC-2, PC-11 | Built, off by default. The process scan, cgroup discovery and per-core CPU | M2, M3 |
+| PC-4, PC-5, PC-6, PC-7, PC-8, PC-12 | Built as optional collectors, off by default. Journald, D-Bus and netlink `sock_diag` are not built | M3, M4 |
+| PC-9 | The event sources exist as a library and the agent does not start them yet | M5 |
+| PC-10, CG-1 to CG-4 | Built, off by default: the probes, the case file and the bounded investigation. The criterion of E9 on cost is not met | M9, [investigation](investigation.md) |
+| PC-13 | Not built. There is no way to compile and load an eBPF program in the build environment | [ADR 0027](adr/0027-ebpf-not-built-until-it-can-be-compiled-and-run.md) |
+| EN-1, EN-2, EN-4 | Built, off by default. EN-3, the inference of dependencies, is not built | M2, M6 |
+| IN-1, IN-2, IN-4, IN-5 | Built: the feature specification, the GRU, the TCN, the autoencoder, calibration and shadow mode. No model of these architectures is trained | M7 |
+| IN-7 | Not built | M8b |
+| CG-5, HB-1 | Partly built behind features: the Hub, its transport and its store. HB-2, the Console, and HB-3, the OpenTelemetry sink, are not built | M10 |
+| AR-1 to AR-6, TL-1 to TL-4 | Built as libraries and behind features: providers, credentials, the harness, approvals, the audit chain, the tool engine, the policy, the sandbox tiers and the MCP client and server. No adapter ran against a real service | I0 to I2, I4, I5, I7 |
+| TL-3 | Built: an executor with four actions, behind the `harness` feature | I9 |
+| CD-1, CD-4 | Built in part: repository access, search, symbols and patches, and the data side of the trajectories. Linking runtime evidence to code, test execution and the Coder are not built | I4, I6, I8 |
+| TE-4 | Built: the Lab runner and one short campaign. Nothing shows yet that the rules beat a plain threshold on held-out workloads | M8, [the Bench](bench.md) |
+
+## Update of 2026-12-23
+
+A second wave followed, with the same limits: what is built is not measured on a reference host, and everything that talks to a model was tested against scripted servers and not run against a real model.
+
+| Gaps | State | Where |
+|---|---|---|
+| PC-7, PC-8, and the `sock_diag` part of PC-4 to PC-6 | Built as optional collectors, off by default: `journal` (one fixed `journalctl` call), `systemd-units` over a minimal read-only D-Bus client, `sock-diag` over `NETLINK_SOCK_DIAG`, a persisted kernel log position, per-core I/O wait and cgroup pressure states. The features `dbus` and `journal` are off in the releases, and the new collectors are unverified under the shipped unit, which allows only `AF_UNIX`, and in a container | M3, M4, [ADR 0066](adr/0066-journald-and-d-bus-are-approved-sources-with-bounded-exceptions.md) to [ADR 0069](adr/0069-lifecycle-event-sources-keep-counts-and-the-kernel-log-position-is-opt-in.md) |
+| PC-9 | Library sources for netlink link and route groups, cgroup create and delete over inotify, and process lifecycle over the process connector. The agent starts none of them, and the cgroup source was not observed against real inotify events | M5 |
+| PC-13 | Still not built. The host has `unprivileged_bpf_disabled=2`, no clang or bpf-linker and no root | [ADR 0027](adr/0027-ebpf-not-built-until-it-can-be-compiled-and-run.md) |
+| Exhaustion forecasting | Built: `sysora predict` and the forecast rules share one core, with a range, a confidence label and named refusals. The range is uncalibrated and no probability is shown | M3, [ADR 0052](adr/0052-one-forecasting-core-serves-the-detectors-and-predict.md) |
+| The Reasoner (I3) | Built, not released: `sysora reason` and `sysora reason eval`, a harness role whose answers are checked in code. Not run against a real model | I3, [investigation](investigation.md#the-reasoner) |
+| CD-2, CD-3 | Built, not released: locating files from generic runtime facts, isolated workspaces, test discovery and execution, a comparison of the base with the patched tree and a deterministic review of the patch. Pull requests, the microVM tier and a run against a real model are not built | I6, [the Coder](agent-runtime.md#sysora-coder) |
+| CG-5, HB-1, HB-2, HB-3 | Built behind features: status snapshots and case files sent to the Hub, an operator listener over mutual TLS, a read-only Console (`sysora hub console`) and the Rust and Node SDKs, optional notifications and an optional OpenTelemetry export in the Hub. Not built: executor authority of the Hub, an authenticated Console, several tenants per Console, live updates and the scaling of the Hub | M10, [the Console](console.md) |
 
 ## Summary
 
@@ -84,7 +120,7 @@ This table is the baseline of the audit, the state of commit `83915d6`. It is no
 | Models | A pack format with integrity checks and a memory budget, a dense network forward pass (`mlp` only), and a model observer. No trained model exists. Now: `sysora-ml train` makes a pack from recorded runs, and its first pack, `sysora-trained`, ships three Nano models with Lab evidence only |
 | Records | Findings and incident events as JSON lines on stdout and in a rotating file |
 | Operations | Status file, `sysora health` probe, `doctor`, strict TOML configuration, Dockerfile, hardened systemd unit and a DaemonSet. Now: also `sysora init`, an interactive setup that writes the configuration file for the settings that exist, a configuration file in the user directory, `sysora agent start` and `sysora stop` to run and stop a background agent through the status file, `sysora incidents` to read the incidents that an agent wrote, `sysora diagnose` for a short check of the host, and `sysora models install` to put a verified model pack in place |
-| Tests | 619, with fake hosts and fixtures. No fuzzing, no property tests, no benchmarks in CI. Now: 1323 by the same count, which is 1308 `#[test]` attributes and 15 README examples against 605 and 14 at the baseline. The last full run passed 1320 of them and ignored 3. Among them is a damaged-file test of the collectors, `crates/collectors/tests/robustness.rs`, which runs every collector on randomly damaged files of a fake host. CI runs it with 400 seeds, and `.github/workflows/nightly.yml` runs it every day with 150,000 seeds. The first run of that workflow on GitHub, on 2026-12-16, passed in 47.5 minutes. This is seeded random damage and not coverage-guided fuzzing |
+| Tests | 619, with fake hosts and fixtures. No fuzzing, no property tests, no benchmarks in CI. Now: 1323 by the same count, which is 1308 `#[test]` attributes and 15 README examples against 605 and 14 at the baseline. The last full run passed 1320 of them and ignored 3. Among them is a damaged-file test of the collectors, `crates/collectors/tests/robustness.rs`, which runs every collector on randomly damaged files of a fake host. CI runs it with 400 seeds, and `.github/workflows/nightly.yml` runs it every day with 150,000 seeds. Of its eight scheduled runs on GitHub, from 2026-12-16 to 2026-12-22, seven passed in 34 to 50 minutes and one reached the 60 minute limit of the job and was cancelled, so the limit is now 90 minutes. This is seeded random damage and not coverage-guided fuzzing |
 
 ## Findings
 

@@ -1,0 +1,697 @@
+{
+  "chat": {
+    "exchanges": [
+      {
+        "expect": {
+          "method": "POST",
+          "path": "/v1/chat/completions",
+          "headers": {
+            "content-type": "application/json"
+          },
+          "headers_present": [
+            "authorization"
+          ],
+          "json": {
+            "model": "${MODEL}",
+            "messages": [
+              {
+                "role": "system",
+                "content": "You observe hosts."
+              },
+              {
+                "role": "user",
+                "content": "How full is the disk?"
+              }
+            ]
+          }
+        },
+        "reply": {
+          "json": {
+            "id": "chatcmpl-abc123",
+            "object": "chat.completion",
+            "created": 1700000000,
+            "model": "${MODEL}",
+            "choices": [
+              {
+                "index": 0,
+                "message": {
+                  "role": "assistant",
+                  "content": "The disk is 91% full."
+                },
+                "logprobs": null,
+                "finish_reason": "stop"
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 11,
+              "completion_tokens": 7,
+              "total_tokens": 18
+            }
+          }
+        }
+      }
+    ]
+  },
+  "tool_call": {
+    "exchanges": [
+      {
+        "expect": {
+          "method": "POST",
+          "path": "/v1/chat/completions",
+          "headers": {
+            "content-type": "application/json"
+          },
+          "headers_present": [
+            "authorization"
+          ],
+          "json": {
+            "model": "${MODEL}",
+            "messages": [
+              {
+                "role": "system",
+                "content": "You observe hosts."
+              },
+              {
+                "role": "user",
+                "content": "How full is the disk?"
+              }
+            ],
+            "tools": [
+              {
+                "type": "function",
+                "function": {
+                  "name": "lookup_usage",
+                  "description": "Return the disk usage of a path",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "path": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "path"
+                    ]
+                  }
+                }
+              }
+            ],
+            "tool_choice": "auto"
+          }
+        },
+        "reply": {
+          "json": {
+            "id": "chatcmpl-abc123",
+            "object": "chat.completion",
+            "created": 1700000000,
+            "model": "${MODEL}",
+            "choices": [
+              {
+                "index": 0,
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "call_abc123",
+                      "type": "function",
+                      "function": {
+                        "name": "lookup_usage",
+                        "arguments": "{\"path\":\"/var\"}"
+                      }
+                    }
+                  ]
+                },
+                "logprobs": null,
+                "finish_reason": "tool_calls"
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 52,
+              "completion_tokens": 14,
+              "total_tokens": 66
+            }
+          }
+        }
+      }
+    ]
+  },
+  "tool_result": {
+    "exchanges": [
+      {
+        "expect": {
+          "method": "POST",
+          "path": "/v1/chat/completions",
+          "headers": {
+            "content-type": "application/json"
+          },
+          "headers_present": [
+            "authorization"
+          ],
+          "json": {
+            "model": "${MODEL}",
+            "messages": [
+              {
+                "role": "system",
+                "content": "You observe hosts."
+              },
+              {
+                "role": "user",
+                "content": "How full is the disk?"
+              },
+              {
+                "role": "assistant",
+                "content": null,
+                "tool_calls": [
+                  {
+                    "id": "call_abc123",
+                    "type": "function",
+                    "function": {
+                      "name": "lookup_usage",
+                      "arguments": "{\"path\":\"/var\"}"
+                    }
+                  }
+                ]
+              },
+              {
+                "role": "tool",
+                "tool_call_id": "call_abc123",
+                "content": "91% used"
+              }
+            ],
+            "tools": [
+              {
+                "type": "function",
+                "function": {
+                  "name": "lookup_usage",
+                  "description": "Return the disk usage of a path",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "path": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "path"
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "reply": {
+          "json": {
+            "id": "chatcmpl-abc123",
+            "object": "chat.completion",
+            "created": 1700000000,
+            "model": "${MODEL}",
+            "choices": [
+              {
+                "index": 0,
+                "message": {
+                  "role": "assistant",
+                  "content": "The disk is 91% full."
+                },
+                "logprobs": null,
+                "finish_reason": "stop"
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 11,
+              "completion_tokens": 7,
+              "total_tokens": 18
+            }
+          }
+        }
+      }
+    ]
+  },
+  "stream_text": {
+    "exchanges": [
+      {
+        "expect": {
+          "method": "POST",
+          "path": "/v1/chat/completions",
+          "headers": {
+            "content-type": "application/json",
+            "accept": "text/event-stream"
+          },
+          "headers_present": [
+            "authorization"
+          ],
+          "json": {
+            "model": "${MODEL}",
+            "messages": [
+              {
+                "role": "system",
+                "content": "You observe hosts."
+              },
+              {
+                "role": "user",
+                "content": "How full is the disk?"
+              }
+            ],
+            "stream": true,
+            "stream_options": {
+              "include_usage": true
+            }
+          }
+        },
+        "reply": {
+          "sse": [
+            {
+              "id": "chatcmpl-abc125",
+              "object": "chat.completion.chunk",
+              "created": 1700000002,
+              "model": "${MODEL}",
+              "choices": [
+                {
+                  "index": 0,
+                  "delta": {
+                    "role": "assistant",
+                    "content": ""
+                  },
+                  "finish_reason": null
+                }
+              ]
+            },
+            {
+              "id": "chatcmpl-abc125",
+              "object": "chat.completion.chunk",
+              "created": 1700000002,
+              "model": "${MODEL}",
+              "choices": [
+                {
+                  "index": 0,
+                  "delta": {
+                    "content": "The disk "
+                  },
+                  "finish_reason": null
+                }
+              ]
+            },
+            {
+              "id": "chatcmpl-abc125",
+              "object": "chat.completion.chunk",
+              "created": 1700000002,
+              "model": "${MODEL}",
+              "choices": [
+                {
+                  "index": 0,
+                  "delta": {
+                    "content": "is 91% full."
+                  },
+                  "finish_reason": null
+                }
+              ]
+            },
+            {
+              "id": "chatcmpl-abc125",
+              "object": "chat.completion.chunk",
+              "created": 1700000002,
+              "model": "${MODEL}",
+              "choices": [
+                {
+                  "index": 0,
+                  "delta": {},
+                  "finish_reason": "stop"
+                }
+              ]
+            },
+            {
+              "id": "chatcmpl-abc125",
+              "object": "chat.completion.chunk",
+              "created": 1700000002,
+              "model": "${MODEL}",
+              "choices": [],
+              "usage": {
+                "prompt_tokens": 11,
+                "completion_tokens": 7,
+                "total_tokens": 18
+              }
+            },
+            "data: [DONE]"
+          ],
+          "chunk_bytes": 16,
+          "pause_millis": 1
+        }
+      }
+    ]
+  },
+  "stream_tool_call": {
+    "exchanges": [
+      {
+        "expect": {
+          "method": "POST",
+          "path": "/v1/chat/completions",
+          "headers": {
+            "content-type": "application/json"
+          },
+          "headers_present": [
+            "authorization"
+          ],
+          "json": {
+            "model": "${MODEL}",
+            "stream": true,
+            "tools": [
+              {
+                "type": "function",
+                "function": {
+                  "name": "lookup_usage",
+                  "description": "Return the disk usage of a path",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "path": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "path"
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "reply": {
+          "sse": [
+            {
+              "id": "chatcmpl-abc125",
+              "object": "chat.completion.chunk",
+              "created": 1700000002,
+              "model": "${MODEL}",
+              "choices": [
+                {
+                  "index": 0,
+                  "delta": {
+                    "role": "assistant",
+                    "content": null,
+                    "tool_calls": [
+                      {
+                        "index": 0,
+                        "id": "call_abc123",
+                        "type": "function",
+                        "function": {
+                          "name": "lookup_usage",
+                          "arguments": ""
+                        }
+                      }
+                    ]
+                  },
+                  "finish_reason": null
+                }
+              ]
+            },
+            {
+              "id": "chatcmpl-abc125",
+              "object": "chat.completion.chunk",
+              "created": 1700000002,
+              "model": "${MODEL}",
+              "choices": [
+                {
+                  "index": 0,
+                  "delta": {
+                    "tool_calls": [
+                      {
+                        "index": 0,
+                        "function": {
+                          "arguments": "{\"pa"
+                        }
+                      }
+                    ]
+                  },
+                  "finish_reason": null
+                }
+              ]
+            },
+            {
+              "id": "chatcmpl-abc125",
+              "object": "chat.completion.chunk",
+              "created": 1700000002,
+              "model": "${MODEL}",
+              "choices": [
+                {
+                  "index": 0,
+                  "delta": {
+                    "tool_calls": [
+                      {
+                        "index": 0,
+                        "function": {
+                          "arguments": "th\":\"/va"
+                        }
+                      }
+                    ]
+                  },
+                  "finish_reason": null
+                }
+              ]
+            },
+            {
+              "id": "chatcmpl-abc125",
+              "object": "chat.completion.chunk",
+              "created": 1700000002,
+              "model": "${MODEL}",
+              "choices": [
+                {
+                  "index": 0,
+                  "delta": {
+                    "tool_calls": [
+                      {
+                        "index": 0,
+                        "function": {
+                          "arguments": "r\"}"
+                        }
+                      }
+                    ]
+                  },
+                  "finish_reason": null
+                }
+              ]
+            },
+            {
+              "id": "chatcmpl-abc125",
+              "object": "chat.completion.chunk",
+              "created": 1700000002,
+              "model": "${MODEL}",
+              "choices": [
+                {
+                  "index": 0,
+                  "delta": {},
+                  "finish_reason": "tool_calls"
+                }
+              ]
+            },
+            {
+              "id": "chatcmpl-abc125",
+              "object": "chat.completion.chunk",
+              "created": 1700000002,
+              "model": "${MODEL}",
+              "choices": [],
+              "usage": {
+                "prompt_tokens": 52,
+                "completion_tokens": 14,
+                "total_tokens": 66
+              }
+            },
+            "data: [DONE]"
+          ],
+          "chunk_bytes": 24,
+          "pause_millis": 1
+        }
+      }
+    ]
+  },
+  "err_401": {
+    "exchanges": [
+      {
+        "expect": {
+          "method": "POST"
+        },
+        "reply": {
+          "status": 401,
+          "json": {
+            "error": {
+              "message": "Incorrect API key provided: sk-con*********************CDEF. You can find your API key at https://platform.openai.com/account/api-keys.",
+              "type": "invalid_request_error",
+              "param": null,
+              "code": "invalid_api_key"
+            }
+          }
+        }
+      }
+    ]
+  },
+  "err_404": {
+    "exchanges": [
+      {
+        "expect": {
+          "method": "POST"
+        },
+        "reply": {
+          "status": 404,
+          "json": {
+            "error": {
+              "message": "The model `contract-model` does not exist or you do not have access to it.",
+              "type": "invalid_request_error",
+              "param": null,
+              "code": "model_not_found"
+            }
+          }
+        }
+      }
+    ]
+  },
+  "err_429": {
+    "exchanges": [
+      {
+        "expect": {
+          "method": "POST"
+        },
+        "reply": {
+          "status": 429,
+          "headers": {
+            "retry-after": "2"
+          },
+          "json": {
+            "error": {
+              "message": "Rate limit reached for requests: Limit 3, Used 3, Requested 1. Please try again in 20s.",
+              "type": "requests",
+              "param": null,
+              "code": "rate_limit_exceeded"
+            }
+          }
+        }
+      }
+    ]
+  },
+  "err_400_context": {
+    "exchanges": [
+      {
+        "expect": {
+          "method": "POST"
+        },
+        "reply": {
+          "status": 400,
+          "json": {
+            "error": {
+              "message": "This model's maximum context length is 8192 tokens. However, your messages resulted in 9000 tokens. Please reduce the length of the messages.",
+              "type": "invalid_request_error",
+              "param": "messages",
+              "code": "context_length_exceeded"
+            }
+          }
+        }
+      }
+    ]
+  },
+  "err_500": {
+    "exchanges": [
+      {
+        "expect": {
+          "method": "POST"
+        },
+        "reply": {
+          "status": 500,
+          "json": {
+            "error": {
+              "message": "The server had an error while processing your request. Sorry about that!",
+              "type": "server_error",
+              "param": null,
+              "code": null
+            }
+          }
+        }
+      }
+    ]
+  },
+  "err_400_echo": {
+    "exchanges": [
+      {
+        "expect": {
+          "method": "POST"
+        },
+        "reply": {
+          "status": 400,
+          "json": {
+            "error": {
+              "message": "Invalid header: the bearer token ${KEY} is not accepted for this request",
+              "type": "invalid_request_error",
+              "param": null,
+              "code": null
+            }
+          }
+        }
+      }
+    ]
+  },
+  "health": {
+    "exchanges": [
+      {
+        "expect": {
+          "method": "GET",
+          "path": "/v1/models",
+          "headers_present": [
+            "authorization"
+          ]
+        },
+        "reply": {
+          "json": {
+            "object": "list",
+            "data": [
+              {
+                "id": "${MODEL}",
+                "object": "model",
+                "created": 1686935002,
+                "owned_by": "organization-owner",
+                "max_model_len": 8192
+              },
+              {
+                "id": "another-model",
+                "object": "model",
+                "created": 1686935003,
+                "owned_by": "organization-owner"
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "discovery": {
+    "exchanges": [
+      {
+        "expect": {
+          "method": "GET",
+          "path": "/v1/models",
+          "headers_present": [
+            "authorization"
+          ]
+        },
+        "reply": {
+          "json": {
+            "object": "list",
+            "data": [
+              {
+                "id": "${MODEL}",
+                "object": "model",
+                "created": 1686935002,
+                "owned_by": "organization-owner",
+                "max_model_len": 8192
+              },
+              {
+                "id": "another-model",
+                "object": "model",
+                "created": 1686935003,
+                "owned_by": "organization-owner"
+              }
+            ]
+          }
+        }
+      }
+    ]
+  }
+}

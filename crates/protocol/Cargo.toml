@@ -1,0 +1,21 @@
+[package]
+name = "sysora-protocol"
+description = "The wire protocol between Sysora agents and the Hub: messages, a bounded codec and version negotiation"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish.workspace = true
+readme = "README.md"
+
+[dependencies]
+thiserror.workspace = true
+
+[dev-dependencies]
+prost = { workspace = true }
+
+[lints]
+workspace = true

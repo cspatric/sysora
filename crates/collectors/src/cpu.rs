@@ -11,19 +11,19 @@ use crate::parse::{parse_number, read_text};
 use crate::{CollectContext, CollectError, Collector, RateTracker, Step};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct CpuTimes {
-    user: u64,
-    nice: u64,
-    system: u64,
-    idle: u64,
-    iowait: u64,
-    irq: u64,
-    softirq: u64,
-    steal: u64,
+pub(crate) struct CpuTimes {
+    pub(crate) user: u64,
+    pub(crate) nice: u64,
+    pub(crate) system: u64,
+    pub(crate) idle: u64,
+    pub(crate) iowait: u64,
+    pub(crate) irq: u64,
+    pub(crate) softirq: u64,
+    pub(crate) steal: u64,
 }
 
 impl CpuTimes {
-    fn from_fields(path: &Path, fields: &[&str]) -> Result<Self, CollectError> {
+    pub(crate) fn from_fields(path: &Path, fields: &[&str]) -> Result<Self, CollectError> {
         if fields.len() < 4 {
             return Err(CollectError::parse(path, "the cpu line has fewer than four counters"));
         }
@@ -35,7 +35,7 @@ impl CpuTimes {
         Ok(Self { user, nice, system, idle, iowait, irq, softirq, steal })
     }
 
-    fn total(self) -> u64 {
+    pub(crate) fn total(self) -> u64 {
         [
             self.user,
             self.nice,
@@ -50,7 +50,7 @@ impl CpuTimes {
         .fold(0, u64::saturating_add)
     }
 
-    fn since(self, earlier: Self) -> Option<Self> {
+    pub(crate) fn since(self, earlier: Self) -> Option<Self> {
         Some(Self {
             user: self.user.checked_sub(earlier.user)?,
             nice: self.nice.checked_sub(earlier.nice)?,
@@ -73,10 +73,12 @@ struct Stat {
     procs_blocked: Option<u64>,
 }
 
-fn is_core_label(label: &str) -> bool {
-    label
-        .strip_prefix("cpu")
-        .is_some_and(|rest| !rest.is_empty() && rest.bytes().all(|byte| byte.is_ascii_digit()))
+pub(crate) fn core_index(label: &str) -> Option<usize> {
+    let rest = label.strip_prefix("cpu")?;
+    if rest.is_empty() || !rest.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    rest.parse().ok()
 }
 
 fn parse_stat(path: &Path, text: &str) -> Result<Stat, CollectError> {
@@ -96,7 +98,7 @@ fn parse_stat(path: &Path, text: &str) -> Result<Stat, CollectError> {
             "ctxt" => context_switches = fields.next().and_then(|value| value.parse().ok()),
             "procs_running" => procs_running = fields.next().and_then(|value| value.parse().ok()),
             "procs_blocked" => procs_blocked = fields.next().and_then(|value| value.parse().ok()),
-            _ if is_core_label(label) => cores += 1,
+            _ if core_index(label).is_some() => cores += 1,
             _ => {}
         }
     }

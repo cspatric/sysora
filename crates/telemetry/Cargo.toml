@@ -11,6 +11,9 @@ categories.workspace = true
 publish.workspace = true
 readme = "README.md"
 
+[features]
+schema = []
+
 [dependencies]
 serde.workspace = true
 

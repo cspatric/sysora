@@ -6,10 +6,12 @@ use sysora_telemetry::Timestamp;
 
 use crate::{Domain, Finding, Phase, Severity, Subject};
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct IncidentConfig {
     #[serde(with = "sysora_telemetry::duration::text")]
+    #[cfg_attr(feature = "schema", schemars(with = "String"))]
     pub cooldown: Duration,
     pub min_severity: Severity,
     pub max_members: usize,
@@ -181,6 +183,10 @@ pub struct IncidentTracker {
 impl IncidentTracker {
     pub fn new(config: IncidentConfig) -> Self {
         Self { config, open: BTreeMap::new(), quiet_since: BTreeMap::new() }
+    }
+
+    pub fn reconfigure(&mut self, config: IncidentConfig) {
+        self.config = config;
     }
 
     pub fn open_incidents(&self) -> impl Iterator<Item = &Incident> {
@@ -378,6 +384,27 @@ mod tests {
         assert_eq!(resolved[0].change, IncidentChange::Resolved);
         assert_eq!(resolved[0].incident.resolved_at, Some(at(80)));
         assert_eq!(tracker.open_count(), 0);
+    }
+
+    #[test]
+    fn a_new_configuration_applies_to_the_incidents_that_are_already_open() {
+        let mut tracker = tracker();
+        tracker.record(
+            at(10),
+            &[finding(Domain::Memory, "memory.high", Severity::Warning, Phase::Raised, 10)],
+        );
+        tracker.record(
+            at(20),
+            &[finding(Domain::Memory, "memory.high", Severity::Warning, Phase::Cleared, 20)],
+        );
+        tracker.reconfigure(IncidentConfig {
+            cooldown: Duration::from_secs(10),
+            ..IncidentConfig::default()
+        });
+        assert_eq!(tracker.open_count(), 1);
+        let resolved = tracker.record(at(40), &[]);
+        assert_eq!(resolved.len(), 1);
+        assert_eq!(resolved[0].change, IncidentChange::Resolved);
     }
 
     #[test]

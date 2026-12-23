@@ -1,6 +1,6 @@
 # Sysora documentation
 
-> Sysora is a **proposal** with one part built: the v0.1 observer agent. These documents describe the intended design and constraints, and mark what exists. Wherever a document says "will" or "should", read it as a design intent to be validated. Only that agent is published, as pre-releases on GitHub, `ghcr.io` and npm.
+> Sysora is a **proposal** with a built core: the v0.1 observer agent, and the host, Hub, provider, harness, code and Lab work that the roadmap marks as built, with its limits. These documents describe the design and constraints, and mark what exists and what was verified. Wherever a document says "will" or "should", read it as a design intent to be validated. Only the default observer agent is published, as pre-releases on GitHub, `ghcr.io` and npm. The capabilities behind Cargo features that are off by default are in the source tree and not in the releases.
 
 ## Reading order
 
@@ -40,6 +40,13 @@ These describe what exists and are checked against the code.
 - [Training a model](training.md) — how `sysora-ml train` turns recorded runs into a model pack and a report, and what the report cannot show.
 - [Plan: training the first host models](model-training-plan.md) — the Lab campaign at 10 seconds and the bar a model had to pass, carried out with the departures it lists.
 - [The `sysora-trained` card](../models/sysora-trained/README.md) — the data, the results and the limits of the pack that ships.
+- [Investigation](investigation.md) — the entity graph, the typed probes and the bounded investigation of an open incident, and what the E9 experiment showed.
+- [Features](features.md) — the versioned feature specification that the Rust runtime and the Python training share.
+- [Datasets](datasets.md) and [Language model training](lm-training.md) — data cards, trajectories and gates, and the entry points to train a language model, with what was never run.
+- [The Lab and the Bench](bench.md) — the fault catalog, the baselines, the metrics and the first campaign.
+- [The Hub](hub.md) — the protocol, enrollment, the store and the read API, behind the `hub` and `uplink` features.
+- [The Console](console.md) — the read-only web view of one tenant, its limits, its security controls and its measurements, and the SDKs it reads through.
+- [Sandbox, code and MCP tooling](sandbox.md) — the isolation tiers and the escape tests, with the code and MCP crates.
 - [Deployment](deployment.md) — systemd, Docker and Kubernetes, health probes, sizing and the security trade-offs of host mounts.
 - [Releasing](releasing.md) — how a version goes from `main` to GitHub, `ghcr.io` and npm, and what cannot be undone.
 

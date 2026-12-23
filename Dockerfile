@@ -1,4 +1,4 @@
-ARG RUST_VERSION=1.88
+ARG RUST_VERSION=1.89
 
 FROM rust:${RUST_VERSION}-alpine AS build
 RUN apk add --no-cache musl-dev
@@ -8,9 +8,9 @@ COPY crates ./crates
 RUN cargo build --locked --release -p sysora-cli \
     && mkdir -p /rootfs/usr/local/bin /rootfs/usr/share/sysora/models /rootfs/run/sysora \
     && cp target/release/sysora /rootfs/usr/local/bin/sysora
-COPY models/sysora-trained/manifest.toml models/sysora-trained/NOTICE models/sysora-trained/*.safetensors /rootfs/usr/share/sysora/models/
+COPY models/sysora-trained/manifest.toml models/sysora-trained/manifest.toml.sig models/sysora-trained/NOTICE models/sysora-trained/*.safetensors /rootfs/usr/share/sysora/models/
 RUN chmod 0644 /rootfs/usr/share/sysora/models/* \
-    && printf '[models]\ndir = "/rootfs/usr/share/sysora/models"\n' > /tmp/models.toml \
+    && printf '[models]\ndir = "/rootfs/usr/share/sysora/models"\n\n[trust]\nrequire_signed_models = true\n' > /tmp/models.toml \
     && /rootfs/usr/local/bin/sysora models verify --config /tmp/models.toml
 
 FROM gcr.io/distroless/static-debian12:nonroot

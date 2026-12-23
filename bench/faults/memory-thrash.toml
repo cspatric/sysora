@@ -1,0 +1,16 @@
+schema = 1
+id = "memory-thrash"
+description = "A file read in a loop that is larger than the memory limit of its cgroup scope, so the page cache thrashes"
+mechanism = "memory_thrashing"
+domains = ["memory", "storage", "container"]
+workloads = ["memory", "disk"]
+minimum_fault_seconds = 20
+
+[tolerance]
+before_seconds = 15
+after_seconds = 90
+
+[inject]
+kind = "memory-thrash"
+limit_mib = 128
+file_mib = 512

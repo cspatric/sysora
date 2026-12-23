@@ -1,12 +1,14 @@
+use std::time::Duration;
+
 use serde::{Deserialize, Serialize};
 use sysora_models::LoadedModel;
 use thiserror::Error;
 
 use crate::defaults::{default_anomaly_rules, default_forecast_rules, default_threshold_rules};
 use crate::{
-    AnomalyObserver, AnomalyRule, ForecastObserver, ForecastRule, IncidentConfig, ModelObserver,
-    ModelObserverError, Pipeline, Rule, RuleProblem, ShiftObserver, ShiftRule, ThresholdObserver,
-    ThresholdRule,
+    AnomalyObserver, AnomalyRule, ForecastObserver, ForecastRule, HostCalibration, Hysteresis,
+    IncidentConfig, LearnedEntry, ModelObserver, ModelObserverError, Pipeline, Restore, Rule,
+    RuleProblem, ShiftObserver, ShiftRule, ThresholdObserver, ThresholdRule,
 };
 
 #[derive(Debug, Error)]
@@ -23,6 +25,7 @@ pub enum ConfigError {
     },
 }
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ObserverSection<R> {
@@ -79,6 +82,7 @@ impl<R: Rule> ObserverSection<R> {
     }
 }
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ObserversConfig {
@@ -89,12 +93,54 @@ pub struct ObserversConfig {
     pub incidents: IncidentConfig,
 }
 
+#[derive(Clone, Debug)]
+pub struct ModelPolicy {
+    pub hysteresis: Hysteresis,
+    pub cooldown: Duration,
+    pub host: Option<HostCalibration>,
+    pub learned: Vec<LearnedEntry>,
+}
+
+impl Default for ModelPolicy {
+    fn default() -> Self {
+        Self {
+            hysteresis: Hysteresis::new(2, 3),
+            cooldown: Duration::ZERO,
+            host: None,
+            learned: Vec::new(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Restored {
+    pub restored: usize,
+    pub settings_changed: usize,
+    pub invalid: usize,
+    pub unmatched: usize,
+}
+
+impl Restored {
+    pub const fn ignored(&self) -> usize {
+        self.settings_changed + self.invalid + self.unmatched
+    }
+}
+
 impl ObserversConfig {
     pub fn validate(&self) -> Result<(), ConfigError> {
         self.rules().map(|_| ())
     }
 
     pub fn pipeline(&self, models: Vec<LoadedModel>) -> Result<Pipeline, ConfigError> {
+        self.pipeline_with(models, ModelPolicy::default()).map(|(pipeline, _)| pipeline)
+    }
+
+    pub fn pipeline_with(
+        &self,
+        models: Vec<LoadedModel>,
+        mut policy: ModelPolicy,
+    ) -> Result<(Pipeline, Restored), ConfigError> {
+        let mut restored = Restored::default();
         let rules = self.rules()?;
         let mut pipeline = Pipeline::new();
         if !rules.threshold.is_empty() {
@@ -112,10 +158,28 @@ impl ObserversConfig {
         for loaded in models {
             let id = loaded.entry.id.clone();
             let observer = ModelObserver::from_loaded(loaded)
-                .map_err(|source| ConfigError::Model { id, source })?;
+                .map_err(|source| ConfigError::Model { id, source })?
+                .with_hysteresis(policy.hysteresis)
+                .with_cooldown(policy.cooldown);
+            let observer = match policy.host {
+                Some(host) => {
+                    let (observer, outcomes) =
+                        observer.with_host_calibration(host, &mut policy.learned);
+                    for outcome in outcomes {
+                        match outcome {
+                            Restore::Restored => restored.restored += 1,
+                            Restore::SettingsChanged => restored.settings_changed += 1,
+                            Restore::Invalid => restored.invalid += 1,
+                        }
+                    }
+                    observer
+                }
+                None => observer,
+            };
             pipeline.push(Box::new(observer));
         }
-        Ok(pipeline)
+        restored.unmatched = policy.learned.len();
+        Ok((pipeline, restored))
     }
 
     fn rules(&self) -> Result<ResolvedRules, ConfigError> {

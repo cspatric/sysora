@@ -9,7 +9,6 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use sysora_collectors::CollectorsSettings;
 use sysora_host::HostPaths;
 use sysora_telemetry::{Sample, Timestamp, Unit};
 
@@ -156,7 +155,7 @@ fn damaged_kernel_files_never_panic_and_never_yield_an_impossible_value() {
     for seed in first..first.saturating_add(seeds()) {
         let dir = tempfile::tempdir().unwrap();
         let paths = HostPaths::under(dir.path());
-        let mut collectors = CollectorsSettings::default().build();
+        let mut collectors = support::everything().build();
         for round in 0..ROUNDS {
             support::populate(dir.path(), round);
             damage(dir.path(), seed, round);
@@ -228,7 +227,7 @@ fn a_host_with_only_garbage_is_survived_by_every_collector() {
         fs::write(path, noise).unwrap();
     }
     let paths = HostPaths::under(dir.path());
-    let mut collectors = CollectorsSettings::default().build();
+    let mut collectors = support::everything().build();
     for round in 0..ROUNDS {
         let at = Timestamp::from_unix_millis(round * 10_000);
         let report = collectors.collect_with_elapsed(&paths, at, Duration::from_secs(round * 10));

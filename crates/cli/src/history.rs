@@ -12,6 +12,7 @@ use thiserror::Error;
 const MAX_ROTATED: u32 = 64;
 const STEP_LIMIT: usize = 1_000;
 const FINDING_LIMIT: usize = 1_000;
+const LATEST_LIMIT: usize = 4_096;
 const LINE_LIMIT: u64 = 4 * 1024 * 1024;
 const INCIDENT_MARK: &str = "\"record\":\"incident\"";
 const FINDING_MARK: &str = "\"record\":\"finding\"";
@@ -48,6 +49,12 @@ pub(crate) struct Folded {
 #[derive(Debug, Default)]
 pub(crate) struct Collected {
     pub findings: Vec<Finding>,
+    pub dropped: u64,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct Latest {
+    pub findings: BTreeMap<String, Finding>,
     pub dropped: u64,
 }
 
@@ -132,7 +139,7 @@ pub(crate) fn fold(files: &[PathBuf], steps_of: Option<&str>) -> Result<Folded, 
             Ok(Record::Incident { event, .. }) => {
                 folded.apply(event.change, event.incident, steps_of);
             }
-            Ok(Record::Finding { .. }) => {}
+            Ok(Record::Finding { .. } | Record::Shadow { .. }) => {}
             Err(_) => folded.skipped += 1,
         },
     })?;
@@ -207,6 +214,32 @@ pub(crate) fn findings_of(
     Ok(collected)
 }
 
+pub(crate) fn latest_findings(files: &[PathBuf], observer: &str) -> Result<Latest, RecordsError> {
+    let mut latest = Latest::default();
+    each_line(files, |line| {
+        let Some(text) = line.filter(|text| text.contains(FINDING_MARK)) else {
+            return;
+        };
+        let Ok(Record::Finding { finding, header, .. }) = serde_json::from_str::<Record>(text)
+        else {
+            return;
+        };
+        if header.schema > RECORD_SCHEMA || finding.observer != observer {
+            return;
+        }
+        let id = finding.id();
+        let kept = latest.findings.get(&id).map(|kept| kept.at);
+        match kept {
+            Some(at) if at > finding.at => {}
+            None if latest.findings.len() >= LATEST_LIMIT => latest.dropped += 1,
+            _ => {
+                latest.findings.insert(id, finding);
+            }
+        }
+    })?;
+    Ok(latest)
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::{BTreeMap, BTreeSet};
@@ -221,8 +254,8 @@ mod tests {
     use sysora_telemetry::Timestamp;
 
     use super::{
-        Collected, LINE_LIMIT, RecordsError, Step, discard_rest, findings_of, fold, next_line,
-        record_files,
+        Collected, LATEST_LIMIT, LINE_LIMIT, RecordsError, Step, discard_rest, findings_of, fold,
+        latest_findings, next_line, record_files,
     };
 
     fn at(seconds: u64) -> Timestamp {
@@ -543,5 +576,47 @@ mod tests {
         assert_eq!(times, [at(10).as_unix_millis(), at(40).as_unix_millis()]);
         let open_ended = findings_of(&[path], &ids, at(5), None).unwrap();
         assert_eq!(open_ended.findings.len(), 3);
+    }
+
+    fn forecast_finding(seconds: u64, rule: &str, phase: Phase) -> Finding {
+        Finding { observer: "forecast".to_owned(), ..finding(seconds, rule, phase) }
+    }
+
+    #[test]
+    fn the_latest_finding_of_each_rule_and_series_is_kept_for_one_observer() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = write(
+            dir.path(),
+            "records.jsonl",
+            &[
+                line_of_finding(forecast_finding(10, "storage.fs", Phase::Raised)),
+                line_of_finding(finding(15, "memory.high", Phase::Raised)),
+                line_of_finding(forecast_finding(30, "storage.fs", Phase::Cleared)),
+                line_of_finding(forecast_finding(20, "storage.fs", Phase::Updated)),
+                line_of_finding(forecast_finding(25, "storage.inodes", Phase::Raised)),
+                "not a record".to_owned(),
+            ],
+        );
+        let latest = latest_findings(&[path], "forecast").unwrap();
+        assert_eq!(latest.dropped, 0);
+        assert_eq!(latest.findings.len(), 2);
+        let fs = latest.findings.values().find(|finding| finding.rule == "storage.fs").unwrap();
+        assert_eq!((fs.phase, fs.at), (Phase::Cleared, at(30)));
+    }
+
+    #[test]
+    fn the_number_of_kept_findings_is_bounded() {
+        let dir = tempfile::tempdir().unwrap();
+        let lines: Vec<String> = (0..=LATEST_LIMIT)
+            .map(|index| {
+                let mut finding = forecast_finding(1, "storage.fs", Phase::Raised);
+                finding.subject.metric = format!("fs.series_{index}");
+                line_of_finding(finding)
+            })
+            .collect();
+        let path = write(dir.path(), "records.jsonl", &lines);
+        let latest = latest_findings(&[path], "forecast").unwrap();
+        assert_eq!(latest.findings.len(), LATEST_LIMIT);
+        assert_eq!(latest.dropped, 1);
     }
 }

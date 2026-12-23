@@ -58,4 +58,8 @@ The configuration is a **TOML** document, deserialized into Rust types by `serde
 
 ## Later change
 
+**2026-12-18.** The follow-up about a JSON Schema is done, see [ADR 0043](0043-distribution-trust.md) for the sibling work and [configuration.md](../configuration.md#checking-a-configuration) for the result: the schema is generated from the Rust types with `schemars` behind a `schema` feature, committed, embedded in the binary, printed by `sysora config schema`, and checked for drift by a test. The decision above is unchanged.
+
 **2026-12-14.** The file selection above gained a user file, which [ADR 0019](0019-interactive-setup-in-the-cli.md) proposes and the command line implements. Without `--config` or `SYSORA_CONFIG`, the first file that exists of these is used: `$XDG_CONFIG_HOME/sysora/sysora.toml` or `~/.config/sysora/sysora.toml`, which root never reads, and then `/etc/sysora/sysora.toml`. With none of them, the built-in defaults apply. A file that exists and cannot be read or parsed is an error, and the search does not go on to the next file. The rest of this decision stands, and the text above is kept as it was written, except for the pointer to this note.
+
+**2026-12-18.** Reload on SIGHUP, which the follow-ups above left open, is decided in [ADR 0024](0024-configuration-reload.md). The agent reads the file again when it receives SIGHUP, validates all of it, applies the tables that can change while it runs, and keeps the last good configuration when the new one is rejected. `agent`, `paths`, `store`, `collectors`, `status`, `recorder` and `logging` still need a restart. The text above is kept as it was written.

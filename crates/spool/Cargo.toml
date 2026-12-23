@@ -1,0 +1,22 @@
+[package]
+name = "sysora-spool"
+description = "A bounded, restart-safe on-disk queue that keeps agent records until the Hub acknowledges them"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish.workspace = true
+readme = "README.md"
+
+[dependencies]
+rustix = { workspace = true }
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

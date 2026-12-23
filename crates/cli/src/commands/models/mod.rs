@@ -3,14 +3,23 @@ use std::io::Write;
 use sysora_agent::Config;
 use sysora_models::{LoadSummary, Manifest, MemoryBudget, ModelPack, Tier, Verification};
 use sysora_telemetry::count_as_f64;
+use sysora_trust::{PackSignature, check_pack};
 
 use crate::render::{self, Table};
 use crate::{CliError, Outcome};
 
 mod install;
+mod pull;
+#[cfg(feature = "sign")]
+mod signing;
 
 pub use install::InstallError;
 pub(crate) use install::install;
+pub(crate) use pull::pull;
+#[cfg(feature = "sign")]
+pub use signing::SignError;
+#[cfg(feature = "sign")]
+pub(crate) use signing::{keygen, sign};
 
 fn open(config: &Config, out: &mut dyn Write) -> Result<Option<ModelPack>, CliError> {
     match ModelPack::open(&config.models.dir) {
@@ -59,12 +68,25 @@ fn write_models(
     manifest: &Manifest,
     summary: &LoadSummary,
 ) -> Result<(), CliError> {
-    let mut table = Table::new(&["ID", "TIER", "DOMAIN", "PARAMETERS", "MEMORY", "STATE"]);
+    let mut table = Table::new(&[
+        "ID",
+        "TIER",
+        "DOMAIN",
+        "ARCHITECTURE",
+        "MODE",
+        "VERSION",
+        "PARAMETERS",
+        "MEMORY",
+        "STATE",
+    ]);
     for loaded in &summary.loaded {
         table.row(vec![
             loaded.id.clone(),
             tier_name(loaded.tier).to_owned(),
             loaded.domain.clone(),
+            loaded.architecture.clone(),
+            loaded.mode.to_string(),
+            loaded.version.clone().unwrap_or_default(),
             loaded.parameters.to_string(),
             render::bytes(count_as_f64(loaded.memory_bytes)),
             "loaded".to_owned(),
@@ -76,6 +98,9 @@ fn write_models(
             rejected.id.clone(),
             entry.map_or_else(String::new, |entry| tier_name(entry.tier).to_owned()),
             entry.map_or_else(String::new, |entry| entry.domain.clone()),
+            entry.map_or_else(String::new, |entry| entry.architecture.clone()),
+            entry.map_or_else(String::new, |entry| entry.mode.to_string()),
+            entry.and_then(|entry| entry.version.clone()).unwrap_or_default(),
             String::new(),
             String::new(),
             format!("rejected: {}", rejected.reason),
@@ -109,7 +134,40 @@ pub(crate) fn verify(config: &Config, out: &mut dyn Write) -> Result<Outcome, Cl
     if results.is_empty() {
         writeln!(out, "the pack lists no models")?;
     }
-    Ok(Outcome::from_success(results.iter().all(Verification::is_verified)))
+    let signature = signature_line(config, &pack, out)?;
+    Ok(Outcome::from_success(signature && results.iter().all(Verification::is_verified)))
+}
+
+fn signature_line(
+    config: &Config,
+    pack: &ModelPack,
+    out: &mut dyn Write,
+) -> Result<bool, CliError> {
+    let required = config.trust.require_signed_models;
+    let keyring = config.trust.keyring()?;
+    let outcome = check_pack(pack.root(), &keyring);
+    match &outcome {
+        PackSignature::Unsigned if !required => {}
+        PackSignature::Unsigned => {
+            writeln!(
+                out,
+                "signature missing: trust.require_signed_models is set and the pack has no manifest.toml.sig"
+            )?;
+        }
+        PackSignature::Unchecked if required => {
+            writeln!(
+                out,
+                "signature rejected: trust.require_signed_models is set and trust.keys lists no key"
+            )?;
+        }
+        PackSignature::Unchecked => {
+            writeln!(out, "signature present, not checked: trust.keys lists no key")?;
+        }
+        PackSignature::Valid(id) => writeln!(out, "signature ok       key {id}")?,
+        PackSignature::Invalid(reason) => writeln!(out, "signature rejected: {reason}")?,
+        PackSignature::Unreadable(reason) => writeln!(out, "signature rejected: {reason}")?,
+    }
+    Ok(outcome.is_acceptable(required))
 }
 
 #[cfg(test)]
@@ -123,7 +181,12 @@ mod tests {
 
     fn config_for(dir: &std::path::Path) -> Config {
         Config {
-            models: ModelsConfig { enabled: true, dir: dir.to_path_buf(), memory_budget_mb: 100 },
+            models: ModelsConfig {
+                enabled: true,
+                dir: dir.to_path_buf(),
+                memory_budget_mb: 100,
+                ..ModelsConfig::default()
+            },
             ..Config::default()
         }
     }
@@ -162,6 +225,35 @@ mod tests {
         assert!(text.contains("memory"), "{text}");
         assert!(text.contains("loaded"), "{text}");
         assert!(text.contains(" in use"), "{text}");
+    }
+
+    #[test]
+    fn listing_shows_the_architecture_mode_and_version_of_each_model() {
+        let dir = tempfile::tempdir().unwrap();
+        write_pack(dir.path(), false);
+        let mut out = Vec::new();
+        list(&config_for(dir.path()), &mut out).unwrap();
+        let text = output(out);
+        assert!(text.contains("ARCHITECTURE"), "{text}");
+        assert!(text.contains("MODE"), "{text}");
+        assert!(text.contains("mlp"), "{text}");
+        assert!(text.contains("active"), "{text}");
+        assert!(!text.contains("shadow"), "{text}");
+
+        let fixture =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ml/tests/fixtures/pack2");
+        let mut config = config_for(&fixture);
+        config.agent.interval = std::time::Duration::from_secs(1);
+        let mut out = Vec::new();
+        list(&config, &mut out).unwrap();
+        let text = output(out);
+        let shadow = text.lines().find(|line| line.starts_with("gru-shadow")).unwrap();
+        assert!(
+            shadow.contains("gru") && shadow.contains("shadow") && shadow.contains(" 2 "),
+            "{shadow}"
+        );
+        let active = text.lines().find(|line| line.starts_with("tcn-active")).unwrap();
+        assert!(active.contains("tcn") && active.contains("active"), "{active}");
     }
 
     #[test]

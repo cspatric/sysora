@@ -1,0 +1,14 @@
+schema = 1
+id = "dependency-failure"
+description = "A server that a client depends on stops, then starts again"
+mechanism = "dependency_failure"
+domains = ["network", "container"]
+workloads = ["web"]
+minimum_fault_seconds = 25
+
+[tolerance]
+before_seconds = 15
+after_seconds = 90
+
+[inject]
+kind = "dependency-failure"

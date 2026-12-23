@@ -1,11 +1,19 @@
+use std::fs;
 use std::io::{self, Write};
+use std::os::unix::fs::MetadataExt;
+use std::path::Path;
 
-use sysora_agent::{Config, Liveness, SinkConfig, StatusError, StatusFile};
+use sysora_agent::{
+    CalibrationMode, Config, Liveness, SinkConfig, StateFileStatus, StatusError, StatusFile,
+    StatusReport,
+};
 use sysora_cloud::{Environment, Sources};
 use sysora_collectors::CollectorHealth;
 use sysora_models::{MemoryBudget, ModelPack};
+use sysora_observers::CalibrationState;
 use sysora_telemetry::{Timestamp, count_as_f64};
 
+use super::governance;
 use crate::{CliError, ConfigSource, Context, Outcome, render};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,7 +43,7 @@ pub(crate) struct Check {
 }
 
 impl Check {
-    fn new(level: Level, name: impl Into<String>, detail: impl Into<String>) -> Self {
+    pub(super) fn new(level: Level, name: impl Into<String>, detail: impl Into<String>) -> Self {
         Self { level, name: name.into(), detail: detail.into() }
     }
 }
@@ -54,10 +62,29 @@ pub(crate) fn diagnose(context: &Context, at: Timestamp) -> Vec<Check> {
         Check::new(Level::Pass, "environment", environment.summary()),
     ];
     checks.extend(collector_checks(config, at));
+    checks.extend(names_check(config));
     checks.extend(model_checks(config));
     checks.push(status_check(config, at));
+    checks.extend(agent_checks(config, at));
     checks.push(sink_check(config));
     checks
+}
+
+fn agent_checks(config: &Config, at: Timestamp) -> Vec<Check> {
+    if !config.status.enabled {
+        return Vec::new();
+    }
+    let Ok(report) = StatusFile::new(&config.status.path).read() else {
+        return Vec::new();
+    };
+    match report.liveness(at) {
+        Liveness::Alive => {
+            let mut checks = governance::checks(&report, at);
+            checks.extend(calibration_checks(&report));
+            checks
+        }
+        Liveness::Stale | Liveness::Stopped => governance::stopped(&report).into_iter().collect(),
+    }
 }
 
 fn configuration_check(source: &ConfigSource) -> Check {
@@ -112,6 +139,39 @@ fn collector_checks(config: &Config, at: Timestamp) -> Vec<Check> {
     checks
 }
 
+fn names_check(config: &Config) -> Option<Check> {
+    let names = &config.collectors.cgroup.names;
+    names.enabled.then(|| {
+        let owner = fs::metadata(&names.socket).ok().map(|metadata| metadata.uid());
+        names_verdict(&names.socket, owner)
+    })
+}
+
+fn names_verdict(socket: &Path, owner: Option<u32>) -> Check {
+    let socket = socket.display();
+    match owner {
+        Some(0) => Check::new(
+            Level::Warn,
+            "container names",
+            format!(
+                "on, and {socket} belongs to root: whoever can open it controls the host, so the agent's user holds root-equivalent access. Keep the setting off, or point `socket` at a read-only proxy, see docs/deployment.md#container-names"
+            ),
+        ),
+        Some(uid) => Check::new(
+            Level::Info,
+            "container names",
+            format!("on, through {socket}, which belongs to user {uid}"),
+        ),
+        None => Check::new(
+            Level::Info,
+            "container names",
+            format!(
+                "on, but {socket} cannot be read from here, the cgroup collector reports what it saw"
+            ),
+        ),
+    }
+}
+
 fn model_checks(config: &Config) -> Vec<Check> {
     let models = &config.models;
     if !models.enabled {
@@ -149,6 +209,76 @@ fn model_checks(config: &Config) -> Vec<Check> {
             Level::Warn,
             format!("model {}", rejected.id),
             rejected.reason.to_string(),
+        ));
+    }
+    for loaded in report.loaded.iter().filter(|loaded| loaded.entry.mode.is_shadow()) {
+        checks.push(Check::new(
+            Level::Info,
+            format!("model {}", loaded.entry.id),
+            "in shadow mode: scored and recorded, never alerts; compare it before promoting it",
+        ));
+    }
+    if models.calibration == CalibrationMode::Host {
+        checks.push(Check::new(
+            Level::Info,
+            "calibration",
+            format!(
+                "host: findings are held back for the first {}, then need the score above the pack threshold and above the {} quantile times {} learned on this host; state file {}",
+                render::duration(models.warmup),
+                models.host_quantile,
+                models.host_margin,
+                models.state.display()
+            ),
+        ));
+    }
+    checks
+}
+
+fn calibration_checks(report: &StatusReport) -> Vec<Check> {
+    let Some(calibration) = &report.calibration else {
+        return Vec::new();
+    };
+    let mut checks: Vec<Check> = calibration
+        .outputs
+        .iter()
+        .map(|output| {
+            let name = if output.output.is_empty() {
+                format!("calibration {}", output.model)
+            } else {
+                format!("calibration {}/{}", output.model, output.output)
+            };
+            let level = match (output.state, output.can_alert) {
+                (CalibrationState::Warming, _) => Level::Info,
+                (CalibrationState::Learned, true) => Level::Pass,
+                (CalibrationState::Learned, false) => Level::Warn,
+            };
+            Check::new(level, name, output.describe())
+        })
+        .collect();
+    if let StateFileStatus::Ignored { reason } = &calibration.file {
+        checks.push(Check::new(
+            Level::Warn,
+            "calibration state",
+            format!("the saved state was ignored ({reason}), the outputs start warming again"),
+        ));
+    }
+    if let Some(error) = &calibration.last_error {
+        checks.push(Check::new(
+            Level::Warn,
+            "calibration state",
+            format!("the learned state could not be saved: {error}"),
+        ));
+    }
+    if calibration.ignored_entries > 0
+        && !matches!(calibration.file, StateFileStatus::Ignored { .. })
+    {
+        checks.push(Check::new(
+            Level::Info,
+            "calibration state",
+            format!(
+                "{} saved entries were not used: the model, the warm-up or the quantile changed",
+                calibration.ignored_entries
+            ),
         ));
     }
     checks
@@ -225,12 +355,12 @@ mod tests {
     use std::fs;
     use std::path::Path;
 
-    use sysora_agent::{Config, ModelsConfig, StatusConfig};
+    use sysora_agent::{Agent, Config, ModelsConfig, StatusConfig};
     use sysora_host::HostPaths;
     use sysora_telemetry::Timestamp;
 
-    use super::{Check, Level, diagnose, execute, write_report};
-    use crate::testing::{write_paced_pack, write_pack};
+    use super::{Check, Level, diagnose, execute, names_check, names_verdict, write_report};
+    use crate::testing::{Host, at, write_paced_pack, write_pack};
     use crate::{ConfigSource, Context, Outcome};
 
     fn context_for(dir: &Path) -> Context {
@@ -320,12 +450,36 @@ mod tests {
     }
 
     #[test]
+    fn container_names_add_a_check_only_when_on_and_a_root_socket_is_a_warning() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = Config::default();
+        assert!(names_check(&config).is_none());
+        let root = names_verdict(Path::new("/var/run/docker.sock"), Some(0));
+        assert_eq!(root.level, Level::Warn);
+        assert!(root.detail.contains("root-equivalent"), "{}", root.detail);
+        let own = names_verdict(Path::new("/run/user/1000/podman/podman.sock"), Some(1000));
+        assert_eq!(own.level, Level::Info);
+        assert!(own.detail.contains("user 1000"), "{}", own.detail);
+        config.collectors.cgroup.names.enabled = true;
+        config.collectors.cgroup.names.socket = dir.path().join("absent.sock");
+        let missing = names_check(&config).unwrap();
+        assert_eq!((missing.level, missing.name.as_str()), (Level::Info, "container names"));
+        fs::write(dir.path().join("present.sock"), "").unwrap();
+        config.collectors.cgroup.names.socket = dir.path().join("present.sock");
+        assert!(names_check(&config).unwrap().detail.contains("belongs to user"));
+    }
+
+    #[test]
     fn a_missing_pack_is_a_fact_and_a_good_pack_passes() {
         let dir = tempfile::tempdir().unwrap();
         with_memory(dir.path());
         let mut context = context_for(dir.path());
-        context.config.models =
-            ModelsConfig { enabled: true, dir: dir.path().join("models"), memory_budget_mb: 100 };
+        context.config.models = ModelsConfig {
+            enabled: true,
+            dir: dir.path().join("models"),
+            memory_budget_mb: 100,
+            ..ModelsConfig::default()
+        };
         let checks = diagnose(&context, Timestamp::from_unix_millis(1_000));
         assert_eq!(find(&checks, "models").level, Level::Info);
         fs::create_dir_all(dir.path().join("models")).unwrap();
@@ -336,6 +490,52 @@ mod tests {
     }
 
     #[test]
+    fn host_calibration_is_described_in_the_configuration_checks() {
+        let dir = tempfile::tempdir().unwrap();
+        with_memory(dir.path());
+        let mut context = context_for(dir.path());
+        let pack = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ml/tests/fixtures/pack2");
+        context.config.models = ModelsConfig {
+            enabled: true,
+            dir: pack,
+            calibration: sysora_agent::CalibrationMode::Host,
+            ..ModelsConfig::default()
+        };
+        let checks = diagnose(&context, Timestamp::from_unix_millis(1_000));
+        let calibration = find(&checks, "calibration");
+        assert_eq!(calibration.level, Level::Info);
+        assert!(
+            calibration.detail.contains("held back for the first 1d"),
+            "{}",
+            calibration.detail
+        );
+        assert!(calibration.detail.contains("model-state.json"), "{}", calibration.detail);
+        context.config.models.calibration = sysora_agent::CalibrationMode::Pack;
+        let checks = diagnose(&context, Timestamp::from_unix_millis(1_000));
+        assert!(checks.iter().all(|check| check.name != "calibration"));
+    }
+
+    #[test]
+    fn a_shadow_model_is_reported_as_scored_but_never_alerting() {
+        let dir = tempfile::tempdir().unwrap();
+        with_memory(dir.path());
+        let mut context = context_for(dir.path());
+        context.config.agent.interval = std::time::Duration::from_secs(1);
+        context.config.models = ModelsConfig {
+            enabled: true,
+            dir: Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ml/tests/fixtures/pack2"),
+            memory_budget_mb: 100,
+            ..ModelsConfig::default()
+        };
+        let checks = diagnose(&context, Timestamp::from_unix_millis(1_000));
+        assert!(find(&checks, "models").detail.starts_with("4 loaded, 0 rejected"));
+        let shadow = find(&checks, "model gru-shadow");
+        assert_eq!(shadow.level, Level::Info);
+        assert!(shadow.detail.contains("shadow mode"), "{}", shadow.detail);
+        assert!(checks.iter().all(|check| check.name != "model tcn-active"));
+    }
+
+    #[test]
     fn a_tampered_model_is_a_warning_naming_the_model() {
         let dir = tempfile::tempdir().unwrap();
         with_memory(dir.path());
@@ -343,7 +543,12 @@ mod tests {
         fs::create_dir_all(&pack).unwrap();
         write_pack(&pack, true);
         let mut context = context_for(dir.path());
-        context.config.models = ModelsConfig { enabled: true, dir: pack, memory_budget_mb: 100 };
+        context.config.models = ModelsConfig {
+            enabled: true,
+            dir: pack,
+            memory_budget_mb: 100,
+            ..ModelsConfig::default()
+        };
         let checks = diagnose(&context, Timestamp::from_unix_millis(1_000));
         assert_eq!(find(&checks, "model nano-memory").level, Level::Warn);
     }
@@ -356,13 +561,47 @@ mod tests {
         fs::create_dir_all(&pack).unwrap();
         write_paced_pack(&pack, 1_000);
         let mut context = context_for(dir.path());
-        context.config.models = ModelsConfig { enabled: true, dir: pack, memory_budget_mb: 100 };
+        context.config.models = ModelsConfig {
+            enabled: true,
+            dir: pack,
+            memory_budget_mb: 100,
+            ..ModelsConfig::default()
+        };
         let checks = diagnose(&context, Timestamp::from_unix_millis(1_000));
         assert!(find(&checks, "models").detail.starts_with("0 loaded, 1 rejected"));
         let model = find(&checks, "model nano-memory");
         assert_eq!(model.level, Level::Warn);
         assert!(model.detail.contains("1000 ms apart"), "{}", model.detail);
         assert!(model.detail.contains("every 10000 ms"), "{}", model.detail);
+    }
+
+    #[test]
+    fn a_running_agent_that_degraded_itself_is_a_warning_with_its_paused_sources() {
+        let host = Host::new();
+        let config = host.agent_config();
+        let mut agent = Agent::new(config.clone()).unwrap();
+        for round in 0..8 {
+            host.set_cpu_ticks(round * 5_000);
+            agent.tick(at(round));
+        }
+        let context = Context { config, source: ConfigSource::Defaults };
+        let checks = diagnose(&context, at(8));
+        assert_eq!(find(&checks, "status").level, Level::Pass);
+        let governor = find(&checks, "governor");
+        assert_eq!(governor.level, Level::Warn);
+        assert!(governor.detail.starts_with("safe for "), "{}", governor.detail);
+        assert_eq!(find(&checks, "source cgroup").level, Level::Warn);
+        assert!(checks.iter().all(|check| check.level != Level::Fail));
+    }
+
+    #[test]
+    fn a_calm_running_agent_adds_a_passing_governor_check_and_no_pause() {
+        let host = Host::new();
+        let config = host.run_agent(&[(30, 3)]);
+        let context = Context { config, source: ConfigSource::Defaults };
+        let checks = diagnose(&context, at(3));
+        assert_eq!(find(&checks, "governor").level, Level::Pass);
+        assert!(checks.iter().all(|check| !check.name.starts_with("source ")));
     }
 
     #[test]
@@ -373,7 +612,12 @@ mod tests {
         fs::create_dir_all(&pack).unwrap();
         fs::write(pack.join("manifest.toml"), "schema = [").unwrap();
         let mut context = context_for(dir.path());
-        context.config.models = ModelsConfig { enabled: true, dir: pack, memory_budget_mb: 100 };
+        context.config.models = ModelsConfig {
+            enabled: true,
+            dir: pack,
+            memory_budget_mb: 100,
+            ..ModelsConfig::default()
+        };
         let checks = diagnose(&context, Timestamp::from_unix_millis(1_000));
         assert_eq!(find(&checks, "models").level, Level::Fail);
     }

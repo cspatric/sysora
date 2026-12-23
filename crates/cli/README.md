@@ -15,6 +15,7 @@ assert!(matches!(cli.command, Command::Config { command: ConfigCommand::Check })
 | --- | --- |
 | `init` | Create a configuration file with a guided setup, or with `--non-interactive` from the defaults and the options. It asks only for settings that the agent reads today, and it does not load the current configuration. |
 | `agent start` | Start the agent in the background, with its output in a log file in the state directory, and wait until it reports its status. It needs `[status] enabled = true`. |
+| `reload` | Ask the running agent to read its configuration again with SIGHUP and print what it applied, what needs a restart, or why it rejected the file. The agent is found as `stop` finds it. |
 | `agent stop`, `stop` | Ask the agent to stop with SIGTERM and wait until it has. The agent is found through the process id in the status file, and a process that is not the agent is never signalled. `stop` is the short name of `agent stop`. It needs `[status] enabled = true`. |
 | `run` | Run the agent until SIGINT or SIGTERM. Records go to the configured sinks, logs go to stderr. |
 | `snapshot` | Collect twice and print what the collectors see right now, as text or JSON lines. |
@@ -28,6 +29,7 @@ assert!(matches!(cli.command, Command::Config { command: ConfigCommand::Check })
 | `models install` | Verify a model pack in a directory and copy it to the model directory, keeping a backup of a pack that it replaces. |
 | `replay` | Run the analysis again over a trace that the recorder wrote, and print the findings and incident events it produces. |
 | `trace` | Summarise a trace: its header and the number of rounds, series, values and interruptions. |
+| `predict` | Forecast when a series reaches its limit, from a recorded trace, with a range and a confidence label, or the reason there is no answer. It exits 3 when a series reaches its limit within the horizon. |
 | `completions` | Print the completion script of a shell. |
 | `version` | Print the version and the platform. |
 
@@ -35,12 +37,12 @@ assert!(matches!(cli.command, Command::Config { command: ConfigCommand::Check })
 
 `sysora` with no argument prints the help and exits 2, except on a first run: with standard input and output on terminals, `SYSORA_CONFIG` unset and no configuration file in any place of the search, it opens a menu that offers the setup, a host check and the list of commands. Esc or Ctrl-C leaves it.
 
-Exit codes are `0` for success, `1` for a failed check, an unhealthy agent or an error, `2` for a usage error and `130` when the setup of `init` or the menu was cancelled, by Esc, Ctrl-C, SIGINT, SIGTERM or SIGHUP, with nothing written. `diagnose` also exits with `130` when SIGINT or SIGTERM stops it early, after it has printed the report of the rounds that ran. A closed pipe, as in `sysora incidents --format json | head`, is not an error and exits 0.
+Exit codes are `0` for success, `1` for a failed check, an unhealthy agent or an error, `2` for a usage error, `3` when `predict` finds a series that reaches its limit within the horizon, and `130` when the setup of `init` or the menu was cancelled, by Esc, Ctrl-C, SIGINT, SIGTERM or SIGHUP, with nothing written. `diagnose` also exits with `130` when SIGINT or SIGTERM stops it early, after it has printed the report of the rounds that ran. A closed pipe, as in `sysora incidents --format json | head`, is not an error and exits 0.
 
 The [command reference](../../docs/cli.md) describes every command, its options and its output. [`init`](../../docs/cli.md#init) also covers the file it writes, and [`agent stop` and `stop`](../../docs/cli.md#agent-stop-and-stop) covers how the agent is found.
 
 ## Output
 
 - Command results go to stdout. Diagnostics and errors go to stderr, prefixed with `error:`.
-- `snapshot`, `status`, `incidents`, `diagnose`, `replay` and `trace` take `--format json` and print machine readable output. `snapshot` prints one object per sample and `replay` the records of a sink as JSON lines, with its summary on stderr. `status`, `diagnose` and `trace` print one object, and `incidents` prints an array of incidents, or one object when it is given an id.
+- `snapshot`, `status`, `incidents`, `diagnose`, `replay`, `trace` and `predict` take `--format json` and print machine readable output, and `predict` also takes `--json`. `snapshot` prints one object per sample and `replay` the records of a sink as JSON lines, with its summary on stderr. `status`, `diagnose`, `trace` and `predict` print one object, and `incidents` prints an array of incidents, or one object when it is given an id.
 - `run` writes records as JSON lines to the configured sinks and logs to stderr, in the format chosen by `[logging]`.

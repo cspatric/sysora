@@ -1,0 +1,32 @@
+[package]
+name = "sysora-registry"
+description = "Pinned, size-bounded and signature-checked retrieval of model packs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish.workspace = true
+readme = "README.md"
+
+[features]
+http = ["dep:ureq"]
+
+[dependencies]
+flate2.workspace = true
+sha2.workspace = true
+sysora-models.workspace = true
+sysora-trust.workspace = true
+thiserror.workspace = true
+ureq = { workspace = true, optional = true }
+
+[dev-dependencies]
+sysora-registry = { workspace = true, features = ["http"] }
+sysora-trust = { workspace = true, features = ["sign"] }
+flate2.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

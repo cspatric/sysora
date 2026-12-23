@@ -7,10 +7,11 @@ use sysora_models::PackError;
 use sysora_prompt::PromptError;
 use thiserror::Error;
 
-use crate::commands::InstallError;
+use crate::commands::{InstallError, PredictError};
 use crate::control::ControlError;
 use crate::history::RecordsError;
 use crate::init::SetupError;
+use crate::service::ServiceError;
 
 #[derive(Debug, Error)]
 pub enum CliError {
@@ -24,6 +25,12 @@ pub enum CliError {
     Trace(#[from] TraceError),
     #[error("cannot open the model pack")]
     Pack(#[from] PackError),
+    #[cfg(feature = "harness")]
+    #[error("{0}")]
+    Harness(String),
+    #[cfg(feature = "coder")]
+    #[error("{0}")]
+    Coder(String),
     #[error("cannot write the output")]
     Output(#[from] io::Error),
     #[error("cannot encode the output")]
@@ -37,11 +44,28 @@ pub enum CliError {
     #[error(transparent)]
     Control(#[from] ControlError),
     #[error(transparent)]
+    Service(#[from] ServiceError),
+    #[error(transparent)]
     Install(#[from] InstallError),
+    #[cfg(feature = "sign")]
+    #[error(transparent)]
+    Sign(#[from] crate::commands::SignError),
     #[error(transparent)]
     Records(#[from] RecordsError),
+    #[error(transparent)]
+    Predict(#[from] PredictError),
+    #[error(transparent)]
+    Pull(#[from] sysora_registry::PullError),
+    #[error(transparent)]
+    Privacy(#[from] sysora_redact::PrivacyProblem),
+    #[error(transparent)]
+    Sampling(#[from] sysora_redact::SamplingProblem),
+    #[error(transparent)]
+    Trust(#[from] sysora_trust::TrustProblem),
     #[error("no incident has the id {0}, `sysora incidents --all` lists the ones that are known")]
     UnknownIncident(String),
+    #[error(transparent)]
+    Tooling(#[from] crate::tooling::ToolingError),
     #[error("cannot render the configuration")]
     Render(#[from] toml::ser::Error),
     #[error("cannot write {}", .path.display())]
@@ -52,6 +76,21 @@ pub enum CliError {
     },
     #[error("{} already exists, pass --force to replace it (a backup is kept)", .0.display())]
     Exists(PathBuf),
+    #[cfg(feature = "intelligence")]
+    #[error("{0}")]
+    Providers(String),
+    #[cfg(feature = "reasoner")]
+    #[error("{0}")]
+    Reasoner(String),
+    #[error("this build has no {0} support, build the cli with `--features {0}`")]
+    FeatureDisabled(&'static str),
+    #[error("cannot reach the Hub")]
+    Hub(#[source] Box<dyn Error + Send + Sync>),
+    #[error("the Hub answered {status}: {message}")]
+    HubAnswer { status: u16, message: String },
+    #[cfg(feature = "hub")]
+    #[error("cannot run the Console")]
+    Console(#[source] Box<dyn Error + Send + Sync>),
     #[error("the configuration did not read back as intended, so nothing was written")]
     Mismatch,
     #[error(
