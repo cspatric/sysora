@@ -238,12 +238,11 @@ fn fake_hub(mode: Mode) -> FakeHub {
                     stream.set_write_timeout(Some(Duration::from_secs(3))).unwrap();
                     let target = read_target(&mut stream);
                     let current = shared.lock().unwrap().clone();
-                    let (status, body) = match deep_answer(&current, &target) {
-                        Some(body) => (200, body),
-                        None => {
-                            let (status, value) = answer(&current, &target);
-                            (status, value.to_string())
-                        }
+                    let (status, body) = if let Some(body) = deep_answer(&current, &target) {
+                        (200, body)
+                    } else {
+                        let (status, value) = answer(&current, &target);
+                        (status, value.to_string())
                     };
                     let head = format!(
                         "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
