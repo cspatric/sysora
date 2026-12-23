@@ -536,6 +536,7 @@ The settings of an optional collector are in a table named after it, with the hy
 | --- | --- | --- | --- |
 | `max_records_per_round` | integer | `4096` | The most records read from `/dev/kmsg` in one round. A value of `0` reads one record and a value above `65536` is capped to it. What is left is read in the next round. |
 | `max_events_per_round` | integer | `64` | The most events kept in one round. A value of `0` keeps one and a value above `1024` is capped. Events over the cap are counted in `kernel.log_events_unreported_total`. |
+| `position_file` | string | unset | An absolute path of a file where the position in the kernel log is kept, for example `/var/lib/sysora/kernel-log.position`, so that a restart resumes where the agent stopped. The directory must exist and be writable, and the agent never creates it. Unset keeps the position in memory only. Checked at start when `kernel-log` is in `optional`. |
 
 #### `collectors.units`
 
