@@ -115,6 +115,8 @@ The collectors add the process level numbers `agent.memory_rss_bytes`, `agent.cp
 
 The agent opens the pack in `models.dir`, verifies every digest, loads what fits in `models.memory_budget_mb` and adds one observer per model. It never fails because of models: a disabled setting, a missing directory, an unreadable manifest, a tampered file or a model over budget each leave the agent running on the statistical observers, and the outcome is visible as `ModelsStatus` and in the status file.
 
+With `models.calibration = "host"` each model learns a limit for its own score during `models.warmup`, keeps it in `models.state` (written atomically, ignored when the model file or the settings change) and reports it in the `calibration` section of the status file. The default, `"pack"`, writes nothing and runs as before. See [Calibrating a model per host](../../docs/observers.md#calibrating-a-model-per-host).
+
 ## Extending the agent
 
 `AgentBuilder::sink` and `AgentBuilder::observer` add your own sinks and observers next to the built-in ones. A custom observer is scheduled, isolated and reported like any other: it shows up in the status file, its findings open incidents, and three panics in a row disable it without stopping the agent.
