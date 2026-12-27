@@ -79,7 +79,8 @@ def log_softmax(logits: object, temperature: float = 1.0) -> Floats:
         raise LossError("the temperature must be above 0")
     scaled = _floats("logits", logits, 3) / temperature
     shifted = scaled - scaled.max(axis=-1, keepdims=True)
-    return shifted - np.log(np.exp(shifted).sum(axis=-1, keepdims=True))
+    normaliser = np.log(np.exp(shifted).sum(axis=-1, keepdims=True))
+    return np.asarray(shifted - normaliser, dtype=np.float64)
 
 
 def shift_for_causal(
