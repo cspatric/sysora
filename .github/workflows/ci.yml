@@ -46,16 +46,10 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env:
-      CARGO_PROFILE_DEV_DEBUG: "0"
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Free disk space
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-          df -h /
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo fetch --locked
@@ -66,8 +60,7 @@ jobs:
         if: failure()
         shell: bash
         run: |
-          df -h / | tail -1 | while read -r line; do echo "::error title=disk after the failed run::$line"; done
-          grep -E '^test .* FAILED|panicked at|No space left|error: could not compile|error: linking' "$RUNNER_TEMP/test.log" 2>/dev/null | head -20 | while read -r line; do echo "::error title=failed test run::$line"; done
+          grep --no-group-separator -A2 -E ' FAILED$|panicked at|No space left|error: could not compile|error: linking' "$RUNNER_TEMP/test.log" 2>/dev/null | head -30 | while read -r line; do echo "::error title=failed test run::$line"; done
 
   intelligence:
     runs-on: ubuntu-latest
