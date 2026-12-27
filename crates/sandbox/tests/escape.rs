@@ -455,6 +455,11 @@ fn output_and_time(sandbox: &Sandbox, backend: Backend, _: &World) -> Result<Ver
         }),
         |_| {},
     )?;
+    if backend == Backend::Bubblewrap && busy.result.cgroup.is_none() {
+        return Ok(Verdict::Skip(
+            "the cpu time of a bubblewrap run was not accounted without a cgroup".to_owned(),
+        ));
+    }
     let stopped = matches!(busy.result.exit, ExitState::Signaled { signal: 24 | 9 })
         || (backend == Backend::Bubblewrap
             && matches!(busy.result.exit, ExitState::Exited { code: 137 | 152 }));

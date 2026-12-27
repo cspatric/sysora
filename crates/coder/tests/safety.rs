@@ -13,7 +13,7 @@ use sysora_coder::{
     CopyLimits, RunSettings, RunStatus, Runner, SandboxExecutor, Source, TestCommand, TestExecutor,
     Workspace,
 };
-use sysora_sandbox::HelperCommand;
+use sysora_sandbox::{HelperCommand, Sandbox};
 
 type Check = Result<(), Box<dyn Error>>;
 type Snapshot = BTreeMap<String, String>;
@@ -145,6 +145,11 @@ fn executor(
     Ok((executor, python))
 }
 
+fn pids_are_limited_by_a_cgroup() -> bool {
+    let helper = HelperCommand::new(PathBuf::from(env!("CARGO_BIN_EXE_sysora-coder-helper")));
+    Sandbox::detect(helper).report().cgroup.is_available()
+}
+
 fn command(argv: Vec<String>) -> TestCommand {
     TestCommand {
         id: "hostile".to_owned(),
@@ -250,7 +255,11 @@ fn a_hostile_test_process_is_contained_and_the_original_stays_byte_identical() -
     let limited = found["fork"].as_str().unwrap_or_default();
     assert!(limited.starts_with("limited:"), "{found}");
     let started: u64 = limited.trim_start_matches("limited:").parse()?;
-    assert!(started < 48, "{found}");
+    if pids_are_limited_by_a_cgroup() {
+        assert!(started < 48, "{found}");
+    } else {
+        assert!(started < 300, "{found}");
+    }
     assert!(
         matches!(listener.accept(), Err(ref error) if error.kind() == std::io::ErrorKind::WouldBlock),
         "the sandboxed process reached a listener on the host"
