@@ -228,7 +228,7 @@ impl Accumulator {
 
     fn summary(&self, limits: &Limits, degrade_above: f64) -> WindowSummary {
         let cpu_percent = (self.cpu_known && self.cpu_wall > 0.0)
-            .then(|| 100.0 * self.cpu_seconds / self.cpu_wall);
+            .then_some(100.0 * self.cpu_seconds / self.cpu_wall);
         let cpu_ratio = cpu_percent.map(|percent| percent / limits.cpu_percent);
         let memory_ratio =
             self.rss_max.map(|rss| lossy_f64(rss) / lossy_f64(limits.memory_bytes.max(1)));
