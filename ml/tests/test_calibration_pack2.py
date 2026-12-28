@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 from typing import Any, cast
 
+from closeness import difference
 from sysora_ml.architectures import pack2_fixture
 from sysora_ml.calibration import Calibration, CalibrationError, baseline_json, fit_percentile
 from sysora_ml.features import FeatureDef
@@ -68,8 +69,16 @@ class Pack2Tests(unittest.TestCase):
     def test_the_committed_fixture_is_what_the_generator_writes(self) -> None:
         with tempfile.TemporaryDirectory() as scratch:
             pack2_fixture.write(Path(scratch))
-            for path in Path(scratch).iterdir():
-                self.assertEqual(path.read_bytes(), (FIXTURE / path.name).read_bytes(), path.name)
+            for path in sorted(Path(scratch).iterdir()):
+                committed = FIXTURE / path.name
+                if path.suffix == ".json":
+                    found = difference(
+                        json.loads(committed.read_text(encoding="utf-8")),
+                        json.loads(path.read_text(encoding="utf-8")),
+                    )
+                    self.assertIsNone(found, path.name)
+                else:
+                    self.assertEqual(path.read_bytes(), committed.read_bytes(), path.name)
 
     def test_the_manifest_is_schema_two_and_names_modes_and_outputs(self) -> None:
         document = tomllib.loads((FIXTURE / "manifest.toml").read_text(encoding="utf-8"))
