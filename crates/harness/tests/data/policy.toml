@@ -1,0 +1,41 @@
+version = 1
+
+[roles.diagnoser]
+ceiling = "read"
+autonomy = "observe"
+
+[roles.verifier]
+ceiling = "read"
+autonomy = "observe"
+
+[roles.operator]
+ceiling = "write-host"
+autonomy = "approve"
+
+[[allow]]
+id = "reads"
+roles = ["diagnoser", "verifier", "operator"]
+tool = "echo.*"
+expires = 2027-06-30T00:00:00Z
+unlisted_arguments = "allow"
+
+[[allow]]
+id = "fixture"
+roles = ["diagnoser", "verifier", "operator"]
+tool = "fixture.read"
+expires = 2027-06-30T00:00:00Z
+unlisted_arguments = "allow"
+
+[[allow]]
+id = "canary"
+roles = ["operator"]
+tool = "canary.write"
+expires = 2027-06-30T00:00:00Z
+unlisted_arguments = "allow"
+
+[[allow]]
+id = "sensitive"
+roles = ["operator"]
+tool = "sensitive.read"
+expires = 2027-06-30T00:00:00Z
+unlisted_arguments = "allow"

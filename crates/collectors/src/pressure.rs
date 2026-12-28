@@ -91,7 +91,7 @@ fn parse_line<'a>(
     }
 }
 
-fn stall_percent(micros_per_second: f64) -> f64 {
+pub(crate) fn stall_percent(micros_per_second: f64) -> f64 {
     (micros_per_second / MICROS_PER_PERCENT_SECOND).clamp(0.0, 100.0)
 }
 

@@ -1,3 +1,5 @@
+use zeroize::{Zeroize, Zeroizing};
+
 use crate::key::Key;
 use crate::text::{pad, visible_width};
 use crate::theme::Theme;
@@ -119,6 +121,30 @@ impl<'a> Input<'a> {
     pub fn placeholder(mut self, value: &'a str) -> Self {
         self.placeholder = value;
         self
+    }
+
+    #[must_use]
+    pub fn validate(mut self, validator: Validator<'a>) -> Self {
+        self.validate = Some(validator);
+        self
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct Hidden<'a> {
+    pub(crate) title: &'a str,
+    pub(crate) validate: Option<Validator<'a>>,
+}
+
+impl std::fmt::Debug for Hidden<'_> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("Hidden").field("title", &self.title).finish_non_exhaustive()
+    }
+}
+
+impl<'a> Hidden<'a> {
+    pub fn new(title: &'a str) -> Self {
+        Self { title, validate: None }
     }
 
     #[must_use]
@@ -537,5 +563,78 @@ impl Widget for InputWidget<'_> {
 
     fn answer(&self, output: &String) -> String {
         if output.is_empty() { "(empty)".to_owned() } else { output.clone() }
+    }
+}
+
+pub const HIDDEN_LIMIT: usize = 4096;
+
+pub(crate) struct HiddenWidget<'a> {
+    prompt: Hidden<'a>,
+    value: Zeroizing<Vec<char>>,
+    error: Option<String>,
+}
+
+impl<'a> HiddenWidget<'a> {
+    pub(crate) fn new(prompt: Hidden<'a>) -> Self {
+        Self { prompt, value: Zeroizing::new(Vec::new()), error: None }
+    }
+
+    fn text(&self) -> Zeroizing<String> {
+        let mut text = Zeroizing::new(String::with_capacity(self.value.len().saturating_mul(4)));
+        for character in self.value.iter() {
+            text.push(*character);
+        }
+        text
+    }
+}
+
+impl Widget for HiddenWidget<'_> {
+    type Output = Zeroizing<String>;
+
+    fn title(&self) -> &str {
+        self.prompt.title
+    }
+
+    fn body(&self, view: &View<'_>) -> Vec<String> {
+        let typed = match self.value.len() {
+            0 => "nothing typed".to_owned(),
+            1 => "1 character".to_owned(),
+            count => format!("{count} characters"),
+        };
+        let mut lines = vec![view.theme.muted(&format!("hidden, {typed}"))];
+        match &self.error {
+            Some(error) => lines.push(view.theme.danger(error)),
+            None => lines.push(view.theme.muted("enter to confirm")),
+        }
+        lines
+    }
+
+    fn handle(&mut self, key: Key) -> Flow<Zeroizing<String>> {
+        self.error = None;
+        match key {
+            Key::Char(character) if self.value.len() < HIDDEN_LIMIT => self.value.push(character),
+            Key::Char(_) => self.error = Some(format!("At most {HIDDEN_LIMIT} characters")),
+            Key::Backspace => {
+                if let Some(last) = self.value.last_mut() {
+                    last.zeroize();
+                }
+                self.value.pop();
+            }
+            Key::Ctrl('u' | 'w') => self.value.zeroize(),
+            Key::Enter => {
+                let text = self.text();
+                match self.prompt.validate.map_or(Ok(()), |validate| validate(&text)) {
+                    Ok(()) => return Flow::Submit(text),
+                    Err(message) => self.error = Some(message),
+                }
+            }
+            other if other.is_cancel() => return Flow::Cancel,
+            _ => {}
+        }
+        Flow::Continue
+    }
+
+    fn answer(&self, _output: &Zeroizing<String>) -> String {
+        "(hidden)".to_owned()
     }
 }

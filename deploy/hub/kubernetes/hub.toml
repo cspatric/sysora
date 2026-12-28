@@ -1,0 +1,14 @@
+data_dir = "/var/lib/sysora-hub"
+listen = "0.0.0.0:7443"
+server_names = ["hub.example.com", "sysora-hub.sysora-hub.svc"]
+api_listen = "unix:/run/sysora-hub/api.sock"
+enrollment = true
+max_connections = 256
+io_timeout = "30s"
+token_ttl = "1h"
+credential_lifetime = "2160h"
+renewal_grace = "24h"
+retention_days = 30
+records_per_minute = 6000
+max_hosts_per_tenant = 1000
+max_tenant_mb = 1024

@@ -1,0 +1,64 @@
+version = 1
+
+[roles.operator]
+ceiling = "privileged"
+autonomy = "approve"
+
+[roles.steward]
+ceiling = "write-host"
+autonomy = "autonomous-within-policy"
+
+[roles.planner]
+ceiling = "simulate"
+autonomy = "propose"
+
+[[allow]]
+id = "auto-memory-high"
+roles = ["steward"]
+tool = "action.cgroup.memory_high"
+expires = 2027-06-30T00:00:00Z
+approval = "never"
+windows = [{ days = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], from = "00:00", to = "23:59" }]
+arguments.bytes = { min = 1048576, max = 17179869184 }
+arguments.cgroup = { one_of = ["system.slice/app.service"] }
+
+[[allow]]
+id = "auto-cpu-max"
+roles = ["steward"]
+tool = "action.cgroup.cpu_max"
+expires = 2027-06-30T00:00:00Z
+approval = "never"
+windows = [{ days = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], from = "00:00", to = "23:59" }]
+rate = { calls = 2, per = "1h" }
+arguments.cgroup = { one_of = ["system.slice/app.service"] }
+arguments.quota_us = { min = 1000, max = 100000000 }
+arguments.period_us = { min = 1000, max = 1000000 }
+
+[[allow]]
+id = "memory-high"
+roles = ["operator", "planner"]
+tool = "action.cgroup.memory_high"
+expires = 2027-06-30T00:00:00Z
+arguments.bytes = { min = 1048576, max = 17179869184 }
+arguments.cgroup = { one_of = ["system.slice/app.service"] }
+
+[[allow]]
+id = "cpu-max"
+roles = ["operator", "planner"]
+tool = "action.cgroup.cpu_max"
+expires = 2027-06-30T00:00:00Z
+unlisted_arguments = "allow"
+
+[[allow]]
+id = "io-max"
+roles = ["operator", "planner"]
+tool = "action.cgroup.io_max"
+expires = 2027-06-30T00:00:00Z
+unlisted_arguments = "allow"
+
+[[allow]]
+id = "terminate"
+roles = ["operator", "planner"]
+tool = "action.process.terminate"
+expires = 2027-06-30T00:00:00Z
+unlisted_arguments = "allow"

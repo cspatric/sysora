@@ -3,6 +3,7 @@ use sysora_event_engine::{Point, Window};
 
 pub(crate) const MAD_TO_SIGMA: f64 = 1.4826;
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Direction {

@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from .alerts import Alert, read_alerts
-from .baselines import RobustZ, detect
+from .detectors import BASELINES, run_baseline
 from .metrics import (
     DEFAULT_RESAMPLES,
     MINIMUM_RUNS,
@@ -24,14 +24,13 @@ from .metrics import (
 from .timeline import read_timeline
 from .trace import load_trace
 
-BASELINES = {"b1": "robust z-score"}
-
 
 @dataclass(frozen=True)
 class RunFiles:
     trace: Path
     timeline: Path
     alerts: Path | None = None
+    include_shadow: bool = False
 
 
 @dataclass(frozen=True)
@@ -52,11 +51,11 @@ def evaluate_run(files: RunFiles, baseline: str | None) -> tuple[RunScore, bool]
     if baseline is None:
         if files.alerts is None:
             raise EvaluationError(f"{files.trace} has no alerts and no baseline was chosen")
-        alerts = read_alerts(files.alerts)
+        alerts = read_alerts(files.alerts, include_shadow=files.include_shadow)
     elif baseline in BASELINES:
         if files.alerts is not None:
             raise EvaluationError("a baseline makes its own alerts, so give no alert file")
-        alerts = detect(trace, RobustZ()).alerts
+        alerts = run_baseline(baseline, trace, timeline)
     else:
         raise EvaluationError(f"unknown baseline {baseline!r}")
     score = score_run((trace.start, trace.end), timeline.faults, alerts, timeline.conditions)

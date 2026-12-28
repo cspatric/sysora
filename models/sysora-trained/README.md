@@ -75,6 +75,10 @@ The recorded test runs had 2.8 hours without a fault, so zero false alarms bound
 - The benign rises of `nano-memory` are synthetic. It flags used memory that grows for about 90 seconds or more, whatever the cause: a process that allocates 12% of memory over 2 minutes and then stops raises a finding. On synthetic series it found leaks of 2.4 and 4.8 points a minute after 40 to 90 s at every level from 10 to 85% in use, and missed one of 1.2 points a minute above 50%.
 - The pack adds findings and replaces none: the rules still run.
 
+## Signature
+
+`manifest.toml.sig` is an Ed25519 signature of `manifest.toml` by the project key `ed25519:e7b29ec01bb40d7c575cd4f86d90eb08748e44b41063a4e84b558d02add5ebc7`, id `9d99c37a9d7e5069`. Every build carries that key, so the pack verifies without any setting. It says who made the pack and that its manifest, and through the digests its weights, are unchanged. It does not say that the models are good. Any edit of `manifest.toml`, even adding a newline, breaks it: sign the pack again as [Releasing](../../docs/releasing.md#signing-the-model-pack) describes.
+
 ## Verify
 
 ```sh
@@ -82,4 +86,4 @@ sysora models verify --config <a file with models.dir pointing here>
 sysora models list --config <the same file>
 ```
 
-`models list` shows three models loaded, 69.0 KiB of 100 MiB. From `0.1.0-alpha.3` the npm platform packages and the release tarballs carry this directory in `share/sysora/models` ([ADR 0021](../../docs/adr/0021-model-pack-next-to-the-binary.md)), and the container image carries it in `/usr/share/sysora/models`. `crates/models/tests/shipped_pack.rs` checks the digests of this directory and loads its three models at 10 s on every run of `cargo test`, so a pull request that damages the pack fails CI.
+`models verify` prints `ok` for the three models and ends with `signature ok       key 9d99c37a9d7e5069`. `models list` shows three models loaded, 69.0 KiB of 100 MiB. From `0.1.0-alpha.3` the npm platform packages and the release tarballs carry this directory in `share/sysora/models` ([ADR 0021](../../docs/adr/0021-model-pack-next-to-the-binary.md)), and the container image carries it in `/usr/share/sysora/models`. `crates/models/tests/shipped_pack.rs` checks the digests of this directory and loads its three models at 10 s on every run of `cargo test`, so a pull request that damages the pack fails CI.

@@ -12,6 +12,23 @@ pub enum Format {
     Json,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+pub enum HubRole {
+    #[default]
+    Host,
+    Operator,
+}
+
+impl HubRole {
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Host => "host",
+            Self::Operator => "operator",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub enum SinkChoice {
     Stdout,
@@ -44,6 +61,16 @@ pub struct Cli {
         help = "Configuration file (default: the user file, then /etc/sysora/sysora.toml, when one exists)"
     )]
     pub config: Option<PathBuf>,
+    #[cfg(feature = "intelligence")]
+    #[arg(
+        long,
+        global = true,
+        env = "SYSORA_PROVIDERS",
+        value_name = "PATH",
+        value_hint = ValueHint::FilePath,
+        help = "Providers file (default: the user file, then /etc/sysora/providers.toml, when one exists)"
+    )]
+    pub providers: Option<PathBuf>,
     #[command(subcommand)]
     pub command: Command,
 }
@@ -59,8 +86,17 @@ pub enum Command {
         #[command(subcommand)]
         command: AgentCommand,
     },
+    #[command(about = "Run the agent as a systemd service of the current user, without root")]
+    Service {
+        #[command(subcommand)]
+        command: ServiceCommand,
+    },
     #[command(about = "Ask the agent to stop and wait until it has")]
     Stop(StopArgs),
+    #[command(
+        about = "Ask the running agent to read its configuration again and report the result"
+    )]
+    Reload(ReloadArgs),
     #[command(about = "Collect twice and print what the collectors see right now")]
     Snapshot(SnapshotArgs),
     #[command(about = "Print the status file written by a running agent")]
@@ -83,14 +119,82 @@ pub enum Command {
         #[command(subcommand)]
         command: ModelsCommand,
     },
+    #[command(about = "Run or operate the Hub, or join this host to one")]
+    Hub {
+        #[command(subcommand)]
+        command: HubCommand,
+    },
     #[command(about = "Run the analysis again over a recorded trace")]
     Replay(TraceArgs),
     #[command(about = "Summarise a recorded trace")]
     Trace(TraceArgs),
+    #[command(
+        about = "Forecast when a series reaches its limit, from a recorded trace",
+        after_help = "Exit codes: 0 when no series is forecast to reach its limit within the horizon, 3 when at least one is, 1 on an error, 2 on a usage error."
+    )]
+    Predict(PredictArgs),
+    #[command(about = "Mask secrets in text read from standard input")]
+    Redact(RedactArgs),
+    #[cfg(feature = "code")]
+    #[command(about = "Read a repository: search text, symbols, outlines, blame, history")]
+    Code {
+        #[command(subcommand)]
+        command: crate::tooling::CodeCommand,
+    },
+    #[cfg(feature = "sandbox")]
+    #[command(about = "Check the isolation backends or run a command inside one")]
+    Sandbox {
+        #[command(subcommand)]
+        command: crate::tooling::SandboxCommand,
+    },
+    #[cfg(feature = "mcp")]
+    #[command(about = "Use MCP servers with pinned descriptions, or serve a read-only MCP server")]
+    Mcp {
+        #[command(subcommand)]
+        command: crate::tooling::McpCommand,
+    },
+    #[cfg(feature = "coder")]
+    #[command(
+        about = "Find a fix for a diagnosed defect in a private copy of a repository, verify it with tests and write a patch"
+    )]
+    Fix(Box<crate::commands::fix::FixCommand>),
     #[command(about = "Print the completion script of a shell")]
     Completions(CompletionsArgs),
+    #[cfg(feature = "intelligence")]
+    #[command(about = "Test a configured model provider")]
+    Provider {
+        #[command(subcommand)]
+        command: crate::providers::TestCommand,
+    },
     #[command(about = "Print the version")]
     Version,
+    #[cfg(feature = "harness")]
+    #[command(about = "Create, verify and read the keyed audit log")]
+    Audit {
+        #[command(subcommand)]
+        command: crate::commands::harness::args::AuditCommand,
+    },
+    #[cfg(feature = "harness")]
+    #[command(about = "Check, simulate and show the operator policy file")]
+    Policy {
+        #[command(subcommand)]
+        command: crate::commands::harness::args::PolicyCommand,
+    },
+    #[cfg(feature = "harness")]
+    #[command(about = "List, dry-run, apply and roll back remediation actions")]
+    Action {
+        #[command(subcommand)]
+        command: crate::commands::harness::args::ActionCommand,
+    },
+    #[cfg(feature = "harness")]
+    #[command(about = "List, show, resume and cancel harness sessions")]
+    Session {
+        #[command(subcommand)]
+        command: crate::commands::harness::args::SessionCommand,
+    },
+    #[cfg(feature = "reasoner")]
+    #[command(about = "Diagnose a case file with a language model, check every claim or escalate")]
+    Reason(crate::commands::reason::ReasonCommand),
 }
 
 const ANSWERS: &str = "Answers (they need --non-interactive)";
@@ -232,10 +336,372 @@ pub struct FormatArgs {
     pub format: Format,
 }
 
+#[derive(Clone, Debug, Args)]
+#[allow(clippy::struct_excessive_bools)]
+pub struct RedactArgs {
+    #[arg(long, help = "Also mask IPv4 and IPv6 addresses")]
+    pub ips: bool,
+    #[arg(long, help = "Also mask e-mail addresses")]
+    pub emails: bool,
+    #[arg(long, help = "Do not mask long random looking strings")]
+    pub no_entropy: bool,
+    #[arg(
+        long,
+        value_name = "BITS",
+        value_parser = clap::value_parser!(f64),
+        help = "Entropy in bits per character that a string must reach (2.0 to 6.0, default: the configuration)"
+    )]
+    pub entropy_threshold: Option<f64>,
+    #[arg(
+        long,
+        value_name = "CHARS",
+        help = "Shortest string the entropy rule looks at (16 to 256, default: the configuration)"
+    )]
+    pub entropy_min_length: Option<usize>,
+    #[arg(
+        long = "secret-key",
+        value_name = "NAME",
+        help = "Also treat the values of this field name as secret, repeatable"
+    )]
+    pub secret_keys: Vec<String>,
+    #[arg(long, help = "Print nothing but the report and exit 1 when something would be masked")]
+    pub check: bool,
+    #[arg(long, help = "Do not print the report")]
+    pub quiet: bool,
+    #[arg(long, help = "Print the most frequent line templates instead of the text")]
+    pub fingerprint: bool,
+    #[arg(
+        long,
+        default_value_t = 10,
+        value_parser = clap::value_parser!(u64).range(1..=1_000),
+        value_name = "COUNT",
+        requires = "fingerprint",
+        help = "Templates to list with --fingerprint"
+    )]
+    pub top: u64,
+    #[arg(
+        long,
+        value_parser = clap::value_parser!(u32).range(1..),
+        value_name = "LINES",
+        help = "Keep at most this many lines per window and drop the rest, counted"
+    )]
+    pub sample_budget: Option<u32>,
+    #[arg(
+        long,
+        value_parser = sysora_telemetry::duration::parse,
+        default_value = "10s",
+        value_name = "DURATION",
+        requires = "sample_budget",
+        help = "Length of the window of --sample-budget"
+    )]
+    pub sample_window: Duration,
+    #[arg(long, value_enum, default_value_t = Format::Text, help = "Format of the report, and of the templates with --fingerprint")]
+    pub format: Format,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum HubCommand {
+    #[command(about = "Run the Hub server until it receives SIGINT or SIGTERM")]
+    Start(HubStartArgs),
+    #[command(about = "Show the state of a running Hub")]
+    Status(HubClientArgs),
+    #[command(about = "List the tenants a running Hub holds")]
+    Tenants(HubClientArgs),
+    #[command(about = "Create a one-time enrollment token for a host or an operator of a tenant")]
+    Enroll(HubEnrollArgs),
+    #[command(
+        about = "Revoke every credential of a host or an operator so it can no longer connect"
+    )]
+    Revoke(HubRevokeArgs),
+    #[command(about = "List the operator credentials of a tenant")]
+    Operators(HubTenantArgs),
+    #[command(about = "List the hosts of a tenant")]
+    Hosts(HubTenantArgs),
+    #[command(about = "List the incidents of a tenant, optionally only the open ones")]
+    Incidents(HubIncidentsArgs),
+    #[command(about = "Print a case file a host sent")]
+    Case(HubCaseArgs),
+    #[command(about = "Print the last `sysora status` report a host sent")]
+    AgentStatus(HubAgentStatusArgs),
+    #[command(
+        about = "Serve a read-only web view of one tenant of a Hub, on a loopback address or a Unix socket"
+    )]
+    Console(HubConsoleArgs),
+    #[command(about = "Test or inspect the notification channels of a Hub")]
+    Notify(HubNotifyArgs),
+    #[command(about = "Test or inspect the OpenTelemetry export of a Hub")]
+    Otel(HubOtelArgs),
+    #[command(about = "Enroll this host, or an operator, with a Hub using a one-time token")]
+    Join(HubJoinArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct HubNotifyArgs {
+    #[command(subcommand)]
+    pub command: HubNotifyCommand,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum HubNotifyCommand {
+    #[command(
+        about = "Send a test notification through one channel, or only render it with --dry-run"
+    )]
+    Test(HubNotifyTestArgs),
+    #[command(about = "Show the counters and the last error of every notification channel")]
+    Status(HubClientArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct HubNotifyTestArgs {
+    #[command(flatten)]
+    pub client: HubClientArgs,
+    #[arg(value_name = "CHANNEL", help = "The channel name from [[notify.channels]]")]
+    pub channel: String,
+    #[arg(long, help = "Render the message and show it without sending anything")]
+    pub dry_run: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct HubOtelArgs {
+    #[command(subcommand)]
+    pub command: HubOtelCommand,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum HubOtelCommand {
+    #[command(about = "Send a test log record to the collector, or only render it with --dry-run")]
+    Test(HubOtelTestArgs),
+    #[command(about = "Show the counters and the last error of the OpenTelemetry export")]
+    Status(HubClientArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct HubOtelTestArgs {
+    #[command(flatten)]
+    pub client: HubClientArgs,
+    #[arg(long, help = "Render the request and show it without sending anything")]
+    pub dry_run: bool,
+}
+
+const HUB_CONFIG: &str = "/etc/sysora/hub.toml";
+
+#[derive(Debug, Args)]
+pub struct HubStartArgs {
+    #[arg(long, value_name = "PATH", default_value = HUB_CONFIG, help = "The Hub configuration file")]
+    pub hub_config: PathBuf,
+}
+
+#[derive(Debug, Args)]
+pub struct HubClientArgs {
+    #[arg(long, value_name = "PATH", default_value = HUB_CONFIG, help = "The Hub configuration file, read for the API socket")]
+    pub hub_config: PathBuf,
+    #[arg(
+        long,
+        value_name = "PATH",
+        help = "The API socket, instead of the one in the Hub configuration"
+    )]
+    pub socket: Option<PathBuf>,
+    #[arg(long, value_enum, default_value_t = Format::Text, help = "Output format")]
+    pub format: Format,
+    #[arg(
+        long,
+        value_name = "HOST:PORT",
+        requires = "identity",
+        conflicts_with = "socket",
+        help = "Read the Hub over the network through its operator listener instead of the local socket"
+    )]
+    pub remote: Option<String>,
+    #[arg(
+        long,
+        value_name = "PATH",
+        help = "The operator identity `sysora hub join --role operator` wrote, used with --remote"
+    )]
+    pub identity: Option<PathBuf>,
+    #[arg(
+        long,
+        value_name = "NAME",
+        help = "The TLS name of the Hub with --remote, instead of the host part of its address"
+    )]
+    pub server_name: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct HubTenantArgs {
+    #[command(flatten)]
+    pub client: HubClientArgs,
+    #[arg(long, value_name = "TENANT", help = "The tenant")]
+    pub tenant: String,
+}
+
+#[derive(Debug, Args)]
+pub struct HubEnrollArgs {
+    #[command(flatten)]
+    pub client: HubClientArgs,
+    #[arg(long, value_name = "TENANT", help = "The tenant the host or operator will belong to")]
+    pub tenant: String,
+    #[arg(long, value_name = "NAME", default_value = "", help = "A display name")]
+    pub name: String,
+    #[arg(long, value_enum, default_value_t = HubRole::Host, help = "What the token enrolls: a host that sends records, or an operator that reads the tenant")]
+    pub role: HubRole,
+}
+
+#[derive(Debug, Args)]
+pub struct HubRevokeArgs {
+    #[command(flatten)]
+    pub client: HubClientArgs,
+    #[arg(long, value_name = "TENANT", help = "The tenant of the host")]
+    pub tenant: String,
+    #[arg(
+        long,
+        value_name = "ID",
+        help = "The host id `sysora hub hosts` lists, or the operator id `sysora hub operators` lists"
+    )]
+    pub host: String,
+}
+
+#[derive(Debug, Args)]
+pub struct HubIncidentsArgs {
+    #[command(flatten)]
+    pub client: HubClientArgs,
+    #[arg(long, value_name = "TENANT", help = "The tenant")]
+    pub tenant: String,
+    #[arg(long, help = "Only the incidents that are still open")]
+    pub open: bool,
+    #[arg(long, value_name = "HOST_ID", help = "Only the incidents of this host")]
+    pub host: Option<String>,
+    #[arg(
+        long,
+        value_name = "N",
+        default_value_t = 100,
+        help = "At most this many (1000 at most)"
+    )]
+    pub limit: u32,
+}
+
+#[derive(Debug, Args)]
+pub struct HubCaseArgs {
+    #[command(flatten)]
+    pub client: HubClientArgs,
+    #[arg(value_name = "ID", help = "The case file id")]
+    pub id: String,
+    #[arg(long, value_name = "TENANT", help = "The tenant")]
+    pub tenant: String,
+    #[arg(long, value_name = "HOST_ID", help = "The host that sent it")]
+    pub host: String,
+}
+
+#[derive(Debug, Args)]
+pub struct HubAgentStatusArgs {
+    #[command(flatten)]
+    pub client: HubClientArgs,
+    #[arg(long, value_name = "TENANT", help = "The tenant")]
+    pub tenant: String,
+    #[arg(long, value_name = "HOST_ID", help = "The host that sent it")]
+    pub host: String,
+}
+
+const CONSOLE_LISTEN: &str = "127.0.0.1:8787";
+
+#[derive(Debug, Args)]
+pub struct HubConsoleArgs {
+    #[command(flatten)]
+    pub client: HubClientArgs,
+    #[arg(
+        long,
+        value_name = "TENANT",
+        help = "The tenant to show. Needed with the local socket, which serves every tenant; with --remote it defaults to the tenant of the operator identity"
+    )]
+    pub tenant: Option<String>,
+    #[arg(
+        long,
+        value_name = "ADDRESS",
+        default_value = CONSOLE_LISTEN,
+        help = "A loopback address and port, or unix:/absolute/path. Any other address is refused, because the Console has no client authentication"
+    )]
+    pub listen: String,
+    #[arg(long, value_name = "N", help = "Connections served at once (default 32, at most 256)")]
+    pub max_connections: Option<usize>,
+    #[arg(
+        long,
+        value_name = "N",
+        help = "Connections served at once for one address (default 8, at most 64)"
+    )]
+    pub max_per_address: Option<usize>,
+    #[arg(
+        long,
+        value_name = "N",
+        help = "Requests that wait for the Hub at once (default 2, at most 4)"
+    )]
+    pub max_upstream: Option<usize>,
+    #[arg(
+        long,
+        value_name = "N",
+        help = "Hosts on one page of the fleet (default 200, at most 1000)"
+    )]
+    pub hosts_per_page: Option<u32>,
+    #[arg(long, value_name = "N", help = "Incidents on one page (default 100, at most 500)")]
+    pub incidents_per_page: Option<u32>,
+    #[arg(
+        long,
+        value_name = "DURATION",
+        value_parser = parse_timeout,
+        help = "Time a client has to send its request (default 10s, at most 60s)"
+    )]
+    pub request_timeout: Option<Duration>,
+    #[arg(
+        long,
+        value_name = "DURATION",
+        value_parser = parse_timeout,
+        help = "Time the Hub has to answer one request (default 5s, at most 60s)"
+    )]
+    pub upstream_timeout: Option<Duration>,
+}
+
+#[derive(Debug, Args)]
+pub struct HubJoinArgs {
+    #[arg(long, value_name = "TOKEN", help = "The token `sysora hub enroll` printed on the Hub")]
+    pub token: String,
+    #[arg(
+        long,
+        value_name = "HOST:PORT",
+        help = "The Hub enrollment address (its `listen` port), instead of [hub] address"
+    )]
+    pub address: Option<String>,
+    #[arg(
+        long,
+        value_name = "NAME",
+        help = "The TLS name of the Hub, instead of [hub] server_name"
+    )]
+    pub server_name: Option<String>,
+    #[arg(
+        long,
+        value_name = "NAME",
+        default_value = "",
+        help = "A display name for this host or operator"
+    )]
+    pub name: String,
+    #[arg(long, value_enum, default_value_t = HubRole::Host, help = "The role the token was created for")]
+    pub role: HubRole,
+    #[arg(
+        long,
+        value_name = "PATH",
+        help = "Where to write the operator identity (required with --role operator)"
+    )]
+    pub identity: Option<PathBuf>,
+}
+
 #[derive(Debug, Args)]
 pub struct CompletionsArgs {
     #[arg(value_enum, value_name = "SHELL", help = "Shell to print the completion script for")]
     pub shell: Shell,
+}
+
+fn parse_timeout(text: &str) -> Result<Duration, String> {
+    let timeout = sysora_telemetry::duration::parse(text).map_err(|error| error.to_string())?;
+    if timeout < Duration::from_secs(1) {
+        return Err("the timeout must be at least 1s".to_owned());
+    }
+    Ok(timeout)
 }
 
 fn parse_interval(text: &str) -> Result<Duration, String> {
@@ -244,6 +710,108 @@ fn parse_interval(text: &str) -> Result<Duration, String> {
         return Err("the interval must be at least 1s".to_owned());
     }
     Ok(interval)
+}
+
+const MIN_HORIZON: Duration = Duration::from_secs(60);
+const MAX_HORIZON: Duration = Duration::from_secs(30 * 24 * 3_600);
+const MIN_LOOKBACK: Duration = Duration::from_secs(600);
+const MAX_LOOKBACK: Duration = Duration::from_secs(7 * 24 * 3_600);
+
+fn parse_within(
+    text: &str,
+    minimum: Duration,
+    maximum: Duration,
+    range: &str,
+) -> Result<Duration, String> {
+    let value = sysora_telemetry::duration::parse(text).map_err(|error| error.to_string())?;
+    if value < minimum || value > maximum {
+        return Err(format!("{text} is not in {range}"));
+    }
+    Ok(value)
+}
+
+fn parse_horizon(text: &str) -> Result<Duration, String> {
+    parse_within(text, MIN_HORIZON, MAX_HORIZON, "1m..=30d")
+}
+
+fn parse_lookback(text: &str) -> Result<Duration, String> {
+    parse_within(text, MIN_LOOKBACK, MAX_LOOKBACK, "10m..=7d")
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+pub enum MethodChoice {
+    #[default]
+    Auto,
+    Robust,
+    Damped,
+}
+
+impl MethodChoice {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Robust => "robust",
+            Self::Damped => "damped",
+        }
+    }
+}
+
+#[derive(Clone, Debug, Args)]
+pub struct PredictArgs {
+    #[arg(
+        long,
+        value_name = "PATH",
+        value_hint = ValueHint::AnyPath,
+        help = "Trace file, or directory with trace.jsonl, written by the recorder (default: the recorder path of the configuration)"
+    )]
+    pub trace: Option<PathBuf>,
+    #[arg(
+        long,
+        value_name = "PATH",
+        value_hint = ValueHint::FilePath,
+        help = "Records file of a file sink, repeatable: also show what the forecast rules of the agent said about each series"
+    )]
+    pub records: Vec<PathBuf>,
+    #[arg(
+        long,
+        value_name = "PATTERN",
+        help = "Metric name, with * as a wildcard, repeatable (default: the series that can run out)"
+    )]
+    pub series: Vec<String>,
+    #[arg(
+        long,
+        value_name = "MOUNT",
+        help = "Keep only the filesystem series of this mount, repeatable"
+    )]
+    pub mount: Vec<String>,
+    #[arg(
+        long,
+        value_parser = parse_horizon,
+        default_value = "24h",
+        value_name = "DURATION",
+        help = "How far ahead to look, from 1m to 30d"
+    )]
+    pub horizon: Duration,
+    #[arg(
+        long,
+        value_parser = parse_lookback,
+        value_name = "DURATION",
+        help = "How much history to fit, from 10m to 7d (default: four times the horizon, between 1h and 7d)"
+    )]
+    pub lookback: Option<Duration>,
+    #[arg(
+        long,
+        allow_hyphen_values = true,
+        value_name = "VALUE",
+        help = "Limit to forecast against, with a unit such as 5GiB or 90% (default: the built-in limit of each metric), for one metric"
+    )]
+    pub limit: Option<String>,
+    #[arg(long, value_enum, default_value_t = MethodChoice::Auto, help = "Trend model")]
+    pub method: MethodChoice,
+    #[arg(long, value_enum, default_value_t = Format::Text, conflicts_with = "json", help = "Output format")]
+    pub format: Format,
+    #[arg(long, help = "Print JSON, the same as --format json")]
+    pub json: bool,
 }
 
 #[derive(Clone, Debug, Args)]
@@ -313,6 +881,38 @@ pub enum AgentCommand {
     Stop(StopArgs),
 }
 
+#[derive(Debug, Subcommand)]
+pub enum ServiceCommand {
+    #[command(about = "Install the agent as a systemd service of this user and start it")]
+    Install(ServiceInstallArgs),
+    #[command(about = "Stop the user service and remove its unit")]
+    Uninstall(ServiceUninstallArgs),
+    #[command(about = "Show whether the user service is installed and running")]
+    Status,
+}
+
+#[derive(Debug, Args)]
+#[allow(clippy::struct_excessive_bools)]
+pub struct ServiceInstallArgs {
+    #[arg(long, help = "Print the unit and the steps and change nothing")]
+    pub dry_run: bool,
+    #[arg(long, help = "Write and enable the service but do not start it now")]
+    pub no_start: bool,
+    #[arg(long, help = "Replace a unit that this command did not write, keeping a backup")]
+    pub force: bool,
+    #[arg(
+        long,
+        help = "Also run `loginctl enable-linger`, so that the service starts at boot and survives logout"
+    )]
+    pub enable_linger: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct ServiceUninstallArgs {
+    #[arg(long, help = "Print the steps and change nothing")]
+    pub dry_run: bool,
+}
+
 #[derive(Debug, Args)]
 pub struct StopArgs {
     #[arg(
@@ -325,12 +925,38 @@ pub struct StopArgs {
     pub timeout: Duration,
 }
 
+#[derive(Debug, Args)]
+pub struct ReloadArgs {
+    #[arg(
+        long,
+        value_parser = sysora_telemetry::duration::parse,
+        default_value = "10s",
+        value_name = "DURATION",
+        help = "How long to wait for the agent to report the result"
+    )]
+    pub timeout: Duration,
+}
+
 #[derive(Debug, Subcommand)]
 pub enum ConfigCommand {
     #[command(about = "Validate the configuration")]
     Check,
     #[command(about = "Print the effective configuration as TOML")]
     Show,
+    #[cfg(feature = "intelligence")]
+    #[command(about = "Add, list, show, remove or test model providers")]
+    Provider {
+        #[command(subcommand)]
+        command: crate::providers::ProviderCommand,
+    },
+    #[cfg(feature = "intelligence")]
+    #[command(about = "Choose which provider each agent role uses")]
+    Agent {
+        #[command(subcommand)]
+        command: crate::providers::AgentRoleCommand,
+    },
+    #[command(about = "Print the JSON Schema of the configuration file")]
+    Schema,
 }
 
 #[derive(Debug, Subcommand)]
@@ -341,6 +967,104 @@ pub enum ModelsCommand {
     Verify,
     #[command(about = "Verify a pack and put a copy of it in the model directory")]
     Install(InstallArgs),
+    #[command(about = "Fetch a pack from a pinned source, verify it and install it")]
+    Pull(PullArgs),
+    #[cfg(feature = "sign")]
+    #[command(about = "Create an Ed25519 signing key for model packs")]
+    Keygen(KeygenArgs),
+    #[cfg(feature = "sign")]
+    #[command(about = "Sign the manifest of a model pack with a signing key")]
+    Sign(SignArgs),
+}
+
+fn parse_digest(text: &str) -> Result<String, String> {
+    if text.len() == 64 && text.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        Ok(text.to_ascii_lowercase())
+    } else {
+        Err("a SHA-256 digest is 64 hexadecimal digits".to_owned())
+    }
+}
+
+#[derive(Debug, Args)]
+pub struct PullArgs {
+    #[arg(
+        value_name = "SOURCE",
+        help = "hf:owner/name, an https base URL, a directory or a .tar, .tar.gz or .tgz archive"
+    )]
+    pub source: String,
+    #[arg(
+        long,
+        value_name = "REVISION",
+        help = "Commit id or version to pull, required for hf: and URL sources, never a branch"
+    )]
+    pub revision: Option<String>,
+    #[arg(
+        long = "allow-host",
+        value_name = "HOST",
+        help = "Another host that a redirect may lead to, repeatable"
+    )]
+    pub allowed_hosts: Vec<String>,
+    #[arg(
+        long = "trusted-key",
+        value_name = "ed25519:HEX",
+        help = "Trust this public key for this pull, in addition to trust.keys, repeatable"
+    )]
+    pub trusted_keys: Vec<String>,
+    #[arg(
+        long,
+        requires = "manifest_sha256",
+        help = "Accept a pack without a trusted signature when its manifest has the given digest"
+    )]
+    pub allow_unsigned: bool,
+    #[arg(
+        long = "manifest-sha256",
+        value_name = "SHA256",
+        value_parser = parse_digest,
+        requires = "allow_unsigned",
+        help = "SHA-256 of the manifest.toml that is expected"
+    )]
+    pub manifest_sha256: Option<String>,
+    #[arg(
+        long = "cache-dir",
+        value_name = "DIR",
+        value_hint = ValueHint::DirPath,
+        help = "Keep verified downloads here and reuse them"
+    )]
+    pub cache_dir: Option<PathBuf>,
+    #[arg(long, requires = "cache_dir", help = "Use the cache only and never touch the network")]
+    pub offline: bool,
+    #[arg(long, help = "Replace a model directory that already holds files, keeping a backup")]
+    pub force: bool,
+}
+
+#[cfg(feature = "sign")]
+#[derive(Debug, Args)]
+pub struct KeygenArgs {
+    #[arg(
+        long,
+        value_name = "FILE",
+        value_hint = ValueHint::FilePath,
+        help = "Where to write the new signing key, which must not exist yet"
+    )]
+    pub out: PathBuf,
+}
+
+#[cfg(feature = "sign")]
+#[derive(Debug, Args)]
+pub struct SignArgs {
+    #[arg(
+        value_name = "DIR",
+        value_hint = ValueHint::DirPath,
+        help = "Directory of the model pack, with manifest.toml"
+    )]
+    pub pack: PathBuf,
+    #[arg(
+        long,
+        value_name = "FILE",
+        value_hint = ValueHint::FilePath,
+        help = "Signing key written by models keygen, readable by its owner only"
+    )]
+    pub key: PathBuf,
 }
 
 #[derive(Debug, Args)]
@@ -502,6 +1226,26 @@ mod tests {
         };
         assert_eq!(args.format, Format::Text);
         assert!(Cli::try_parse_from(["sysora", "replay"]).is_err());
+    }
+
+    #[cfg(feature = "sign")]
+    #[test]
+    fn models_keygen_and_sign_take_their_paths() {
+        let Command::Models { command: ModelsCommand::Keygen(args) } =
+            parse(&["models", "keygen", "--out", "/tmp/pack.key"]).command
+        else {
+            panic!("expected models keygen");
+        };
+        assert_eq!(args.out, PathBuf::from("/tmp/pack.key"));
+        let Command::Models { command: ModelsCommand::Sign(args) } =
+            parse(&["models", "sign", "pack", "--key", "/tmp/pack.key"]).command
+        else {
+            panic!("expected models sign");
+        };
+        assert_eq!(args.pack, PathBuf::from("pack"));
+        assert_eq!(args.key, PathBuf::from("/tmp/pack.key"));
+        assert!(Cli::try_parse_from(["sysora", "models", "keygen"]).is_err());
+        assert!(Cli::try_parse_from(["sysora", "models", "sign", "pack"]).is_err());
     }
 
     #[test]

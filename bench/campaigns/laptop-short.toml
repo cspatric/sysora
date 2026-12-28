@@ -1,0 +1,35 @@
+schema = 1
+id = "laptop-short"
+description = "Every fault of the catalog that can run on the laptop, at a one second interval and short phases, plus fault-free and mixed runs"
+environment = "laptop-one-host"
+interval_seconds = 1
+lead_seconds = 75
+fault_seconds = 40
+tail_seconds = 35
+runs_per_fault = 5
+fault_free_runs = 5
+faults = ["cpu-runaway", "cpu-throttle", "memory-growth-linear", "memory-growth-sawtooth", "memory-pressure", "memory-thrash", "oom-kill", "disk-fill-linear", "disk-fill-bursty", "disk-fill-rotating", "inode-exhaustion", "io-saturation", "io-limit", "read-only-remount", "network-delay", "network-loss", "network-bandwidth", "descriptor-exhaustion", "process-exhaustion", "noisy-neighbor", "dependency-failure", "hung-mount"]
+
+[[mixed]]
+id = "mixed-cpu-and-disk"
+background = ["web-server"]
+
+[[mixed.fault]]
+fault = "cpu-runaway"
+offset_seconds = 0
+
+[[mixed.fault]]
+fault = "disk-fill-linear"
+offset_seconds = 10
+
+[[mixed]]
+id = "mixed-memory-and-neighbor"
+background = ["web-server"]
+
+[[mixed.fault]]
+fault = "memory-growth-linear"
+offset_seconds = 0
+
+[[mixed.fault]]
+fault = "noisy-neighbor"
+offset_seconds = 15

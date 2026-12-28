@@ -1,0 +1,76 @@
+schema = 1
+kind = "trajectories"
+name = "example-coder-trajectories"
+version = "0.1.0"
+created = 2026-12-18
+description = "A synthetic example of the card of a trajectory dataset. No model produced it."
+license = "Apache-2.0"
+source = "synthetic"
+privacy = "Every string went through the built-in redactors and a person read the export. No real repository, host or person appears."
+known_gaps = [
+  "Six trajectories are too few to train on. The card shows the format.",
+  "The incidents are scripted, so the noise of real ones is absent.",
+]
+purpose = "sft"
+trajectories = 6
+
+[synthetic]
+generator = "A script that fills a template with a seeded choice of repository and incident."
+seed = 7
+
+[[generator]]
+model = "scripted-generator"
+provider = "none"
+terms = "operator-own"
+license = "LicenseRef-operator-owned"
+terms_note = "Written by the operator, so no third-party terms apply."
+trajectories = 6
+
+[[repository]]
+id = "repo-a"
+license = "Apache-2.0"
+trajectories = 3
+
+[[repository]]
+id = "repo-b"
+license = "MIT"
+trajectories = 3
+
+[[incident]]
+id = "incident-1"
+source = "synthetic"
+
+[[incident]]
+id = "incident-2"
+source = "synthetic"
+
+[gates]
+terms = true
+license = true
+poisoning = true
+privacy = true
+contamination = true
+contamination_references = ["Two held-out task statements, matched by normalized hash and by 5-gram overlap."]
+
+[redaction]
+reviewed = true
+
+[redaction.replacements]
+secret = 0
+private-key = 0
+email = 2
+ip-address = 1
+home-path = 4
+
+[splits]
+rule = "Grouped by repository and by incident, so that none is in two splits. Seed 7."
+
+[splits.train]
+repositories = ["repo-a"]
+incidents = ["incident-1"]
+trajectories = 3
+
+[splits.held_out]
+repositories = ["repo-b"]
+incidents = ["incident-2"]
+trajectories = 3

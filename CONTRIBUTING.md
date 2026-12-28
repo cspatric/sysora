@@ -10,7 +10,7 @@ All documentation, commit messages and issues are written in **English**. The co
 
 ### Toolchain
 
-- **Rust.** `rust-toolchain.toml` selects the stable channel with `rustfmt` and `clippy`. The workspace uses edition 2024, and the minimum supported Rust version is 1.88, which CI checks with `cargo check`.
+- **Rust.** `rust-toolchain.toml` selects the stable channel with `rustfmt` and `clippy`. The workspace uses edition 2024, and the minimum supported Rust version is 1.89, which CI checks with `cargo check`.
 - **Python.** Only `ml/` uses it, with Python 3.11 or newer and [uv](https://docs.astral.sh/uv/). See [ml/README.md](ml/README.md#development) for its tests, `ruff` and `mypy`.
 - **Optional tools.** `make deny` needs `cargo-deny`, and `make docker` needs Docker.
 
@@ -34,7 +34,7 @@ All documentation, commit messages and issues are written in **English**. The co
 | `make docker` | Builds the container image as `ghcr.io/cspatric/sysora:dev` |
 | `make clean` | `cargo clean` |
 
-Run `make lint` and `make test` before you open a pull request. CI runs the same checks, plus `make doc`, `make deny`, the minimum Rust version, the Python checks of `ml/` and the tests of `packages/npm`, in `.github/workflows/ci.yml`. A second workflow, `.github/workflows/nightly.yml`, runs the [robustness test](#the-robustness-test) with many more seeds every day.
+Run `make lint` and `make test` before you open a pull request. The closure test of `sysora-executor` runs `cargo metadata --offline`, which needs every crate of the lockfile in the local cache, including the crates of other platforms that a Linux build does not download. Run `cargo fetch --locked` once, and again whenever `Cargo.lock` changes, before `make test`, and the `test` job of CI does the same. CI runs the same checks, plus `make doc`, `make deny`, the minimum Rust version, the Python checks of `ml/` and the tests of `packages/npm`, in `.github/workflows/ci.yml`. A second workflow, `.github/workflows/nightly.yml`, runs the [robustness test](#the-robustness-test) with many more seeds every day.
 
 ### The robustness test
 
@@ -46,11 +46,15 @@ This is random mutation testing of the parsers. It is not coverage-guided fuzzin
 
 ### The nightly run
 
-`.github/workflows/nightly.yml` runs the robustness test in release mode with 150,000 seeds every day, and on demand from the Actions tab with a seed count and a first seed that you choose. It never runs on a pull request, it can only read the repository (`contents: read`), it keeps no credentials after the checkout and it uses no secrets. The step that reads the two numbers accepts only an integer from 1 to 999999999 for the count and from 0 to 9999999999999999 for the first seed, so that a typo is an error and not a silent run of the defaults.
+`.github/workflows/nightly.yml` runs the robustness test in release mode with 150,000 seeds every day, followed by the chaos and snapshot tests of `sysora-lab`, and on demand from the Actions tab with a seed count and a first seed that you choose. It never runs on a pull request, it can only read the repository (`contents: read`), it keeps no credentials after the checkout and it uses no secrets. The step that reads the two numbers accepts only an integer from 1 to 999999999 for the count and from 0 to 9999999999999999 for the first seed, so that a typo is an error and not a silent run of the defaults.
 
 Unless you give a first seed, the nightly run starts at the number of days since 1970-01-01 times the number of seeds. Each night then takes a new range of seeds, and two nights overlap only if the count changes between them. That explores new damage from night to night, with the same kinds of mutation. It is still seeded random mutation, and it is not the coverage-guided fuzzing that the roadmap asks for.
 
-The default count is sized to take about 30 minutes on a 2-core runner. That is an estimate and not a measurement of a runner. In release mode on a development machine, 150,000 seeds took 661 seconds, and the runner is assumed to be 2.5 times slower, which makes about 28 minutes. More than four fifths of that time was system time, so the disk and the file system of the runner will matter. The first run on GitHub, on 2026-12-16, passed in 47.5 minutes against the limit of 60 minutes for the job, which is well above the estimate. The build and the test are one step of the job, so the time of the build alone is not known, and whether the later runs are faster is Verify. Look at the time of the next runs before you raise the seed count.
+The default count is sized to take about 30 minutes on a 2-core runner. That is an estimate and not a measurement of a runner. In release mode on a development machine, 150,000 seeds took 661 seconds, and the runner is assumed to be 2.5 times slower, which makes about 28 minutes. More than four fifths of that time was system time, so the disk and the file system of the runner will matter. Eight scheduled runs on GitHub, from 2026-12-16 to 2026-12-22, show that it takes longer: seven passed in 34 to 50 minutes, and the run of 2026-12-19 reached the limit of 60 minutes that the job had then and was cancelled in the test step. The annotation of that job says it exceeded the maximum execution time. The limit is now 90 minutes. The build and the test are one step of the job, so the time of the build alone is not known. Look at the times of the next runs before you raise the seed count.
+
+### Running the Lab
+
+`sysora-lab` injects faults, and it only ever touches what it starts itself. Run it only on a machine that you own and that is not a server. It needs no root. It refuses to start without `--disposable` and a marker file that you made on the host with `sysora-lab mark`, and it refuses a host with running containers, many services, public listeners, a high load or little memory unless you accept the rule with `--accept RULE=REASON`, and the reason is written in the manifest of the run. Check the checkout with `sysora-lab validate --bench bench`, see what the host supports with `sysora-lab catalog --bench bench`, and read [the Bench](docs/bench.md) before a campaign. Do not start a campaign while other builds run: the load of the machine goes into the manifest and marks the run unreliable. Everything a run starts is stopped when it ends or is interrupted, and `sysora-lab clean` removes what a kill left.
 
 ### Reproducing a failing seed
 

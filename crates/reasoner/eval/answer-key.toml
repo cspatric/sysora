@@ -1,0 +1,121 @@
+schema = 1
+
+[[fault]]
+lab = "cpu_saturation"
+accept = ["cpu_run_queue_saturation"]
+observable = true
+basis = "cpu.procs_running against cpu.cores and the CPU pressure"
+
+[[fault]]
+lab = "cpu_throttling"
+accept = ["cpu_throttling"]
+observable = false
+basis = "the recordings hold no throttle counters of the control group"
+
+[[fault]]
+lab = "noisy_neighbor"
+accept = []
+observable = true
+basis = "one pinned core is busy, the run queue is not deeper than the CPU count and no listed mechanism holds"
+
+[[fault]]
+lab = "memory_growth"
+accept = []
+observable = true
+basis = "memory grows to a share of the host without reaching a limit or reclaim, so no listed mechanism holds"
+
+[[fault]]
+lab = "memory_pressure"
+accept = ["memory_cgroup_limit"]
+observable = true
+basis = "the working set of the group is above its high limit, the group memory and its pressure are recorded"
+
+[[fault]]
+lab = "memory_thrashing"
+accept = ["memory_cgroup_limit"]
+observable = true
+basis = "the page cache of the group thrashes against its memory limit, the group memory and its pressure are recorded"
+
+[[fault]]
+lab = "oom_kill"
+accept = ["memory_cgroup_limit"]
+observable = true
+basis = "cgroup.memory_oom_kills_total and the limit of the group"
+
+[[fault]]
+lab = "cgroup_memory_limit"
+accept = ["memory_cgroup_limit"]
+observable = true
+basis = "cgroup.memory_current_bytes against cgroup.memory_limit_bytes"
+
+[[fault]]
+lab = "disk_fill"
+accept = ["disk_space_exhaustion"]
+observable = true
+basis = "fs.used_percent of the filled mount"
+
+[[fault]]
+lab = "inode_exhaustion"
+accept = ["inode_exhaustion"]
+observable = true
+basis = "fs.inodes_used_percent of the mount"
+
+[[fault]]
+lab = "descriptor_exhaustion"
+accept = ["fd_exhaustion"]
+observable = false
+basis = "the recordings hold no descriptor counts of any process"
+
+[[fault]]
+lab = "process_exhaustion"
+accept = ["pid_exhaustion"]
+observable = true
+basis = "cgroup.pids_current against cgroup.pids_limit"
+
+[[fault]]
+lab = "io_saturation"
+accept = ["io_device_saturation"]
+observable = true
+basis = "disk.queue_depth and the I/O pressure"
+
+[[fault]]
+lab = "io_limit"
+accept = ["io_cgroup_throttling"]
+observable = false
+basis = "the recordings hold no io.stat throttle data of the group, only its pressure"
+
+[[fault]]
+lab = "network_bandwidth_cap"
+accept = []
+observable = true
+basis = "no listed mechanism concerns the network"
+
+[[fault]]
+lab = "network_delay"
+accept = []
+observable = true
+basis = "no listed mechanism concerns the network"
+
+[[fault]]
+lab = "network_loss"
+accept = []
+observable = true
+basis = "no listed mechanism concerns the network"
+
+[[fault]]
+lab = "dependency_failure"
+accept = []
+observable = true
+basis = "no listed mechanism concerns a failing dependency"
+
+[[fault]]
+lab = "hung_mount"
+accept = []
+observable = true
+basis = "no listed mechanism concerns a hung mount"
+
+[[fault]]
+lab = "read_only_remount"
+accept = []
+observable = true
+basis = "no listed mechanism concerns a read-only remount"

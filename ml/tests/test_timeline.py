@@ -145,6 +145,22 @@ class TimelineTests(unittest.TestCase):
         self.assertTrue(late.matches(inside))
         self.assertFalse(late.matches(outside))
 
+    def test_a_condition_can_name_the_labels_of_the_alert(self) -> None:
+        text = (
+            "schema = 1\n"
+            '[[condition]]\nid = "root"\ndomains = ["storage"]\n'
+            '[condition.labels]\nmount = "/"\n'
+        )
+        (root,) = parse_timeline(text).conditions
+        on_root = Alert(5, "o", "r", "storage", "warning", "m", (("mount", "/"),))
+        elsewhere = Alert(5, "o", "r", "storage", "warning", "m", (("mount", "/data"),))
+        self.assertTrue(root.matches(on_root))
+        self.assertFalse(root.matches(elsewhere))
+        self.assertFalse(root.matches(Alert(5, "o", "r", "storage", "warning", "m", ())))
+        bad = 'schema = 1\n[[condition]]\nid = "a"\ndomains = ["x"]\nlabels = "mount"\n'
+        with self.assertRaises(TimelineError):
+            parse_timeline(bad)
+
     def test_a_condition_that_would_hide_everything_is_refused(self) -> None:
         with self.assertRaises(TimelineError):
             parse_timeline('schema = 1\n[[condition]]\nid = "all"\n')

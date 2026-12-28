@@ -3,7 +3,8 @@ use std::path::{Component, Path};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Activation, InputSpec, ManifestProblem, Thresholds};
+use crate::features::FeatureSet;
+use crate::{Activation, InputSpec, ManifestProblem, Mode, OutputSpec, Precision, Thresholds};
 
 pub const SCHEMA: u32 = 1;
 
@@ -30,6 +31,26 @@ pub struct ModelEntry {
     pub source: Option<String>,
     pub input: InputSpec,
     pub thresholds: Thresholds,
+    #[serde(default)]
+    pub version: Option<String>,
+    #[serde(default)]
+    pub mode: Mode,
+    #[serde(default)]
+    pub precision: Precision,
+    #[serde(default)]
+    pub card: Option<String>,
+    #[serde(default)]
+    pub outputs: Vec<OutputSpec>,
+    #[serde(default)]
+    pub spec: Option<SpecRef>,
+    #[serde(skip)]
+    pub features: Option<FeatureSet>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SpecRef {
+    pub id: String,
+    pub version: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -65,6 +86,13 @@ impl Manifest {
 }
 
 impl ModelEntry {
+    pub fn feature_set(&self) -> Result<FeatureSet, crate::FeatureProblem> {
+        match &self.features {
+            Some(set) => Ok(set.clone()),
+            None => FeatureSet::from_input_spec(&self.input),
+        }
+    }
+
     fn validate(&self) -> Result<(), ManifestProblem> {
         if self.id.trim().is_empty() {
             return Err(ManifestProblem::EmptyId);
@@ -78,11 +106,47 @@ impl ModelEntry {
         if !is_sha256_hex(&self.sha256) {
             return Err(ManifestProblem::MalformedDigest { id: self.id.clone() });
         }
+        if self.features.is_some() {
+            return self.validate_outputs();
+        }
         self.input
             .validate()
             .map_err(|problem| ManifestProblem::Input { id: self.id.clone(), problem })?;
         if !self.thresholds.is_valid() {
             return Err(ManifestProblem::Thresholds { id: self.id.clone() });
+        }
+        Ok(())
+    }
+
+    fn validate_outputs(&self) -> Result<(), ManifestProblem> {
+        let id = || self.id.clone();
+        if self.input.interval_ms == Some(0) {
+            return Err(ManifestProblem::Input {
+                id: id(),
+                problem: crate::InputProblem::ZeroInterval,
+            });
+        }
+        if let Some(card) = &self.card
+            && !is_plain_file_name(card)
+        {
+            return Err(ManifestProblem::UnsafeFileName { id: id(), file: card.clone() });
+        }
+        if self.outputs.is_empty() {
+            return Err(ManifestProblem::NoOutputs { id: id() });
+        }
+        let mut seen = BTreeSet::new();
+        for output in &self.outputs {
+            if output.name.trim().is_empty() || !seen.insert(output.name.as_str()) {
+                return Err(ManifestProblem::OutputName { id: id(), name: output.name.clone() });
+            }
+            if output.thresholds.is_some_and(|thresholds| !thresholds.is_valid()) {
+                return Err(ManifestProblem::Thresholds { id: id() });
+            }
+            output.calibration.validate().map_err(|problem| ManifestProblem::Calibration {
+                id: id(),
+                output: output.name.clone(),
+                problem,
+            })?;
         }
         Ok(())
     }

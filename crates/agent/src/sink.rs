@@ -47,12 +47,21 @@ pub enum Record {
         #[serde(flatten)]
         event: IncidentEvent,
     },
+    Shadow {
+        #[serde(flatten)]
+        header: Header,
+        resource: Resource,
+        #[serde(flatten)]
+        finding: Finding,
+    },
 }
 
 impl Record {
     pub fn header(&self) -> &Header {
         match self {
-            Self::Finding { header, .. } | Self::Incident { header, .. } => header,
+            Self::Finding { header, .. }
+            | Self::Incident { header, .. }
+            | Self::Shadow { header, .. } => header,
         }
     }
 }
@@ -64,6 +73,10 @@ pub trait Sink: Send {
 
     fn flush(&mut self) -> Result<(), SinkError> {
         Ok(())
+    }
+
+    fn detail(&self) -> Option<serde_json::Value> {
+        None
     }
 }
 

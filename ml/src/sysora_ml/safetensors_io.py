@@ -7,6 +7,7 @@ from dataclasses import dataclass
 ALIGNMENT = 8
 HEADER_LENGTH = struct.Struct("<Q")
 F32_BYTES = 4
+DTYPE_CODES = {"F32": "f", "F16": "e"}
 
 
 class SafetensorsError(ValueError):
@@ -26,21 +27,24 @@ class Tensor:
                 f"shape {self.shape} needs {math.prod(self.shape)} values, got {len(self.values)}"
             )
 
-    def to_bytes(self) -> bytes:
+    def to_bytes(self, dtype: str = "F32") -> bytes:
+        code = DTYPE_CODES.get(dtype)
+        if code is None:
+            raise SafetensorsError(f"cannot write dtype {dtype}")
         try:
-            return struct.pack(f"<{len(self.values)}f", *self.values)
+            return struct.pack(f"<{len(self.values)}{code}", *self.values)
         except (OverflowError, struct.error) as error:
-            raise SafetensorsError(f"a value does not fit in f32: {error}") from error
+            raise SafetensorsError(f"a value does not fit in {dtype}: {error}") from error
 
 
-def dumps(tensors: Mapping[str, Tensor]) -> bytes:
+def dumps(tensors: Mapping[str, Tensor], dtype: str = "F32") -> bytes:
     header: dict[str, dict[str, object]] = {}
     chunks: list[bytes] = []
     offset = 0
     for name in sorted(tensors):
-        data = tensors[name].to_bytes()
+        data = tensors[name].to_bytes(dtype)
         header[name] = {
-            "dtype": "F32",
+            "dtype": dtype,
             "shape": list(tensors[name].shape),
             "data_offsets": [offset, offset + len(data)],
         }

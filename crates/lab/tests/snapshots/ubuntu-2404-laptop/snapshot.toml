@@ -1,0 +1,6 @@
+schema = 1
+name = "ubuntu-2404-laptop"
+kernel = "7.0.0-44-generic"
+note = "One Ubuntu 24.04 laptop with kernel 7.0 and cgroup v2, captured by sysora-lab capture"
+scrubbed = true
+files = 50

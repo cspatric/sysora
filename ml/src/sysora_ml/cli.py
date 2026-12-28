@@ -4,6 +4,9 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from . import fixture
+from .architectures import command as architectures
+from .bench import command as bench
+from .cards import command as cards
 from .evaluation import (
     AlertError,
     EvaluationError,
@@ -18,16 +21,26 @@ from .evaluation import (
     render_text,
     to_json,
 )
-from .evaluation.report import BASELINES
+from .evaluation.detectors import BASELINES
+from .features import command as features
+from .lm import command as lm
 from .pack import verify
 from .teacher import command as teacher
 from .training import command as training
+from .trajectories import command as trajectories
 
 USAGE_ERROR = 2
 DEFAULT_BASELINE = "b1"
 SECOND_ALERTS = "second alerts"
 RUN_FILES_WITH_ALERTS = 3
 RUN_FILES_WITHOUT_ALERTS = 2
+EXTENSIONS = {
+    "card": cards.run,
+    "trajectories": trajectories.run,
+    "lm": lm.run,
+    "features": features.run,
+    "architectures": architectures.run,
+}
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -69,8 +82,21 @@ def _parser() -> argparse.ArgumentParser:
         ),
     )
     compare.add_argument("--baseline", choices=sorted(BASELINES))
+    compare.add_argument(
+        "--shadow",
+        action="store_true",
+        help=(
+            "judge the shadow models of the records: the second detector is the same alerts "
+            "with the findings of the shadow models counted as if they had been promoted"
+        ),
+    )
     compare.add_argument("--format", choices=("text", "json"), default="text")
     compare.add_argument("--seed", type=int, default=0)
+    commands.add_parser(
+        "report",
+        parents=[bench.arguments()],
+        help="report a directory of Lab runs: baselines, comparisons, cost and robustness",
+    )
     commands.add_parser(
         "teach",
         parents=[teacher.arguments()],
@@ -81,6 +107,17 @@ def _parser() -> argparse.ArgumentParser:
         parents=[training.arguments()],
         help="train a small model on recorded runs and write it as a model pack",
     )
+    cards.register(commands.add_parser("card", help="validate and render dataset cards"))
+    architectures.register(
+        commands.add_parser("architectures", help="reference networks for the Rust runtime")
+    )
+    features.register(commands.add_parser("features", help="the versioned feature specification"))
+    trajectories.register(
+        commands.add_parser(
+            "trajectories", help="validate, redact, gate and split agent trajectories"
+        )
+    )
+    lm.register(commands.add_parser("lm", help="train, evaluate and export a language model"))
     return parser
 
 
@@ -121,6 +158,10 @@ def _second_detector(options: argparse.Namespace) -> str | None:
         raise EvaluationError("--run takes TRACE TIMELINE ALERTS [SECOND_ALERTS]")
     if len(sizes) > 1:
         raise EvaluationError("every --run must give second alerts, or none must")
+    if options.shadow:
+        if sizes != {3} or options.baseline:
+            raise EvaluationError("--shadow takes TRACE TIMELINE ALERTS and no baseline")
+        return None
     if sizes == {3}:
         return options.baseline or DEFAULT_BASELINE
     if options.baseline:
@@ -137,11 +178,14 @@ def _compare(options: argparse.Namespace) -> int:
         for trace, timeline, alerts, *rest in options.run:
             score, torn = evaluate_run(RunFiles(trace, timeline, alerts), None)
             given.append(score)
-            second_files = RunFiles(trace, timeline, rest[0] if rest else None)
+            promoted = rest[0] if rest else (alerts if options.shadow else None)
+            second_files = RunFiles(trace, timeline, promoted, include_shadow=options.shadow)
             other.append(evaluate_run(second_files, baseline)[0])
             if torn:
                 truncated.append(str(trace))
         name = BASELINES[baseline] if baseline else SECOND_ALERTS
+        if options.shadow:
+            name = "alerts with shadow models promoted"
         first = build_report("alerts", given, truncated, seed=options.seed)
         second = build_report(name, other, truncated, seed=options.seed)
         comparison = compare_reports(first, second, seed=options.seed)
@@ -167,10 +211,14 @@ def main(arguments: Sequence[str] | None = None) -> int:
         return _evaluate(options)
     if options.command == "compare":
         return _compare(options)
+    if options.command == "report":
+        return bench.run(options)
     if options.command == "train":
         return training.run(options)
     if options.command == "teach":
         return teacher.teach(options)
+    if options.command in EXTENSIONS:
+        return EXTENSIONS[options.command](options)
     problems = verify(options.pack)
     for problem in problems:
         sys.stdout.write(f"rejected {problem.model or '-'}: {problem.message}\n")

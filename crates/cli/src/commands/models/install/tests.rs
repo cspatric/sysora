@@ -17,7 +17,12 @@ fn now() -> Timestamp {
 
 fn config(dir: &Path) -> Config {
     Config {
-        models: ModelsConfig { enabled: true, dir: dir.to_path_buf(), memory_budget_mb: 100 },
+        models: ModelsConfig {
+            enabled: true,
+            dir: dir.to_path_buf(),
+            memory_budget_mb: 100,
+            ..ModelsConfig::default()
+        },
         ..Config::default()
     }
 }

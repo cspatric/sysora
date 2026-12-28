@@ -1,0 +1,17 @@
+schema = 1
+id = "io-saturation"
+description = "Direct reads and synchronous writes on the work directory keep the disk busy"
+mechanism = "io_saturation"
+domains = ["storage"]
+workloads = ["io"]
+minimum_fault_seconds = 20
+
+[tolerance]
+before_seconds = 15
+after_seconds = 90
+
+[inject]
+kind = "io-saturation"
+read_mib = 1024
+readers = 4
+write_cap_mib = 512

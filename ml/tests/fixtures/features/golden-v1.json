@@ -1,0 +1,1015 @@
+{
+  "cases": [
+    {
+      "clock": null,
+      "expected": {
+        "missing": [],
+        "values": [
+          0.22407955,
+          0.4001953,
+          0.0540965,
+          0.1606319,
+          0.56163255,
+          0.46084225,
+          0.007819667,
+          0.344278667,
+          0.225108333,
+          -0.027370333,
+          0.185838333,
+          -0.070186
+        ]
+      },
+      "features": [
+        {
+          "kind": "window",
+          "mean": 50.0,
+          "series": "mem.used_percent",
+          "std": 20.0,
+          "window": 6
+        },
+        {
+          "kind": "window",
+          "labels": {
+            "resource": "memory"
+          },
+          "mean": 1.0,
+          "series": "pressure.some_avg10",
+          "std": 3.0,
+          "window": 6
+        }
+      ],
+      "name": "window_pair",
+      "readings": [
+        {
+          "state": "ready",
+          "values": [
+            54.481591,
+            58.003906,
+            51.08193,
+            53.212638,
+            61.232651,
+            59.216845
+          ]
+        },
+        {
+          "state": "ready",
+          "values": [
+            1.023459,
+            2.032836,
+            1.675325,
+            0.917889,
+            1.557515,
+            0.789442
+          ]
+        }
+      ]
+    },
+    {
+      "clock": null,
+      "expected": {
+        "missing": [],
+        "values": [
+          0.22407955,
+          0.4001953,
+          0.0540965,
+          0.1606319,
+          0.56163255,
+          0.46084225
+        ]
+      },
+      "features": [
+        {
+          "kind": "window",
+          "mean": 50.0,
+          "series": "mem.used_percent",
+          "std": 20.0,
+          "window": 6
+        }
+      ],
+      "name": "window_uses_newest_points",
+      "readings": [
+        {
+          "state": "ready",
+          "values": [
+            53.16469,
+            60.587427,
+            51.284149,
+            47.545624,
+            51.603667,
+            54.14644,
+            54.481591,
+            58.003906,
+            51.08193,
+            53.212638,
+            61.232651,
+            59.216845
+          ]
+        }
+      ]
+    },
+    {
+      "clock": null,
+      "expected": {
+        "missing": [],
+        "values": [
+          10.0,
+          -10.0,
+          3.0
+        ]
+      },
+      "features": [
+        {
+          "kind": "window",
+          "mean": 0.0,
+          "series": "a.b",
+          "std": 1.0,
+          "window": 3
+        }
+      ],
+      "name": "window_clips_extremes",
+      "readings": [
+        {
+          "state": "ready",
+          "values": [
+            1000000000.0,
+            -1000000000.0,
+            3.0
+          ]
+        }
+      ]
+    },
+    {
+      "clock": null,
+      "expected": {
+        "missing": [],
+        "values": [
+          1.7611575,
+          -3.460988,
+          1.065354,
+          4.0100065,
+          -1.007903
+        ]
+      },
+      "features": [
+        {
+          "kind": "delta",
+          "mean": 0.0,
+          "series": "mem.used_percent",
+          "std": 2.0,
+          "window": 5
+        }
+      ],
+      "name": "delta",
+      "readings": [
+        {
+          "state": "ready",
+          "values": [
+            54.481591,
+            58.003906,
+            51.08193,
+            53.212638,
+            61.232651,
+            59.216845
+          ]
+        }
+      ]
+    },
+    {
+      "clock": null,
+      "expected": {
+        "missing": [],
+        "values": [
+          0.7294134,
+          0.10877745,
+          -0.095724623,
+          -0.19115855,
+          0.2294134,
+          1.552821643,
+          2.8411439
+        ]
+      },
+      "features": [
+        {
+          "kind": "summary",
+          "means": [
+            40.0,
+            40.0,
+            10.0,
+            30.0,
+            50.0,
+            0.0,
+            0.0
+          ],
+          "over": 8,
+          "series": "cpu.busy_percent",
+          "stats": [
+            "last",
+            "mean",
+            "std",
+            "min",
+            "max",
+            "slope",
+            "change"
+          ],
+          "stds": [
+            20.0,
+            20.0,
+            10.0,
+            20.0,
+            20.0,
+            1.0,
+            10.0
+          ]
+        }
+      ],
+      "name": "summary_all_statistics",
+      "readings": [
+        {
+          "state": "ready",
+          "values": [
+            26.176829,
+            43.020497,
+            53.251336,
+            47.016083,
+            36.127825,
+            34.408037,
+            42.815517,
+            54.588268
+          ]
+        }
+      ]
+    },
+    {
+      "clock": null,
+      "expected": {
+        "missing": [],
+        "values": [
+          0.0,
+          0.0,
+          -1.0,
+          0.5,
+          -0.5,
+          0.0,
+          0.0
+        ]
+      },
+      "features": [
+        {
+          "kind": "summary",
+          "means": [
+            40.0,
+            40.0,
+            10.0,
+            30.0,
+            50.0,
+            0.0,
+            0.0
+          ],
+          "over": 8,
+          "series": "cpu.busy_percent",
+          "stats": [
+            "last",
+            "mean",
+            "std",
+            "min",
+            "max",
+            "slope",
+            "change"
+          ],
+          "stds": [
+            20.0,
+            20.0,
+            10.0,
+            20.0,
+            20.0,
+            1.0,
+            10.0
+          ]
+        }
+      ],
+      "name": "summary_constant_series",
+      "readings": [
+        {
+          "state": "ready",
+          "values": [
+            40.0,
+            40.0,
+            40.0,
+            40.0,
+            40.0,
+            40.0,
+            40.0,
+            40.0
+          ]
+        }
+      ]
+    },
+    {
+      "clock": null,
+      "expected": {
+        "missing": [],
+        "values": [
+          0.22407955,
+          0.4001953,
+          0.0540965,
+          0.1606319,
+          0.56163255,
+          0.46084225,
+          1.7611575,
+          -3.460988,
+          1.065354,
+          4.0100065,
+          -1.007903,
+          0.7294134,
+          0.10877745,
+          -0.095724623,
+          -0.19115855,
+          0.2294134,
+          1.552821643,
+          2.8411439
+        ]
+      },
+      "features": [
+        {
+          "kind": "window",
+          "mean": 50.0,
+          "series": "mem.used_percent",
+          "std": 20.0,
+          "window": 6
+        },
+        {
+          "kind": "delta",
+          "mean": 0.0,
+          "series": "mem.used_percent",
+          "std": 2.0,
+          "window": 5
+        },
+        {
+          "kind": "summary",
+          "means": [
+            40.0,
+            40.0,
+            10.0,
+            30.0,
+            50.0,
+            0.0,
+            0.0
+          ],
+          "over": 8,
+          "series": "cpu.busy_percent",
+          "stats": [
+            "last",
+            "mean",
+            "std",
+            "min",
+            "max",
+            "slope",
+            "change"
+          ],
+          "stds": [
+            20.0,
+            20.0,
+            10.0,
+            20.0,
+            20.0,
+            1.0,
+            10.0
+          ]
+        }
+      ],
+      "name": "combined",
+      "readings": [
+        {
+          "state": "ready",
+          "values": [
+            53.16469,
+            60.587427,
+            51.284149,
+            47.545624,
+            51.603667,
+            54.14644,
+            54.481591,
+            58.003906,
+            51.08193,
+            53.212638,
+            61.232651,
+            59.216845
+          ]
+        },
+        {
+          "state": "ready",
+          "values": [
+            53.16469,
+            60.587427,
+            51.284149,
+            47.545624,
+            51.603667,
+            54.14644,
+            54.481591,
+            58.003906,
+            51.08193,
+            53.212638,
+            61.232651,
+            59.216845
+          ]
+        },
+        {
+          "state": "ready",
+          "values": [
+            26.176829,
+            43.020497,
+            53.251336,
+            47.016083,
+            36.127825,
+            34.408037,
+            42.815517,
+            54.588268
+          ]
+        }
+      ]
+    },
+    {
+      "clock": 0.0,
+      "expected": {
+        "missing": [],
+        "values": [
+          0.0,
+          1.0,
+          0.433883739,
+          -0.900968868
+        ]
+      },
+      "features": [
+        {
+          "kind": "calendar",
+          "periods": [
+            "hour",
+            "weekday"
+          ]
+        }
+      ],
+      "name": "calendar_0",
+      "readings": [
+        {
+          "state": "unavailable"
+        }
+      ]
+    },
+    {
+      "clock": 3600.0,
+      "expected": {
+        "missing": [],
+        "values": [
+          0.258819045,
+          0.965925826,
+          0.399892024,
+          -0.916562256
+        ]
+      },
+      "features": [
+        {
+          "kind": "calendar",
+          "periods": [
+            "hour",
+            "weekday"
+          ]
+        }
+      ],
+      "name": "calendar_1",
+      "readings": [
+        {
+          "state": "unavailable"
+        }
+      ]
+    },
+    {
+      "clock": 86399.5,
+      "expected": {
+        "missing": [],
+        "values": [
+          -3.6361e-05,
+          0.999999999,
+          -0.433879059,
+          -0.900971122
+        ]
+      },
+      "features": [
+        {
+          "kind": "calendar",
+          "periods": [
+            "hour",
+            "weekday"
+          ]
+        }
+      ],
+      "name": "calendar_2",
+      "readings": [
+        {
+          "state": "unavailable"
+        }
+      ]
+    },
+    {
+      "clock": 1766016000.0,
+      "expected": {
+        "missing": [],
+        "values": [
+          0.0,
+          1.0,
+          0.433883739,
+          -0.900968868
+        ]
+      },
+      "features": [
+        {
+          "kind": "calendar",
+          "periods": [
+            "hour",
+            "weekday"
+          ]
+        }
+      ],
+      "name": "calendar_3",
+      "readings": [
+        {
+          "state": "unavailable"
+        }
+      ]
+    },
+    {
+      "clock": 1766102400.0,
+      "expected": {
+        "missing": [],
+        "values": [
+          0.0,
+          1.0,
+          -0.433883739,
+          -0.900968868
+        ]
+      },
+      "features": [
+        {
+          "kind": "calendar",
+          "periods": [
+            "hour",
+            "weekday"
+          ]
+        }
+      ],
+      "name": "calendar_4",
+      "readings": [
+        {
+          "state": "unavailable"
+        }
+      ]
+    },
+    {
+      "clock": -43200.0,
+      "expected": {
+        "missing": [],
+        "values": [
+          0.0,
+          -1.0,
+          0.781831482,
+          -0.623489802
+        ]
+      },
+      "features": [
+        {
+          "kind": "calendar",
+          "periods": [
+            "hour",
+            "weekday"
+          ]
+        }
+      ],
+      "name": "calendar_5",
+      "readings": [
+        {
+          "state": "unavailable"
+        }
+      ]
+    },
+    {
+      "clock": null,
+      "expected": {
+        "error": {
+          "feature": 0,
+          "state": {
+            "state": "no_clock"
+          }
+        }
+      },
+      "features": [
+        {
+          "kind": "calendar",
+          "periods": [
+            "hour",
+            "weekday"
+          ]
+        }
+      ],
+      "name": "calendar_without_clock",
+      "readings": [
+        {
+          "state": "unavailable"
+        }
+      ]
+    },
+    {
+      "clock": null,
+      "expected": {
+        "error": {
+          "feature": 0,
+          "state": {
+            "have": 4,
+            "need": 6,
+            "state": "insufficient"
+          }
+        }
+      },
+      "features": [
+        {
+          "kind": "window",
+          "mean": 50.0,
+          "series": "mem.used_percent",
+          "std": 20.0,
+          "window": 6
+        }
+      ],
+      "name": "insufficient_window",
+      "readings": [
+        {
+          "state": "ready",
+          "values": [
+            53.16469,
+            60.587427,
+            51.284149,
+            47.545624
+          ]
+        }
+      ]
+    },
+    {
+      "clock": null,
+      "expected": {
+        "error": {
+          "feature": 0,
+          "state": {
+            "have": 3,
+            "need": 6,
+            "state": "insufficient"
+          }
+        }
+      },
+      "features": [
+        {
+          "kind": "window",
+          "mean": 50.0,
+          "series": "mem.used_percent",
+          "std": 20.0,
+          "window": 6
+        }
+      ],
+      "name": "insufficient_reported",
+      "readings": [
+        {
+          "have": 3,
+          "need": 6,
+          "state": "insufficient"
+        }
+      ]
+    },
+    {
+      "clock": null,
+      "expected": {
+        "error": {
+          "feature": 0,
+          "state": {
+            "state": "unavailable"
+          }
+        }
+      },
+      "features": [
+        {
+          "kind": "window",
+          "mean": 50.0,
+          "series": "mem.used_percent",
+          "std": 20.0,
+          "window": 6
+        }
+      ],
+      "name": "unavailable_series",
+      "readings": [
+        {
+          "state": "unavailable"
+        }
+      ]
+    },
+    {
+      "clock": null,
+      "expected": {
+        "error": {
+          "feature": 1,
+          "state": {
+            "state": "unavailable"
+          }
+        }
+      },
+      "features": [
+        {
+          "kind": "window",
+          "mean": 50.0,
+          "series": "mem.used_percent",
+          "std": 20.0,
+          "window": 6
+        },
+        {
+          "kind": "window",
+          "labels": {
+            "resource": "memory"
+          },
+          "mean": 1.0,
+          "series": "pressure.some_avg10",
+          "std": 3.0,
+          "window": 6
+        }
+      ],
+      "name": "second_feature_not_ready",
+      "readings": [
+        {
+          "state": "ready",
+          "values": [
+            53.16469,
+            60.587427,
+            51.284149,
+            47.545624,
+            51.603667,
+            54.14644,
+            54.481591,
+            58.003906,
+            51.08193,
+            53.212638,
+            61.232651,
+            59.216845
+          ]
+        },
+        {
+          "state": "unavailable"
+        }
+      ]
+    },
+    {
+      "clock": null,
+      "expected": {
+        "error": {
+          "feature": 0,
+          "state": {
+            "state": "non_finite"
+          }
+        }
+      },
+      "features": [
+        {
+          "kind": "window",
+          "mean": 50.0,
+          "series": "mem.used_percent",
+          "std": 20.0,
+          "window": 6
+        }
+      ],
+      "name": "non_finite_reading",
+      "readings": [
+        {
+          "state": "ready",
+          "values": [
+            1.0,
+            "nan",
+            2.0,
+            3.0,
+            4.0,
+            5.0
+          ]
+        }
+      ]
+    },
+    {
+      "clock": null,
+      "expected": {
+        "missing": [
+          {
+            "feature": 1,
+            "state": {
+              "state": "unavailable"
+            }
+          }
+        ],
+        "values": [
+          0.22407955,
+          0.4001953,
+          0.0540965,
+          0.1606319,
+          0.56163255,
+          0.46084225,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "features": [
+        {
+          "kind": "window",
+          "mean": 50.0,
+          "series": "mem.used_percent",
+          "std": 20.0,
+          "window": 6
+        },
+        {
+          "kind": "window",
+          "labels": {
+            "resource": "memory"
+          },
+          "mean": 1.0,
+          "optional": true,
+          "series": "pressure.some_avg10",
+          "std": 3.0,
+          "window": 6
+        }
+      ],
+      "name": "optional_missing",
+      "readings": [
+        {
+          "state": "ready",
+          "values": [
+            53.16469,
+            60.587427,
+            51.284149,
+            47.545624,
+            51.603667,
+            54.14644,
+            54.481591,
+            58.003906,
+            51.08193,
+            53.212638,
+            61.232651,
+            59.216845
+          ]
+        },
+        {
+          "state": "unavailable"
+        }
+      ]
+    },
+    {
+      "clock": null,
+      "expected": {
+        "missing": [],
+        "values": [
+          0.22407955,
+          0.4001953,
+          0.0540965,
+          0.1606319,
+          0.56163255,
+          0.46084225,
+          0.007819667,
+          0.344278667,
+          0.225108333,
+          -0.027370333,
+          0.185838333,
+          -0.070186,
+          1.0
+        ]
+      },
+      "features": [
+        {
+          "kind": "window",
+          "mean": 50.0,
+          "series": "mem.used_percent",
+          "std": 20.0,
+          "window": 6
+        },
+        {
+          "kind": "window",
+          "labels": {
+            "resource": "memory"
+          },
+          "mean": 1.0,
+          "optional": true,
+          "series": "pressure.some_avg10",
+          "std": 3.0,
+          "window": 6
+        }
+      ],
+      "name": "optional_present",
+      "readings": [
+        {
+          "state": "ready",
+          "values": [
+            53.16469,
+            60.587427,
+            51.284149,
+            47.545624,
+            51.603667,
+            54.14644,
+            54.481591,
+            58.003906,
+            51.08193,
+            53.212638,
+            61.232651,
+            59.216845
+          ]
+        },
+        {
+          "state": "ready",
+          "values": [
+            2.13318,
+            0.533865,
+            1.070801,
+            0.851525,
+            2.433677,
+            1.100566,
+            1.023459,
+            2.032836,
+            1.675325,
+            0.917889,
+            1.557515,
+            0.789442
+          ]
+        }
+      ]
+    },
+    {
+      "clock": null,
+      "expected": {
+        "missing": [
+          {
+            "feature": 1,
+            "state": {
+              "state": "no_clock"
+            }
+          }
+        ],
+        "values": [
+          0.22407955,
+          0.4001953,
+          0.0540965,
+          0.1606319,
+          0.56163255,
+          0.46084225,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "features": [
+        {
+          "kind": "window",
+          "mean": 50.0,
+          "series": "mem.used_percent",
+          "std": 20.0,
+          "window": 6
+        },
+        {
+          "kind": "calendar",
+          "optional": true,
+          "periods": [
+            "hour",
+            "weekday"
+          ]
+        }
+      ],
+      "name": "optional_calendar_without_clock",
+      "readings": [
+        {
+          "state": "ready",
+          "values": [
+            53.16469,
+            60.587427,
+            51.284149,
+            47.545624,
+            51.603667,
+            54.14644,
+            54.481591,
+            58.003906,
+            51.08193,
+            53.212638,
+            61.232651,
+            59.216845
+          ]
+        },
+        {
+          "state": "unavailable"
+        }
+      ]
+    }
+  ],
+  "spec": "sysora.features",
+  "tolerance": 1e-05,
+  "version": 1
+}

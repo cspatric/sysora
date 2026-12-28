@@ -1,0 +1,16 @@
+schema = 1
+id = "inode-exhaustion"
+description = "Empty files exhaust the inodes of a bounded tmpfs while its space stays free"
+mechanism = "inode_exhaustion"
+domains = ["storage"]
+workloads = ["inodes"]
+minimum_fault_seconds = 25
+
+[tolerance]
+before_seconds = 15
+after_seconds = 120
+
+[inject]
+kind = "inode-exhaustion"
+size_mib = 64
+inodes = 20000

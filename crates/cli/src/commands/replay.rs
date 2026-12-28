@@ -40,9 +40,10 @@ fn write_records(out: &mut dyn Write, records: &[Record]) -> io::Result<()> {
         Table::new(&["TIME", "RECORD", "PHASE", "SEVERITY", "DOMAIN", "WHAT", "SUMMARY"]);
     for record in records {
         table.row(match record {
-            Record::Finding { finding, .. } => vec![
+            Record::Finding { finding, .. } | Record::Shadow { finding, .. } => vec![
                 render::utc(finding.at),
-                "finding".to_owned(),
+                if matches!(record, Record::Shadow { .. }) { "shadow" } else { "finding" }
+                    .to_owned(),
                 finding.phase.as_str().to_owned(),
                 finding.severity.to_string(),
                 finding.domain.to_string(),

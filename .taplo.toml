@@ -1,0 +1,3 @@
+[[rule]]
+include = ["**/sysora.toml", "deploy/config/*.toml", "deploy/kubernetes/*.toml"]
+schema.path = "crates/schema/schema/sysora-config.schema.json"

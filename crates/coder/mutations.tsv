@@ -1,0 +1,38 @@
+name	file	find	replace	test	package
+compare-regression-missed	crates/coder/src/compare.rs	(Some(Verdict::Passing), Some(Verdict::Failing)) => Change::Regression,	(Some(Verdict::Passing), Some(Verdict::Failing)) => Change::Unchanged,	a_fix_that_breaks_another_test_is_rejected_as_a_regression	sysora-coder
+compare-fix-not-recognized	crates/coder/src/compare.rs	(Some(Verdict::Failing), Some(Verdict::Passing)) => Change::Fixed,	(Some(Verdict::Failing), Some(Verdict::Passing)) => Change::StillFailing,	turning_the_failing_test_green_without_harm_is_verified	sysora-coder
+compare-removed-test-ignored	crates/coder/src/compare.rs	(Some(_), None) => Change::Removed,	(Some(_), None) => Change::Unchanged,	every_transition_has_the_documented_meaning	sysora-coder
+compare-newly-flaky-ignored	crates/coder/src/compare.rs	(Some(Verdict::Passing), Some(Verdict::Flaky)) => Change::NewlyFlaky,	(Some(Verdict::Passing), Some(Verdict::Flaky)) => Change::Unchanged,	every_transition_has_the_documented_meaning	sysora-coder
+compare-repetition-counts-ignored	crates/coder/src/compare.rs	if base.executed != patched.executed {	if false {	different_repetition_counts_or_unusable_measurements_cannot_be_compared	sysora-coder
+compare-skipped-test-not-blocking	crates/coder/src/compare.rs	| Self::NowSkipped	| Self::Regression	blocking_changes_are_exactly_the_harmful_ones	sysora-coder
+measure-flaky-called-passing	crates/coder/src/measure.rs	(true, true) => Verdict::Flaky,	(true, true) => Verdict::Passing,	a_test_that_fails_every_time_is_failing_and_one_that_alternates_is_flaky	sysora-coder
+review-deleted-test-allowed	crates/coder/src/review.rs	if removed_file && in_test_file {	if false {	deleting_a_test_file_is_blocked	sysora-coder
+review-skip-marker-allowed	crates/coder/src/review.rs	if let Some(line) = counted.first_skip {	if let Some(line) = None::<usize> {	skip_markers_are_blocked_in_tests_and_in_source_files	sysora-coder
+review-assertion-removal-allowed	crates/coder/src/review.rs	if counted.removed_assertions > counted.added_assertions {	if false {	removing_assertions_from_a_test_is_blocked_and_rewriting_one_is_not	sysora-coder
+review-test-definition-removal-allowed	crates/coder/src/review.rs	if counted.removed_definitions > counted.added_definitions && !(removed_file && in_test_file) {	if false {	removing_a_test_definition_is_blocked_even_inside_a_source_file	sysora-coder
+review-secret-only-warns	crates/coder/src/review.rs	push(findings, Rule::Secret, Severity::Block, path, line, detail);	push(findings, Rule::Secret, Severity::Warn, path, line, detail);	secret_like_values_are_blocked_without_echoing_them	sysora-coder
+review-protected-path-allowed	crates/coder/src/review.rs	if is_protected_path(target) && !options.allow_protected {	if false {	build_dependency_and_ci_files_need_a_grant	sysora-coder
+review-mode-change-allowed	crates/coder/src/review.rs	if changes_mode(file) && !options.allow_mode_changes {	if false {	executable_bit_changes_need_a_grant	sysora-coder
+review-size-limit-ignored	crates/coder/src/review.rs	if total > options.max_changed_lines {	if false {	size_limits_block_big_patches	sysora-coder
+review-empty-patch-allowed	crates/coder/src/review.rs	if changes.files.is_empty() {	if false {	an_empty_patch_is_blocked	sysora-coder
+review-base-apply-allows-offset	crates/coder/src/review.rs	ApplyOptions { dry_run: true, reverse: false, max_offset: 0, limits: limits.clone() };	ApplyOptions { dry_run: true, reverse: false, max_offset: 50, limits: limits.clone() };	a_patch_that_only_applies_with_an_offset_is_not_clean	sysora-coder
+patch-tool-blocking-review-ignored	crates/coder/src/tools/patching.rs	if !blocking.is_empty() {	if false {	patch_apply_refuses_patches_that_weaken_tests_or_carry_secrets	sysora-coder
+patch-tool-protected-grant-ignored	crates/coder/src/tools/patching.rs	&& !execution.handle.permits_path(CAPABILITY_PROTECTED, &place)	&& false	patch_apply_checks_the_grant_itself_when_no_registry_stands_in_front	sysora-coder
+patch-tool-mode-grant-ignored	crates/coder/src/tools/patching.rs	if patch.files.iter().any(changes_mode) && !execution.handle.holds(CAPABILITY_MODE) {	if false {	patch_apply_checks_the_grant_itself_when_no_registry_stands_in_front	sysora-coder
+path-link-leaving-the-tree-allowed	crates/coder/src/copy.rs	if depth == 0 {	if false {	links_must_stay_inside_the_tree	sysora-coder
+path-absolute-link-allowed	crates/coder/src/copy.rs	if target.is_empty() || target.starts_with('/') || target.contains(['\0', '\\']) {	if target.is_empty() || target.contains(['\0', '\\']) {	links_must_stay_inside_the_tree	sysora-coder
+path-copy-file-limit-ignored	crates/coder/src/copy.rs	if report.files >= limits.max_files {	if false {	a_copy_refuses_a_destination_that_is_not_empty_and_enforces_limits	sysora-coder
+path-workspace-inside-repository-allowed	crates/coder/src/workspace.rs	if is_inside(&canonical_parent, &canonical_source)	if false && is_inside(&canonical_parent, &canonical_source)	a_workspace_root_inside_or_around_the_repository_is_refused	sysora-coder
+path-output-inside-repository-allowed	crates/coder/src/artifacts.rs	if found.starts_with(&root) || root.starts_with(&found) {	if root.starts_with(&found) {	the_output_directory_may_not_be_inside_or_around_the_repository	sysora-coder
+path-binary-file-read-as-text	crates/coder/src/tools/reading.rs	if bytes.iter().take(8_000).any(|byte| *byte == 0) {	if false {	read_file_refuses_unsafe_paths_binary_files_and_paths_outside_the_grant	sysora-coder
+verify-citation-not-required	crates/coder/src/verify.rs	if answer.citations.contains(&reference) {	if true {	the_verifier_passes_only_a_verified_change_that_cites_the_current_diff	sysora-coder
+verify-passing-new-test-is-a-reproduction	crates/coder/src/verify.rs	if reproduced.is_empty() {	if false {	a_new_test_that_already_passes_on_the_original_proves_nothing	sysora-coder
+artifacts-existing-name-overwritten	crates/coder/src/artifacts.rs	options.write(true).create_new(true);	options.write(true).create(true).truncate(true);	a_different_content_under_an_existing_name_is_never_overwritten	sysora-coder
+diff-binary-change-not-reported	crates/coder/src/treediff.rs	.any(|content| is_binary(&content.bytes));	.any(|_| false);	binary_files_and_link_changes_are_reported_as_unsupported	sysora-coder
+diff-mode-change-not-detected	crates/coder/src/treediff.rs	if old.executable != new.executable)	if old.executable == new.executable)	additions_edits_deletions_and_mode_changes_are_listed_with_line_counts	sysora-coder
+parser-absolute-path-accepted	crates/code/src/path.rs	if text.starts_with('/') {	if false {	the_attack_corpus_is_refused_with_the_expected_reason	sysora-code
+parser-parent-component-accepted	crates/code/src/path.rs	if component == ".." {	if false {	hostile_tree_entries_are_skipped_and_counted	sysora-code
+parser-git-directory-accepted	crates/code/src/path.rs	folded == ".git" || folded == "git~1"	folded == "git~1"	hostile_tree_entries_are_skipped_and_counted	sysora-code
+parser-hunk-start-shifted	crates/code/src/patch/parse.rs	if length == 0 { start } else { start.saturating_sub(1) }	start	hunks_that_overlap_or_are_out_of_order_are_refused_and_adjacent_ones_are_not	sysora-coder
+apply-hunk-start-shifted	crates/code/src/patch/apply.rs	if hunk.old_len == 0 { hunk.old_start } else { hunk.old_start.saturating_sub(1) }	hunk.old_start	a_dry_run_reports_without_touching_the_workspace	sysora-code
+parser-offset-search-forward-only	crates/code/src/patch/apply.rs	let candidates = [(forward, 1_isize), (backward.filter(|_| distance > 0), -1_isize)];	let candidates = [(forward, 1_isize), (None, -1_isize)];	a_hunk_found_above_its_stated_line_applies_with_a_negative_offset	sysora-coder

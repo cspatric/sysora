@@ -25,6 +25,7 @@ The manifest declares each model's tier, domain, input window, per-feature norma
 | `sysora_ml.pack` | `PackBuilder` to write a pack and `verify` to check one |
 | `sysora_ml.fixture` | The deterministic pack used by the cross-language contract test |
 | `sysora_ml.evaluation` | Reads traces, alerts and fault timelines, scores alerts per event with bootstrap intervals, runs the baseline B1 and compares two detectors on the same runs ([evaluating a detector](../docs/evaluation.md)) |
+| `sysora_ml.bench` | Reads a directory of Lab runs and writes the report: baseline tables with intervals, costs, robustness and the faults that could not run ([the Bench](../docs/bench.md)) |
 | `sysora_ml.teacher` | Scores every round of recorded runs with a forecasting model, `amazon/chronos-bolt-tiny`, and writes the teacher file that training mixes into its labels ([distillation](../docs/training.md#distillation-from-a-forecasting-model)) |
 | `sysora_ml.training` | Replays traces into the windows the agent sees, labels them, splits the runs, trains a perceptron with numpy, scores it against two baselines and writes a pack and a report ([training a model](../docs/training.md)) |
 | `sysora_ml.cli` | The `sysora-ml` command |
@@ -79,6 +80,7 @@ every model verified
 | `fixture` | Writes the pack used to test the Rust loader |
 | `verify` | Verifies the digests of a pack |
 | `evaluate` | Scores the alerts of a detector against a fault timeline ([evaluating a detector](../docs/evaluation.md)) |
+| `report` | Scores a directory of Lab runs with B0 to B3 and the oracle and writes `report.md` and `report.json`, and refuses to compare runs of different agents ([the Bench](../docs/bench.md)) |
 | `compare` | Compares the alerts of a detector with a baseline, or with other alerts, on the same runs |
 | `teach` | Scores every round of recorded runs with a forecasting model, for distillation. It needs the `teacher` extra |
 | `train` | Trains a small model on recorded runs and writes it as a model pack. It needs the `train` extra |
@@ -135,3 +137,18 @@ $ PYTHONPATH=src python3 -m unittest discover -s tests
 ## Status
 
 The package covers the pack format, the evaluation of detectors on recorded runs, distillation from a forecasting model and a training pipeline for small perceptrons. It trained `sysora-trained`, the pack that ships with the agent, on 80 runs recorded in four virtual machines ([its card](../models/sysora-trained/README.md)). The runs are not published, because their traces carry the identity of the machines that recorded them. The roadmap in [docs/roadmap.md](../docs/roadmap.md) tracks when datasets and the training of the other models arrive.
+
+## Language model data and training
+
+Four packages prepare the training and the evaluation of a language model. `sysora_ml.cards` validates dataset cards, `sysora_ml.trajectories` validates, redacts, gates and splits agent trajectories, `sysora_ml.lm` holds the training entry points and the GGUF export, and `sysora_ml.lmeval` scores a model by running its patches against hidden tests. The commands are `sysora-ml card`, `sysora-ml trajectories`, `sysora-ml lm sft|qlora|distill|dpo|eval|gguf`.
+
+No language model has been trained with these pipelines and nothing ran on a GPU. The losses are implemented in numpy and unit tested, and the code that drives torch is unverified. The optional `lm` extra pins the libraries it needs, and the default install does not need them. Read [docs/datasets.md](../docs/datasets.md) and [docs/lm-training.md](../docs/lm-training.md) before relying on any of it.
+
+## Features, architectures, calibration and schema 2 packs
+
+- `sysora-ml features golden --out FILE` writes the golden vectors of the [feature specification](../docs/features.md). `sysora_ml.features` is the Python implementation, in pure Python, and a test fails when the generator no longer writes the committed `tests/fixtures/features/golden-v1.json`, which the Rust suite also reads.
+- `sysora_ml.architectures` holds numpy reference forward passes of the GRU, the causal TCN and the autoencoder. `sysora-ml architectures fixture --out DIR` writes seeded weights, an `f16` copy and the expected outputs that `crates/models/tests/architectures_golden.rs` checks, and `sysora-ml architectures pack-fixture --out DIR` writes a schema 2 pack with raw readings, calibrated expected scores and a shadow model, that `crates/models/tests/pack_v2.rs` loads.
+- `sysora_ml.calibration` holds identity, logistic and percentile calibrations, `fit_percentile` and a JSON form of a fitted baseline. `sysora_ml.pack2` renders a schema 2 manifest.
+- `sysora-ml compare --run TRACE TIMELINE RECORDS --shadow` compares the records as they ran with the records counting the findings of shadow models, on the same runs.
+
+Not built: training of these architectures, the behavioral encoder, per-host adaptation and the export with a generated model card.

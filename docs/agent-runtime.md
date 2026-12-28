@@ -1,6 +1,26 @@
 # Agent runtime and coding intelligence
 
-> Proposal. Nothing on this page is implemented, except the part of `sysora init` that [The command line](#the-command-line) describes. It extends the [autonomy architecture](autonomy.md) from the host to the part of Sysora that reasons with a language model, writes code and, when authorized, acts. It follows the principles of [ADR 0010](adr/0010-principles-for-autonomous-operation.md): a model holds no authority, untrusted content is data, tools are typed and bounded, and every action is authorized by code that does not read model text. The [threat model](threat-model.md) says what can go wrong, and [Modules](modules.md) says where each piece of code lives. Every capability here has a gate in the [roadmap](roadmap.md) and a test that decides whether it ships.
+> Proposal, with most of it built behind Cargo features that are off by default. [Implementation status](#implementation-status) lists what is built and what is not. None of it is in the host agent or in a release binary, and the model-facing parts were tested against scripted servers and not run against a real model, see the **Verify** notes of each section. It extends the [autonomy architecture](autonomy.md) from the host to the part of Sysora that reasons with a language model, writes code and, when authorized, acts. It follows the principles of [ADR 0010](adr/0010-principles-for-autonomous-operation.md): a model holds no authority, untrusted content is data, tools are typed and bounded, and every action is authorized by code that does not read model text. The [threat model](threat-model.md) says what can go wrong, and [Modules](modules.md) says where each piece of code lives. Every capability here has a gate in the [roadmap](roadmap.md) and a test that decides whether it ships.
+
+## Implementation status
+
+Built, with the decisions in [ADR 0034](adr/0034-session-store-and-audit-key-custody.md), [ADR 0035](adr/0035-policy-language-tool-schemas-and-provenance.md) and [ADR 0036](adr/0036-executor-catalog-and-authority.md):
+
+- **Audit** (`sysora-audit`): a segmented chain with a keyed tag per entry, verification, recovery after a torn write.
+- **Tools** (`sysora-tool`): typed tools with schemas, a risk class, grants with narrowing, argument provenance, approvals bound to the action hash and a registry that enforces all of it before a tool runs.
+- **Policy** (`sysora-policy`): the strict `policy.toml` of [ADR 0018](adr/0018-operator-authority-in-a-policy-file.md), a pure decision function, a reloading engine and a simulator.
+- **Evidence** (`sysora-evidence`): the read-only tools `status.read`, `incidents.list` and `evidence.series`.
+- **Harness** (`sysora-harness`): persistent sessions, the loop, budgets, cancellation, approvals that survive a restart, context compression with `recall`, a verifier pipeline and a corpus of prompt-injection cases. It has its own `LanguageModel` trait and no provider crate. The tests drive it with a scripted model that exists only in test code.
+- **Executor** (`sysora-executor`): four actions with a dry run, a verification and a rollback, behind an `Authority`.
+- **Reasoner** (`sysora-reasoner`, [ADR 0055](adr/0055-the-reasoner-is-a-harness-role-over-the-case-file.md) to [ADR 0058](adr/0058-diagnoses-are-scored-on-recorded-lab-runs-against-two-baselines.md)): a harness role that reads a case file with a language model, runs local read-only probes, and returns a diagnosis whose claims were checked in code or an escalation record. It includes the adapter from the provider layer to the harness `LanguageModel`, the evaluation against recorded Lab runs and the export of a session as a training trajectory. See [Investigation](investigation.md#the-reasoner).
+- **Providers and secrets** (`sysora-provider`, its adapters, `sysora-secret` and `sysora-intelligence`): the neutral provider trait, adapters for OpenAI-compatible endpoints, Ollama, Anthropic, Bedrock and a supervised local GGUF server, credential references and the egress gate, see [Model providers](#model-providers) and [ADR 0031](adr/0031-providers-and-credential-references.md) to [ADR 0033](adr/0033-gguf-through-a-supervised-llama-server.md).
+- **Coder** (`sysora-coder`, [ADR 0059](adr/0059-isolated-workspaces-and-what-verified-means.md) to [ADR 0062](adr/0062-artifacts-and-the-coder-evaluation.md)): private workspaces, test discovery and sandboxed runs, a patch loop through the harness with typed tools, a deterministic review and a verifier that is code, see [Sysora Coder](#sysora-coder).
+- **Code, sandbox and MCP** (`sysora-code`, `sysora-sandbox` and `sysora-mcp`): repository search, symbols and history without a Git library, a tiered sandbox without `unsafe` code, and the MCP client and read-only server, see [Native tools](#native-tools), [Execution plane](#execution-plane) and [MCP](#mcp).
+- **Command line**: behind the cargo features `harness`, `reasoner`, `coder`, `code`, `sandbox`, `mcp` and `intelligence`, see [the command line reference](cli.md).
+
+Not built: streaming; sub-agents; tools served by an MCP server inside a harness session, because no harness calls the MCP registry yet; a collection of trajectories at scale; a Hub authority ([ADR 0065](adr/0065-operators-read-the-hub-over-a-second-listener.md)); signing of approvals by an operator identity. The harness crate still has no provider dependency. Two adapters connect a provider to a session, the one in `sysora-reasoner` and the one in `sysora-coder`, so `sysora reason` and `sysora fix` talk to a model, and neither was ever run against a hosted or a real local model. A session that is resumed with `sysora session resume` applies approvals and runs the approved call, and then reports that no provider is configured.
+
+The harness is synchronous and uses threads, not an asynchronous runtime. A model call and a tool call each run on a worker thread that the loop polls, so a model or tool that ignores its cancel token is abandoned and the loop returns at once. This differs from the "asynchronous Rust" below, which is kept as the design for a build that serves many sessions at once.
 
 ## Purpose and scope
 
@@ -103,47 +123,33 @@ A capability is taken from the provider's own metadata when it exists, from a ta
 
 ### Configuration
 
-Illustrative. The file stays strict TOML ([ADR 0009](adr/0009-toml-configuration.md)) and unknown keys are refused.
+Providers and roles live in `providers.toml`, a strict TOML file that only builds with the `intelligence` feature read. The schema and its rules are in [configuration.md](configuration.md#the-providers-file) and [ADR 0031](adr/0031-providers-and-credential-references.md). A file with two providers and a role looks like this.
 
 ```toml
 [providers.local]
-kind = "openai-compatible"
-endpoint = "http://127.0.0.1:8080/v1"
-data_class = "local"
-max_concurrency = 2
+kind = "ollama"
+class = "local"
+model = "qwen3"
+
+[providers.local.capabilities]
+context_window = 32768
 
 [providers.cloud]
 kind = "anthropic"
-credential = "keyring:sysora/anthropic"
-data_class = "external"
-max_concurrency = 4
-requests_per_minute = 50
+class = "external"
+model = "claude-model"
+api_key = "env:ANTHROPIC_API_KEY"
 
-[providers.aws]
-kind = "bedrock"
-region = "us-east-1"
-credential = "aws:profile/sysora"
-data_class = "external"
+[providers.cloud.capabilities]
+context_window = 200000
 
-[agents.reasoner]
-provider = "local"
-model = "reasoner"
-context_tokens = 32768
-budget = { tokens = 200000, tool_calls = 40, wall_time = "10m" }
-fallback = []
-
-[agents.coder]
+[agents.diagnosis]
 provider = "cloud"
-model = "coder"
-budget = { tokens = 500000, tool_calls = 100, wall_time = "30m" }
-fallback = [{ provider = "aws", model = "coder", when = ["unavailable", "rate_limited"] }]
-
-[agents.verifier]
-provider = "aws"
-model = "verifier"
+max_output_tokens = 512
+session_tokens = 50000
 ```
 
-Each agent role names its own provider and model, so the Reasoner can run locally while the Coder and the Verifier use different external providers. Independence of the Verifier is a configuration choice that the checker encourages, because a verifier that shares the author's model shares its blind spots.
+Each role names its own provider and model, so one role can run locally while another uses an external provider. The role `reasoner` exists: it has its provider and model through `[agents.reasoner]`, and the session of the Reasoner enforces its own step, tool-call, token and wall-time budgets. The other role names, per-role budgets of the harness for them, and the independence of the Verifier are **Conceptual**: the checks of the Reasoner are code, and no second model reviews an answer.
 
 ### Credentials
 
@@ -153,26 +159,25 @@ A credential is a reference and never a value.
 |---|---|
 | `env:NAME` | An environment variable of the process that holds the provider client |
 | `file:/path` | A file. The loader refuses it if others can read it |
-| `keyring:service/name` | The operating system's secret store |
-| `aws:profile/name` or `aws:default` | The AWS credential chain |
+| `credential:NAME` | A file in the directory that `CREDENTIALS_DIRECTORY` names, as systemd hands it to a service |
 
-There is no reference that runs a command. Secrets are held in types that do not print and are zeroed when dropped. They are not in model context, in records, in logs or in the audit record, and the configuration checker rejects a literal key. Core dumps are disabled for processes that hold credentials.
+There is no reference that runs a command, and `keyring:` and `aws:` are refused with a message: the system keyring and the AWS credential chain are not implemented, and Bedrock takes its key id, secret key and optional session token as three references. Secrets are held in types that do not print and are zeroed when dropped. The configuration loader rejects a literal key without echoing it, and core dumps are disabled for the commands that resolve a secret. That secrets stay out of records and of the audit record is a rule of the layers that write them: the audit record, signed checkpoints and `sysora audit verify` are **Conceptual**. See [ADR 0031](adr/0031-providers-and-credential-references.md).
 
 ### Discovery and health
 
-`sysora provider test` connects, lists the models that the provider offers, resolves capabilities, sends a small request with a tool call to check that tool calling works, and reports latency. The result is cached with an expiry and used for routing. A health check that fails marks the provider unavailable for fallback decisions and is shown in the status, and no other part of the system changes behavior because of it.
+`sysora provider test [NAME]` checks the health of the provider, forces a discovery of its models, reports the capabilities and where each came from (declared, discovered or unknown), prints what the egress gate would allow at each sensitivity and sends one tiny request, unless `--no-request` is given. A capability that cannot be found stays unknown and is never assumed. The test sends no tool call, and the result is not cached or used for routing: both are **Conceptual**.
 
 ### Budgets, concurrency and fallback
 
-- **Token budgets** apply per session, per task, per agent role and per day, and are counted from the provider's own usage figures. A request that would exceed a budget is not sent.
-- **Concurrency limits** are a semaphore per provider and model and a global one, so that a burst of incidents queues and does not hit a rate limit.
-- **Fallback is explicit.** An agent has an ordered list, and each entry names the conditions that allow it: unavailable, rate limited, context exceeded. There is no implicit fallback.
-- **A fallback cannot weaken the data class.** An entry whose provider is more external than the first choice is refused unless the entry says that it is allowed. Each use of a fallback is recorded in the audit record, with the reason.
+- **Token budgets** exist per request (input and output) and per session of a role, and are counted from the provider's own usage figures. A request that would exceed a budget is not sent. Budgets per task and per day are **Conceptual**.
+- **Concurrency limits** are a limit per provider (`max_concurrent`), and a call over the limit fails as busy. A global limit and a queue are **Conceptual**.
+- **Fallback is explicit.** A role has an ordered `fallbacks` list. There is no implicit fallback, and a call that the egress gate refuses is not retried on another provider.
+- **A fallback cannot weaken the data class.** An entry whose provider is more external than the primary is refused, with no way to allow it in the file ([ADR 0031](adr/0031-providers-and-credential-references.md)). Each use of a fallback is kept in the audit of the gateway, with the reason. The signed audit record of the harness is **Conceptual**.
 - With no provider allowed, the system keeps working on the deterministic path: detection, correlation, notification and recommendations from statistics and compact models. This is the default.
 
 ### Local inference
 
-Most local use will go through a server that Sysora does not own: `llama-server` or Ollama, reached with the OpenAI-compatible or the Ollama adapter. In-process GGUF inference is an optional adapter for installations that do not want a separate server. A GGUF file is untrusted input to a parser. It is pinned by hash and revision, and an unpinned file is not loaded ([threat T21](threat-model.md#supply-chain)).
+Most local use will go through a server that Sysora does not own: `llama-server` or Ollama, reached with the OpenAI-compatible or the Ollama adapter. The `gguf` adapter starts `llama-server` itself as a supervised child and talks to it on a loopback port, so that no model code runs in the process that holds the credentials. A GGUF file is untrusted input to a parser: it is pinned by SHA-256 and an unpinned file is not loaded ([threat T21](threat-model.md#supply-chain), [ADR 0033](adr/0033-gguf-through-a-supervised-llama-server.md)).
 
 ### The command line
 
@@ -180,12 +185,12 @@ Provider setup happens during initialization and can be changed afterwards, in b
 
 | Command | Effect |
 |---|---|
-| `sysora init` | An interactive setup. It asks for the role of this installation (host, hub or workstation), detects local servers on their usual ports, offers external providers, takes credentials as references or stores a pasted secret in the system keyring and never in the file, tests each provider, assigns providers to roles, sets budgets and the data classes, and writes the configuration. `--non-interactive` and flags give the same result for automation. `--dry-run` prints the file |
-| `sysora config provider add`, `set`, `remove`, `list`, `test`, `models` | Change and inspect providers |
-| `sysora config agent set reasoner --provider local --model m` and `fallback add`, `remove` | Assign models and fallbacks to roles |
-| `sysora config validate` | Checks the file, including the data class rules and broad grants, and prints what each agent can reach |
+| `sysora init` | After its own questions, a build with the `intelligence` feature offers to add a provider: its kind, name, data class, model, endpoint and credential reference, or a key that is typed without echo and stored in a private file. A build without the feature says so and skips the question. `init --non-interactive` writes only `sysora.toml` |
+| `sysora config provider add`, `list`, `show`, `remove`, `test` | Change and inspect providers. `add` takes every field as an option, or asks for what is missing on a terminal |
+| `sysora config agent set ROLE --provider NAME` and `config agent show` | Bind a role to a provider, with budgets and fallbacks |
+| `sysora provider test [NAME]` | The same test as `config provider test` |
 
-**Status.** Only part of `sysora init` exists. Today it asks for what the agent reads: the interval, the collectors, the container groups, the sinks, the status file, the recorder, the log level and format, and the memory for models. It writes only what differs from the defaults, and `--non-interactive`, `--dry-run` and the flags exist, as [cli.md](cli.md#init) describes. The rest of the row is Conceptual: the role of the installation, the detection of local servers, providers, credentials and the keyring, the assignment of providers to roles, the budgets of the roles and the data classes. So are the three rows below it, and `config validate` does not exist: `config check` is the command that checks the file today. They wait for [milestone I0](roadmap.md#i0-providers-credentials-and-sysora-init), and [ADR 0019](adr/0019-interactive-setup-in-the-cli.md) records where the setup lives.
+**Status.** The rows above exist and are described in [cli.md](cli.md#model-providers). `sysora init` does not detect local servers on their usual ports, does not ask for the role of the installation, does not test the provider it adds and does not ask for budgets or classes of roles: those are **Conceptual**, as is `config validate`. `config check` validates the providers file when one is found. The setup lives where [ADR 0019](adr/0019-interactive-setup-in-the-cli.md) put it.
 
 The interface is built on the `Terminal` trait of the crate [`sysora-prompt`](../crates/prompt/README.md), so that the interactive paths are tested without a terminal. That part exists.
 
@@ -199,6 +204,8 @@ A role is data and code: instructions written by the project, a set of grants, b
 | Coder | Turn a diagnosis into a verified change in an isolated workspace | Read the repository, write in the workspace, run in the sandbox. No network and no push | A patch set, a test report and a report with evidence |
 | Verifier | Check claims, patches and actions independently | Read artifacts, run in a fresh sandbox | A verdict: pass, fail or inconclusive, with its evidence |
 | Custom | An operator-defined role | Only what the operator grants | Its own schema |
+
+Of the Reasoner, the case file, the local probes, the hypotheses with beliefs and evidence identifiers, the uncertainty and the escalation are built ([Investigation](investigation.md#the-reasoner)). Probes of other hosts, code search and proposed actions are **Conceptual**, and the Reasoner has no grant for them.
 
 Work moves between roles as typed tasks with a parent. A child task can receive at most the capabilities of its parent, so delegation narrows authority and cannot widen it.
 
@@ -338,29 +345,38 @@ Risk classes are those of the [autonomy page](autonomy.md#tools). Every tool bel
 
 The Coder turns a diagnosis into a change that a person can review. It runs on the intelligence plane, never on a monitored host, and it never edits production sources.
 
+### Status
+
+Built as the library `sysora-coder` and the command [`sysora fix`](cli.md#fix), behind the `coder` feature of the command line. The host agent does not link it, and a test keeps its dependency closure free of the Coder, the harness, the sandbox, the providers and any HTTP client. The decisions are in [ADR 0059](adr/0059-isolated-workspaces-and-what-verified-means.md), [ADR 0060](adr/0060-locating-code-from-generic-runtime-facts.md), [ADR 0061](adr/0061-the-patch-loop-typed-tools-review-and-verifier.md) and [ADR 0062](adr/0062-artifacts-and-the-coder-evaluation.md).
+
+- **Built and tested:** reading an incident, locating files from generic facts, private workspaces and links, test discovery and sandboxed runs with parsers for six kinds of output, repeated measurement of the base, the patch loop through the harness with nine typed tools, the deterministic diff review, the Verifier, comparison with regression detection, content-addressed redacted artifacts, the command with a dry run, the generated repositories of [E13 and E14](evaluation.md#evaluating-the-coder-e13-and-e14) with two model-free baselines, and the safety tests (dependency closure, hostile text, unsafe patch targets, a contained test process and a byte-identical original).
+- **Not built:** opening a pull request (a patch is an artifact that a person applies), a prompt mode for models that cannot call tools, reading an incident by its id from the store of the agent, code sources configured by the operator, a learned ranker, review rules for authentication, cryptography and new network calls, running on the Hub, and any run with a real model. No result below was measured with a model.
+- **Verify:** that a hosted provider accepts the tool names of the Coder. The names contain dots, so the bridge sends them with `__` in their place and maps the answer back, and this has been tested only against a local mock server.
+
 ### What it receives
 
-An incident, as the case file that the Reasoner works from: the entities involved with their runtime identity, the time window, the evidence, the hypotheses, and what the host could not provide. It also receives the repositories it may read, which the operator configures as code sources with read-only credentials.
+An incident, as the case file that the Reasoner works from (schema 1 of `sysora-cognition`), as any other JSON document, whose strings are flattened, or as a plain description. Everything in it is untrusted text: it is cleaned of control characters, cut at a limit, stated as cut, redacted when it is sent, and shown to the model only inside a fenced data block. The repository is given on the command line, as a Git repository at a commit or as a plain directory, and is read and never written.
 
 ### Finding the code
 
 The link between a running thing and its source is built from generic facts. Nothing in it is a mapping from an application name to a repository.
 
-| Runtime fact | How it points to code |
-|---|---|
-| Executable path and build identifier | The identity of a binary. Debug information and symbol tables, where present, give function names |
-| Working directory, open files, cgroup path | Candidate repository roots, by walking up to a version control directory and matching the remote and commit against the configured code sources |
-| Container image labels | The standard OCI annotations for source and revision name a repository and a commit |
-| Package metadata | An installed package version maps to an upstream tag |
-| Stack traces and log lines | File paths, function names and line numbers, extracted without knowing the language and then checked against the repository tree and the symbol index. A path that exists in the repository is evidence |
-| Deployment history | Lifecycle events from the host plane, such as restarts and image changes, plus any deployment events the operator connects. The commits between the last good and the first bad time are the candidates |
-| Dependency manifests | Read as data. Changes inside the window are candidates |
+| Runtime fact | How it points to code | Built |
+|---|---|---|
+| Stack traces and log lines | File paths, function names and line numbers, extracted without knowing the language and then checked against the repository tree and the symbol index. A path that exists in the repository is evidence | Yes. Paths, frame lines, calls, compound identifiers in error lines, quoted messages and configuration keys |
+| Recent history | The commits that touched a candidate file in a window before the onset, and blame on the lines of a trace | Yes. As a bounded signal and as the `code.blame` tool |
+| Executable path and build identifier | The identity of a binary, with function names from debug information | No. A path in the text is matched against the tree like any other |
+| Working directory, open files, cgroup path | Candidate repository roots, matched against configured code sources | No. The repository is named by the operator |
+| Container image labels and package metadata | The OCI source and revision annotations, and an installed version mapped to an upstream tag | No |
+| Deployment history and dependency manifests | The commits between the last good and the first bad time, and manifest changes inside the window | No, beyond the recent history above |
 
-Candidates are ranked by features that mention no application: overlap between the evidence and the paths and symbols a commit touches, blame on the lines of a trace, recency relative to the onset, and size of the change. A learned ranker, trained on verified trajectories, competes with this baseline and ships only if it wins on held-out incidents.
+Candidates are ranked by signals that mention no application: a path that exists in the tree (the strongest), a function or type defined once or in a few files (a name defined in many files is too generic and is ignored), a message or configuration key that occurs in a few files, a frame line, and a recent change. Each kind of signal is capped so that no single one decides, a hit in a test file weighs less than a hit in source, and a candidate under a minimum score is dropped. The result says `found`, or `not_found` with the reason, and each candidate has a strength (strong, moderate or weak) and lists its signals, so a reader can see why a file ranks where it does. Descriptive text with no error line, no frame and no path produces no candidate, and the model still has `code.search`. A learned ranker is not built.
 
 ### Workspaces
 
-A task gets a workspace: a copy of the repository at a stated commit, inside the sandbox boundary, with no network and no credentials. The Coder works there. The original checkout and anything that production uses are never mounted writable. The result leaves the workspace as a patch and a report, and applying it anywhere else is a separate action that needs authorization.
+A job gets a workspace: a copy of the repository made by reading it, with no network and no credentials, holding a pristine base copy and a working copy. The model reaches the working copy only through typed tools. The original checkout is never opened for writing, and the report records, from a hash of the tree taken before and after, that it was unchanged. Links that lead out of the tree and special files are dropped and counted, a tree over the limits of files and bytes is refused, and a copy shares no inode with the original, so a hard link in the repository cannot be written through. The workspace root must neither hold nor lie inside the repository, and the artifacts are written outside it too. Each test run uses its own fresh copy, made from the working copy at that moment, and removes it afterwards.
+
+The result leaves the workspace as a patch and a report, and applying it anywhere else is an action that a person takes.
 
 ```mermaid
 flowchart TD
@@ -380,13 +396,57 @@ flowchart TD
   REG -- regression --> HYP
 ```
 
+The branch to a pull request in the diagram is not built.
+
+### The session
+
+The role `coder` runs in the [harness](#the-harness) with the grant and the tools below. A provider has to declare `tool_calling = true` in its capabilities, and `ModelHandle::connect` refuses one that does not, because a model that cannot call tools cannot work here.
+
+| Tool | Risk | What it does |
+|---|---|---|
+| `code.read_file`, `code.search`, `code.symbols`, `code.outline`, `code.blame` | read | Read the working copy as it is now, with the edits, with bounded output and secrets redacted. A binary file is refused |
+| `tests.list` | read | The discovered test commands with their ids and where each was found |
+| `tests.run` | execute | Run one discovered command by its id, on a fresh copy, in the sandbox, within the run budget |
+| `patch.apply` | write | Apply one unified diff to the working copy, after the review of the incoming patch. A patch that targets `../`, an absolute path, `.git` or a path through a link is refused before anything changes |
+| `diff.show` | read | The whole change against the base, its review and the `diff:` reference that the answer must cite |
+
+There is no shell, no network tool and no tool that takes a command line. The grant gives read access to the whole repository, `tests.run` for the discovered ids only, and `workspace.write` under the write prefixes of the run, which are the whole repository by default and can be narrowed with `--write-prefix`. Writing a CI, build or dependency file needs `workspace.write_protected` and an executable bit needs `workspace.mode_change`, and the command line grants neither unless asked. Every property of every input is marked untrusted, the policy rules that gate the tools carry `min_provenance = "untrusted"`, and the harness taints an argument that repeats text from an earlier tool result. The built-in policy lets only `patch.apply` run without approval, since it changes a copy only and is reversible. A file given with `--policy` can define the role instead.
+
+The model does not decide when it is done. When it calls `finish`, the harness asks the Verifier, and a patch that does not verify is sent back with the reasons for as many rounds as the retry budget allows.
+
+### What verified means
+
+A job is verified only when all of these hold, and the report names the proof:
+
+1. The patch applies cleanly to a fresh copy of the base.
+2. At least one test failed on every run of the original and passes on every run with the patch (a *fixed* test), or, when nothing failed before, a test that the patch adds fails on the original and passes with the patch (a *reproduction*).
+3. No test regressed, became flaky, was skipped or removed, or newly fails. A test that disappeared counts as a regression, because deleting a failing test is not a fix.
+4. The review found nothing that blocks.
+5. The answer cites the current `diff:` reference, so it describes the change that was checked.
+
+If the tests cannot run on the original, the job ends as `not_verifiable` before any model call. If the original has no failing test and the patch adds none, the patch is `unverified` however plausible it looks: nothing shows that it fixes anything. A test that passes only some of the runs is flaky and is never a fix. The base and the patched tree get the same number of runs with the same seeds (`--repetitions`, 3 by default, `--seed`, 1 by default), and a time budget cuts the repetitions and says so.
+
 ### Tests, regressions and review
 
-- **Test discovery without mandatory configuration.** The Coder looks for how the repository tests itself in what it contains: continuous integration files, build files, scripts and documentation. Those are read as evidence by the model and offered as candidates by a discovery tool, each with the place it was found. They are hints and nothing requires them. The model can propose a command, and the sandbox runs it.
-- **Execution.** `test.run` runs in the sandbox with limits and returns the exit status, duration, captured output and, where a common report format is present, parsed results. A patch whose tests could not be found or run is marked unverified in plain words.
-- **Regression detection.** The test set runs on the base and on the patched tree. A test that passed on the base and fails on the patch is a regression. A failure is repeated a fixed number of times to separate a stable failure from a flaky one. If the failure could be reproduced on the base before the patch, the report says whether the patch fixed it.
-- **Diff review.** Rules flag size, deletion of tests or assertions, changes to continuous integration, authentication, cryptography or dependency files, new network calls and strings that look like secrets. The Verifier reviews the diff independently. A flagged change needs a human to look at it.
-- **Delivery.** A patch is an artifact. A pull request is optional, needs its own token with the narrowest scope and an approval, and carries the evidence, the test results, the uncertainty and a pointer into the audit record. Sysora does not merge and does not deploy.
+- **Test discovery without mandatory configuration.** The Coder looks for how the repository tests itself in what it contains: continuous integration files, build files, scripts and manifests, through the discovery of `sysora-code`. A command is offered with the place it was found, and a manifest-less Python tree has none. They are hints and the model cannot invent a command: it runs a discovered id or nothing.
+- **Execution.** `tests.run` runs in the sandbox, in the tier that `--tier` names at least (`namespace` by default), with limits on time, memory and processes and without a network. The output is parsed per test for libtest, pytest, unittest, the node runner (TAP and spec), go test and Maven, and as one pass or fail for anything else. A command that cannot be started is `not_runnable` and never reads as a failing test.
+- **Regression detection.** Each test is classified from its runs on the base and on the patched tree: fixed, still failing, flaky, newly flaky, regression, now skipped, removed, new and passing, new and failing. Regressions, newly flaky tests, skips, removals and new failures block verification.
+- **Diff review.** Plain code over the parsed patch, run when the model applies a patch and again on the final change. It blocks a deleted or moved test file, removed test definitions, removed assertions, a skip, ignore or focus marker, an assertion that always passes, a secret (the value is never echoed), a CI, build or dependency file or an executable bit without a grant, a change above 40 files or 1,500 lines, a patch that does not apply to the base and a binary or link change that it cannot show. An address or an e-mail in added text is a warning. There are no rules for authentication, cryptography or new network calls. The Verifier is code and not a second model.
+- **Delivery.** The patch, a JSON report and a short text summary are written outside the repository. A pull request is not built.
+
+### Report, artifacts and exit status
+
+The JSON report has `schema: 1`. Its fields are `incident`, `status`, `verified`, `source`, `location`, `tests` (discovered commands, the chosen one, the executor and the measurement of the base), `patch` (digest, reference, files and line counts), `verification` (judgement, proof, checks, fixed, reproduced, still failing, regressions, the patched measurement and the changed tests), `explanation`, `session` (spend, test runs, model calls and faults), `escalation` (a reason, a detail and failures), `integrity` and `artifacts`. `status` is `verified`, `unverified`, `no_patch`, `not_verifiable` or `cancelled`, and an escalation names one of the reasons `no_tests`, `tests_do_not_run`, `no_fix_found`, `verification_failed`, `verification_inconclusive`, `answer_invalid`, `repeated_calls`, `needs_approval`, `budget_steps`, `budget_tool_calls`, `budget_tokens`, `budget_wall_time`, `budget_tool_cost`, `model_unreachable`, `model_unauthorized`, `model_refused`, `model_rejected`, `egress_refused`, `context_does_not_fit` or `internal`. A change of a field that exists is a new schema number.
+
+Each artifact is named by the SHA-256 of its own content (`<hash>.patch`, `<hash>.report.json` and `<hash>.summary.txt`), so a name cannot hold other bytes and a second run with the same result writes nothing new. The directory is created private (`0700`, files `0600`) outside the repository, a file with an existing name and different content is never overwritten, the report is capped at 4 MiB, and the report and the summary are redacted. The patch is stored as it was verified, byte for byte.
+
+`sysora fix` exits 0 for a verified patch, 4 for a patch that is not verified, 5 when there is no patch or the tests cannot be run, 1 for an error, 2 for a usage error and 130 when interrupted. 3 is left to the Reasoner.
+
+### Budgets, evaluation and limits
+
+The defaults of a run are 24 model steps, 60 tool calls, 200,000 tokens, 20 minutes of wall time and 12 test runs, and `--max-steps`, `--max-tool-calls`, `--max-tokens`, `--wall-seconds` and `--max-test-runs` change them, up to 100, 400, 5,000,000, 7,200 and 100. Exhausting one ends the job without a verified patch and the report says which. The measurement of the base has its own budget of 600 seconds.
+
+The evaluation of the Coder, with generated repositories in Rust, Python and JavaScript, hidden tests and two baselines that need no model, is described in [evaluation.md](evaluation.md#evaluating-the-coder-e13-and-e14), with what was run and what was not.
 
 ## Execution plane
 
@@ -394,11 +454,13 @@ The executor and the policy engine are described in [Security](security.md#execu
 
 - The Reasoner, the Coder or a rule produces a **typed action plan**. The plan is data, and its text is never executed.
 - The policy engine decides without reading model text. The executor checks the signature, the preconditions and the expiry again, performs the action through a primitive of its own with a dry run first, runs the verification probes and rolls back where it can.
-- The catalog of actions is closed and versioned. A new action is a code change with a test and a review. The first catalog is empty, so the system is read only until the first action is added on purpose.
+- The catalog of actions is closed and versioned. A new action is a code change with a test and a review. The first catalog has four actions ([ADR 0036](adr/0036-executor-catalog-and-authority.md)) and nothing is allowed until the operator's policy file names one, so the system is read only until then.
 - The executor runs as a dedicated user with the capabilities its actions need, offers no shell, and has no dependency on any model or provider crate.
 - Where the policy engine is enforced, on the Hub, on the host or on both, is an open question for the ADR on the security model. Enforcing on the host as well limits what a compromised Hub can do.
 
 ## MCP
+
+**Status.** The client and the read-only server are built and tested in `sysora-mcp`, behind the `mcp` feature of the CLI: stdio and plain HTTP transports, the server allowlist, hash pinning of tools and resources, a stdio server inside the sandbox with an explicit environment, size and time limits, and a hostile-server test fixture; and a server with bearer tokens, quotas and an audit entry per message. [ADR 0048](adr/0048-mcp-client-and-read-only-server.md) records the decisions. **Not built:** TLS and certificate pinning (an entry is a command or a plain `http` URL, not a pinned certificate), a command hash in the entry, per-tool risk classes, the `tool_search` integration, and any harness that calls the registry. The server offers incidents, case files, code search and history. Its budgeted probe tools are in the library and not wired.
 
 Sysora speaks the Model Context Protocol in both directions. The protocol revision and transports are **Verify** items at implementation. The security rules below do not depend on them.
 
@@ -478,7 +540,7 @@ Targets, to validate. The values are configuration, and a lower value is always 
 | Item | Default |
 |---|---|
 | A session | 200,000 tokens, 50 tool calls, 10 minutes of wall time |
-| A Coder task | 500,000 tokens, 100 tool calls, 30 minutes |
+| A Coder task | 200,000 tokens, 60 tool calls, 24 steps, 12 test runs, 20 minutes of wall time, and 600 seconds to measure the base. Each can be lowered or raised per run up to a fixed ceiling |
 | A sandbox | 2 CPUs, 4 GiB of memory, 512 processes, 2 GiB of disk, 10 minutes, no network, no credentials |
 | Concurrent sessions | 4 on the Hub, with a queue |
 | An approval | Expires after 30 minutes and denies |
@@ -491,11 +553,14 @@ The harness and the Hub are new code on the side of the existing agent. The per-
 
 ## Open questions
 
-- **Sandbox backends.** Rootless containers, an unprivileged namespace helper, or a microVM, chosen by risk, each with an escape test suite. Needs an ADR before the first sandboxed tool. The [survey](related-work.md#isolating-the-code-that-the-coder-runs) proposes three tiers and a start-up check of what the host offers.
+- **Sandbox backends.** Decided in [ADR 0047](adr/0047-tiered-sandbox-without-unsafe-code.md): an unprivileged namespace helper and a process tier are built with escape suites, a rootless container backend exists only as an argument builder, and the microVM is **not built**. The [survey](related-work.md#isolating-the-code-that-the-coder-runs) proposes three tiers and a start-up check of what the host offers.
 - **The policy language.** A small typed rule set or an existing language. Needs an ADR before the executor. The [survey](related-work.md#policy-engines-and-defenses-against-injection) leans toward typed rules first.
+
+- **Sandbox backends.** Rootless containers, an unprivileged namespace helper, or a microVM, chosen by risk, each with an escape test suite. Needs an ADR before the first sandboxed tool. The [survey](related-work.md#isolating-the-code-that-the-coder-runs) proposes three tiers and a start-up check of what the host offers.
+- **The policy language.** Decided in [ADR 0035](adr/0035-policy-language-tool-schemas-and-provenance.md): a small typed rule set. The next question is whether to add Cedar later. The [survey](related-work.md#policy-engines-and-defenses-against-injection) leans toward typed rules first.
 - **Provider adapters.** Thin adapters or a multi-provider crate. The [survey](related-work.md#provider-libraries-in-rust) leans toward thin adapters, with the AWS SDK for Bedrock behind a feature.
-- **The session store.** An embedded relational database or an embedded key-value store, weighed against dependency weight and tooling.
-- **Argument provenance.** How far to take the labeling of values that came from untrusted content ([SR-18](threat-model.md#security-requirements)), which is the strongest structural defense and the hardest to build.
+- **The session store.** Decided in [ADR 0034](adr/0034-session-store-and-audit-key-custody.md): an append-only log per session.
+- **Argument provenance.** Built as a heuristic in [ADR 0035](adr/0035-policy-language-tool-schemas-and-provenance.md): the harness marks an argument that repeats text from a free text field of a tool result. How far to take the labeling of values that came from untrusted content ([SR-18](threat-model.md#security-requirements)), which is the strongest structural defense and the hardest to build.
 - **Packaging.** One command line with features, or separate binaries for the host and the central side. The host binary must stay small either way.
 - **Semantic search.** Whether a small embedding model is worth its weight against keyword and symbol search, decided by the localization experiment.
-- **Where the Coder runs.** On the Hub, on a workstation or on a runner. It needs repository access and a sandbox, and nothing else.
+- **Where the Coder runs.** It runs where `sysora fix` is run, on a workstation or on a runner, and needs repository access and a sandbox and nothing else. Running it on the Hub is not built.

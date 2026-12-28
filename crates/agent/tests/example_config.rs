@@ -61,6 +61,19 @@ fn the_host_example_stays_inside_the_directories_the_unit_provides() {
 }
 
 #[test]
+fn the_host_example_keeps_its_baselines_in_the_state_directory_of_the_unit() {
+    let config = host().unwrap();
+    assert!(unit_declares("StateDirectory=sysora"));
+    assert!(config.store.baselines.enabled);
+    assert!(config.store.baselines.path.starts_with("/var/lib/sysora"));
+}
+
+#[test]
+fn the_unit_reloads_the_agent_with_sighup() {
+    assert!(unit_declares("ExecReload=/bin/kill -HUP $MAINPID"));
+}
+
+#[test]
 fn the_kubernetes_example_parses_and_validates() {
     let config = kubernetes().unwrap();
     assert!(config.validate().is_ok());

@@ -7,6 +7,8 @@ from .trace import Labels, labels_of
 
 RECORD_SCHEMA = 2
 RAISED = "raised"
+SHADOW = "shadow"
+RECORD_KINDS = {"finding", "incident", SHADOW}
 
 
 class AlertError(ValueError):
@@ -30,7 +32,7 @@ class Alert:
         return f"{self.metric}{{{inner}}}"
 
 
-def parse_alerts(lines: Iterable[str]) -> Iterator[Alert]:
+def parse_alerts(lines: Iterable[str], *, include_shadow: bool = False) -> Iterator[Alert]:
     for number, text in enumerate(lines, start=1):
         body = text.strip()
         if not body:
@@ -39,14 +41,15 @@ def parse_alerts(lines: Iterable[str]) -> Iterator[Alert]:
             record = json.loads(body)
         except json.JSONDecodeError as error:
             raise AlertError(f"line {number} is not valid JSON: {error}") from error
-        if not isinstance(record, dict) or record.get("record") not in {"finding", "incident"}:
+        if not isinstance(record, dict) or record.get("record") not in RECORD_KINDS:
             raise AlertError(f"line {number} is not a Sysora record")
         if record.get("schema") != RECORD_SCHEMA:
             raise AlertError(
                 f"line {number} has the record schema {record.get('schema')!r}, "
                 f"this reader supports {RECORD_SCHEMA}"
             )
-        if record["record"] != "finding" or record.get("phase") != RAISED:
+        counted = {"finding", SHADOW} if include_shadow else {"finding"}
+        if record["record"] not in counted or record.get("phase") != RAISED:
             continue
         try:
             yield Alert(
@@ -62,6 +65,7 @@ def parse_alerts(lines: Iterable[str]) -> Iterator[Alert]:
             raise AlertError(f"line {number}: a finding is malformed: {error}") from error
 
 
-def read_alerts(path: Path) -> tuple[Alert, ...]:
+def read_alerts(path: Path, *, include_shadow: bool = False) -> tuple[Alert, ...]:
     with path.open("r", encoding="utf-8") as stream:
-        return tuple(sorted(parse_alerts(stream), key=lambda alert: alert.at))
+        found = parse_alerts(stream, include_shadow=include_shadow)
+        return tuple(sorted(found, key=lambda alert: alert.at))

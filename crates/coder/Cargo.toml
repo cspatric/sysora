@@ -1,0 +1,39 @@
+[package]
+name = "sysora-coder"
+description = "The Coder: locates code from runtime facts, proposes a patch in an isolated workspace and verifies it with tests it did not write"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish.workspace = true
+readme = "README.md"
+
+[[bin]]
+name = "sysora-coder-helper"
+path = "src/bin/helper.rs"
+
+[dependencies]
+flate2.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+sysora-audit.workspace = true
+sysora-code = { workspace = true, features = ["all-languages"] }
+sysora-cognition.workspace = true
+sysora-harness.workspace = true
+sysora-policy.workspace = true
+sysora-provider.workspace = true
+sysora-redact.workspace = true
+sysora-sandbox.workspace = true
+sysora-secret.workspace = true
+sysora-telemetry.workspace = true
+sysora-tool.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

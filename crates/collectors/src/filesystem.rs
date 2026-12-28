@@ -18,6 +18,7 @@ use crate::parse::{decode_octal_escapes, owned, read_text};
 use crate::probe::{Pending, Pool, Reply, Task};
 use crate::{CollectContext, CollectError, Collector};
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct FilesystemSettings {
@@ -26,6 +27,7 @@ pub struct FilesystemSettings {
     pub exclude_mount_prefixes: Vec<String>,
     pub max_mounts: usize,
     #[serde(with = "sysora_telemetry::duration::text")]
+    #[cfg_attr(feature = "schema", schemars(with = "String"))]
     pub probe_deadline: Duration,
 }
 
@@ -65,7 +67,7 @@ struct MountEntry {
 
 impl MountEntry {
     fn is_read_only(&self) -> bool {
-        self.options.split(',').any(|option| option == "ro")
+        self.options.split(',').any(|option| matches!(option, "ro" | "emergency_ro"))
     }
 }
 
@@ -379,6 +381,7 @@ impl Collector for FilesystemCollector {
             self.probe_batch(context, batch, &mut buffer, &mut outcome);
         }
         let unexamined = remaining.count();
+        context.notes().capped(unexamined);
         let considered = total.saturating_sub(outcome.ignored);
         if let Some(reason) = outcome.first {
             let detail = format!(
@@ -409,8 +412,8 @@ mod tests {
     use sysora_telemetry::{CapabilityState, Reason, ReasonCode, Sample};
 
     use super::{
-        FilesystemCollector, FilesystemSettings, FsStats, Measurement, Stat, is_excluded, measure,
-        parse_mounts, select, stat_filesystem,
+        FilesystemCollector, FilesystemSettings, FsStats, Measurement, MountEntry, Stat,
+        is_excluded, measure, parse_mounts, select, stat_filesystem,
     };
     use crate::testing::{FakeHost, assert_close, count, degradations, find, signals, value_where};
     use crate::{CollectContext, Collector, Note};
@@ -481,6 +484,19 @@ broken line
         assert_eq!(mounts[5].fstype, "xfs");
         assert!(mounts[5].is_read_only());
         assert!(!mounts[0].is_read_only());
+    }
+
+    #[test]
+    fn the_emergency_read_only_option_that_ext4_prints_marks_a_mount_read_only() {
+        let mounts = parse_mounts(
+            "/dev/sda1 / ext4 rw,relatime,errors=remount-ro,emergency_ro 0 0\n\
+             /dev/sdb1 /data ext4 rw,emergency_ro,discard 0 0\n\
+             /dev/sdc1 /log ext4 rw,relatime,shutdown 0 0\n\
+             /dev/sdd1 /mnt ext4 rw,noemergency_ro,nro 0 0\n\
+             /dev/sde1 /ro ext4 ro,errors=remount-ro 0 0\n",
+        );
+        let flags: Vec<bool> = mounts.iter().map(MountEntry::is_read_only).collect();
+        assert_eq!(flags, [true, true, false, false, true]);
     }
 
     #[test]
@@ -589,6 +605,7 @@ broken line
         assert_eq!(degraded.len(), 1);
         assert_eq!(degraded[0].code, ReasonCode::Limited);
         assert!(degraded[0].detail.contains("1 more mounts were not examined"), "{degraded:?}");
+        assert_eq!(context.notes().take_capped(), 1);
     }
 
     #[test]
@@ -890,6 +907,19 @@ broken line
         assert!((0.0..=100.0).contains(&used));
         assert_close(value_where(&samples, "fs.read_only", "mount", "/"), 0.0);
         assert_close(value_where(&samples, "fs.read_only", "mount", "/data"), 1.0);
+    }
+
+    #[test]
+    fn a_mount_in_emergency_read_only_is_reported_as_read_only() {
+        let host = FakeHost::new();
+        host.proc(
+            "self/mounts",
+            "/dev/sda1 / ext4 rw,relatime,emergency_ro 0 0\n/dev/sdb1 /data ext4 rw,relatime 0 0\n",
+        )
+        .root_dir("data");
+        let samples = FilesystemCollector::default().collect(&host.context(0)).unwrap();
+        assert_close(value_where(&samples, "fs.read_only", "mount", "/"), 1.0);
+        assert_close(value_where(&samples, "fs.read_only", "mount", "/data"), 0.0);
     }
 
     #[test]

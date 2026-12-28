@@ -1,0 +1,59 @@
+[package]
+name = "sysora-code"
+description = "Read-only repository access, search, discovery and confined patches for Sysora, with no code execution"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish.workspace = true
+readme = "README.md"
+
+[dependencies]
+flate2.workspace = true
+regex.workspace = true
+rustix.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha1.workspace = true
+similar.workspace = true
+thiserror.workspace = true
+toml.workspace = true
+tree-sitter = { workspace = true, optional = true }
+tree-sitter-c = { workspace = true, optional = true }
+tree-sitter-go = { workspace = true, optional = true }
+tree-sitter-java = { workspace = true, optional = true }
+tree-sitter-javascript = { workspace = true, optional = true }
+tree-sitter-python = { workspace = true, optional = true }
+tree-sitter-rust = { workspace = true, optional = true }
+tree-sitter-typescript = { workspace = true, optional = true }
+unicode-normalization.workspace = true
+
+[features]
+default = []
+syntax = ["dep:tree-sitter"]
+lang-c = ["syntax", "dep:tree-sitter-c"]
+lang-go = ["syntax", "dep:tree-sitter-go"]
+lang-java = ["syntax", "dep:tree-sitter-java"]
+lang-javascript = ["syntax", "dep:tree-sitter-javascript"]
+lang-python = ["syntax", "dep:tree-sitter-python"]
+lang-rust = ["syntax", "dep:tree-sitter-rust"]
+lang-typescript = ["syntax", "dep:tree-sitter-typescript"]
+all-languages = [
+    "lang-c",
+    "lang-go",
+    "lang-java",
+    "lang-javascript",
+    "lang-python",
+    "lang-rust",
+    "lang-typescript",
+]
+
+[dev-dependencies]
+sysora-code = { path = ".", features = ["all-languages"] }
+tempfile.workspace = true
+
+[lints]
+workspace = true

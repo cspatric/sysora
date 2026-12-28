@@ -26,6 +26,8 @@ struct Detail<'a> {
     timeline_dropped: u64,
     findings: &'a [Finding],
     findings_dropped: u64,
+    #[serde(skip_serializing_if = "<[String]>::is_empty")]
+    investigations: &'a [String],
 }
 
 pub(crate) fn execute(
@@ -62,7 +64,7 @@ fn execute_at(
         )?;
     }
     match &args.id {
-        Some(id) => show(&sources, &known, id, args.format, out, err),
+        Some(id) => show(config, &sources, &known, id, args.format, out, err),
         None => list(&sources, &known, args, now, out, err),
     }
 }
@@ -217,6 +219,7 @@ fn write_list(
 }
 
 fn show(
+    config: &Config,
     sources: &Sources,
     known: &Folded,
     id: &str,
@@ -238,6 +241,7 @@ fn show(
             "note: no records of this incident were found, so only its current state is shown"
         )?;
     }
+    let cases = sysora_agent::cases::summaries(&config.investigation.cases_dir, id);
     match format {
         Format::Json => {
             let detail = Detail {
@@ -246,11 +250,17 @@ fn show(
                 timeline_dropped: story.steps_dropped,
                 findings: &collected.findings,
                 findings_dropped: collected.dropped,
+                investigations: &cases,
             };
             serde_json::to_writer_pretty(&mut *out, &detail)?;
             writeln!(out)?;
         }
-        Format::Text => write_detail(out, story, &collected.findings, collected.dropped)?,
+        Format::Text => {
+            write_detail(out, story, &collected.findings, collected.dropped)?;
+            for case in &cases {
+                writeln!(out, "  case      {case}")?;
+            }
+        }
     }
     Ok(Outcome::Success)
 }

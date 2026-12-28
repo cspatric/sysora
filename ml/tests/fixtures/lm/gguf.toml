@@ -1,0 +1,22 @@
+schema = 1
+name = "example-export"
+
+[converter]
+repository = "https://github.com/ggml-org/llama.cpp"
+commit = "cecd4219456a60216d48268de6c8404e3834840c"
+script = "convert_hf_to_gguf.py"
+blob = "254c5fa3f83fbb3902457f177e6f6af65ffdc970"
+license = "MIT"
+python = "python3"
+quantize = "llama-quantize"
+
+[model]
+directory = "merged-model"
+output = "export/example.gguf"
+outtype = "f16"
+quantization = "Q4_K_M"
+
+[base_model]
+repository = "example-org/example-model"
+revision = "0123456789abcdef0123456789abcdef01234567"
+license = "Apache-2.0"

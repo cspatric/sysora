@@ -55,4 +55,5 @@ We will provide the guided setup as a command of the Rust binary, `sysora init`,
   - **Not verified, Verify:** terminals other than the xterm-compatible one that the tests use, tmux and screen, any platform other than Linux, SIGINT and SIGHUP by a test (only SIGTERM is sent), and the menu through the npm launcher, which starts the binary with the terminal inherited according to its source.
 - **Follow-ups:**
   - Providers, credentials, roles, budgets and authority are not offered. They wait for milestone I0, and authority also waits for ADR 0018, which is Proposed. All of that is Conceptual.
+  - Later change: [ADR 0031](0031-providers-and-credential-references.md) adds an offer to set up a model provider after the setup, in builds with the `intelligence` feature. Roles, budgets and authority are still not asked for.
   - The project owner decides whether this ADR is accepted. Until then the command and the menu can be removed without touching the agent.

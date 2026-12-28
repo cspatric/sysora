@@ -1,6 +1,6 @@
 # sysora-prompt
 
-Interactive terminal prompts for the Sysora command line: a single choice, several choices, a yes or no question and a line of text, with colors, a spinner and an animated banner.
+Interactive terminal prompts for the Sysora command line: a single choice, several choices, a yes or no question, a line of text and a line of hidden text, with colors, a spinner and an animated banner.
 
 The crate adds no terminal library to the build. It puts the terminal in a no-echo mode with `rustix`, decodes the keys itself and draws with ANSI escape sequences. Every prompt talks to the `Terminal` trait, and `testing::ScriptedTerminal` replays keys and draws the escape sequences on a virtual screen. The interactive paths are therefore tested without a terminal, and the tests read what the user would see.
 
@@ -25,6 +25,7 @@ assert_eq!(
 | --- | --- |
 | `Prompter` | Draws the session: `intro`, `outro`, `cancelled`, the messages `info`, `success`, `warning` and `failure`, the boxed `note`, the prompts and `task`. |
 | `Select`, `MultiSelect`, `Confirm`, `Input` | The prompts. `Input` takes a validator that can refuse the text and say why. |
+| `Hidden` | A line of text that is never drawn, for a pasted key. It shows only how many characters were typed, settles as `(hidden)` and returns the text as `Zeroizing<String>`. It holds at most `HIDDEN_LIMIT` characters, keeps the characters in a buffer that is zeroed when it is edited or dropped, and its validator must not repeat the text in its message. |
 | `Prompter::task` | Runs a closure on a worker thread while a spinner turns, and returns its result. |
 | `Prompter::banner` | The logo, revealed row by row with a light that sweeps across it. A key press skips the animation. |
 | `SystemTerminal` | The real terminal on standard input and output. |
@@ -40,6 +41,7 @@ A prompt that the user cancels with Esc or Ctrl-C returns `PromptError::Cancelle
 | Multi select | The same movement, Space to toggle, `a` for all or none, Enter |
 | Confirm | `y`, `n`, Left, Right and Tab to switch, Enter |
 | Input | Left, Right, Home, End, Backspace, Delete, Ctrl-A, Ctrl-E, Ctrl-B, Ctrl-F, Ctrl-U, Ctrl-K, Ctrl-W, Enter |
+| Hidden | Backspace, Ctrl-U or Ctrl-W to clear, Enter |
 
 ## What the terminal can show
 

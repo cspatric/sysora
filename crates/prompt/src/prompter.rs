@@ -3,6 +3,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
 
+use zeroize::Zeroizing;
+
 use crate::banner;
 use crate::capabilities::ColorSupport;
 use crate::error::PromptError;
@@ -12,8 +14,8 @@ use crate::terminal::Terminal;
 use crate::text::{pad, truncate, visible_width, wrap};
 use crate::theme::Theme;
 use crate::widgets::{
-    Confirm, ConfirmWidget, Flow, Input, InputWidget, MultiSelect, MultiSelectWidget, Select,
-    SelectWidget, View, Widget,
+    Confirm, ConfirmWidget, Flow, Hidden, HiddenWidget, Input, InputWidget, MultiSelect,
+    MultiSelectWidget, Select, SelectWidget, View, Widget,
 };
 
 const FRAME: Duration = Duration::from_millis(80);
@@ -189,6 +191,10 @@ impl<T: Terminal> Prompter<T> {
 
     pub fn input(&mut self, prompt: Input<'_>) -> Result<String, PromptError> {
         self.ask(InputWidget::new(prompt))
+    }
+
+    pub fn hidden(&mut self, prompt: Hidden<'_>) -> Result<Zeroizing<String>, PromptError> {
+        self.ask(HiddenWidget::new(prompt))
     }
 
     fn view(&self) -> View<'_> {

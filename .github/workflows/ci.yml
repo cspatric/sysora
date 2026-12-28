@@ -52,7 +52,29 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test --workspace --locked
+      - run: cargo fetch --locked
+      - name: Test the workspace
+        shell: bash
+        run: cargo test --workspace --locked --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/test.log"
+      - name: Report what failed
+        if: failure()
+        shell: bash
+        run: |
+          grep --no-group-separator -A2 -E ' FAILED$|panicked at|No space left|error: could not compile|error: linking' "$RUNNER_TEMP/test.log" 2>/dev/null | head -30 | while read -r line; do echo "::error title=failed test run::$line"; done
+
+  intelligence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy -p sysora-cli --features intelligence,registry-http --all-targets --locked -- -D warnings
+      - run: cargo test -p sysora-cli --features intelligence,registry-http --locked
 
   doc:
     runs-on: ubuntu-latest
@@ -76,8 +98,8 @@ jobs:
           persist-credentials: false
       - name: Install the minimum supported toolchain
         run: |
-          rustup toolchain install 1.88.0 --profile minimal --no-self-update
-          echo "RUSTUP_TOOLCHAIN=1.88.0" >> "$GITHUB_ENV"
+          rustup toolchain install 1.89.0 --profile minimal --no-self-update
+          echo "RUSTUP_TOOLCHAIN=1.89.0" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@v2
       - run: cargo check --workspace --locked
 
@@ -113,7 +135,14 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run mypy
-      - run: uv run python -m unittest discover -s tests
+      - name: Run the unit tests
+        shell: bash
+        run: uv run python -m unittest discover -s tests 2>&1 | tee "$RUNNER_TEMP/unittest.log"
+      - name: Report what failed
+        if: failure()
+        shell: bash
+        run: |
+          grep -E '^(FAIL|ERROR):|^[A-Za-z]*(Error|Exception):|Ran [0-9]+ tests|FAILED' "$RUNNER_TEMP/unittest.log" 2>/dev/null | head -20 | while read -r line; do echo "::error title=failed unit test run::$line"; done
 
   npm:
     runs-on: ubuntu-latest
@@ -131,4 +160,4 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node }}
-      - run: node --test packages/npm/test/*.test.js
+      - run: node --test packages/npm/test/*.test.js packages/sdk/test/*.test.js

@@ -11,7 +11,11 @@ categories.workspace = true
 publish.workspace = true
 readme = "README.md"
 
+[features]
+schema = ["dep:schemars", "sysora-telemetry/schema", "sysora-models/schema"]
+
 [dependencies]
+schemars = { workspace = true, optional = true }
 serde.workspace = true
 sysora-event-engine.workspace = true
 sysora-models.workspace = true

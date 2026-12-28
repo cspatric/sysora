@@ -1,0 +1,26 @@
+ARG RUST_VERSION=1.89
+
+FROM rust:${RUST_VERSION}-alpine AS build
+RUN apk add --no-cache musl-dev
+WORKDIR /src
+COPY Cargo.toml Cargo.lock ./
+COPY crates ./crates
+RUN cargo build --locked --release -p sysora-cli --features hub \
+    && mkdir -p /rootfs/usr/local/bin /rootfs/var/lib/sysora-hub /rootfs/run/sysora-hub /rootfs/etc/sysora-hub \
+    && cp target/release/sysora /rootfs/usr/local/bin/sysora \
+    && printf 'listen = "0.0.0.0:7443"\n' > /rootfs/etc/sysora-hub/hub.toml
+
+FROM gcr.io/distroless/static-debian12:nonroot
+LABEL org.opencontainers.image.title="Sysora Hub" \
+      org.opencontainers.image.description="The Sysora Hub: receives findings and incidents from enrolled agents over mutual TLS and keeps them per tenant." \
+      org.opencontainers.image.source="https://github.com/cspatric/sysora" \
+      org.opencontainers.image.licenses="Apache-2.0"
+COPY --from=build /rootfs/usr/local/bin/sysora /usr/local/bin/sysora
+COPY --from=build /rootfs/etc/sysora-hub /etc/sysora-hub
+COPY --from=build --chown=65532:65532 /rootfs/var/lib/sysora-hub /var/lib/sysora-hub
+COPY --from=build --chown=65532:65532 /rootfs/run/sysora-hub /run/sysora-hub
+USER 65532:65532
+EXPOSE 7443
+VOLUME ["/var/lib/sysora-hub"]
+ENTRYPOINT ["/usr/local/bin/sysora"]
+CMD ["hub", "start", "--hub-config", "/etc/sysora-hub/hub.toml"]

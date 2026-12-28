@@ -5,6 +5,7 @@ use sysora_event_engine::{Freshness, SeriesStore};
 use sysora_telemetry::{Sample, Timestamp};
 
 use crate::Finding;
+use crate::calibration::{CalibrationReport, LearnedEntry};
 
 #[derive(Clone, Copy, Debug)]
 pub struct Update<'a> {
@@ -62,6 +63,14 @@ pub trait Observer: Send {
     fn name(&self) -> &str;
 
     fn observe(&mut self, update: &Update<'_>, output: &mut Output);
+
+    fn calibration(&self) -> Vec<CalibrationReport> {
+        Vec::new()
+    }
+
+    fn learned(&self) -> Vec<LearnedEntry> {
+        Vec::new()
+    }
 }
 
 #[derive(Debug, Default)]

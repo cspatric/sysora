@@ -79,6 +79,18 @@ pub enum ManifestProblem {
     Input { id: String, problem: InputProblem },
     #[error("model {id:?} has thresholds outside 0 < warning <= critical <= 1")]
     Thresholds { id: String },
+    #[error(
+        "model {id:?} names the feature specification {spec:?} version {version}, which this build does not implement"
+    )]
+    Spec { id: String, spec: String, version: u32 },
+    #[error("model {id:?} has an invalid feature list: {problem}")]
+    Features { id: String, problem: crate::FeatureProblem },
+    #[error("model {id:?} lists no outputs")]
+    NoOutputs { id: String },
+    #[error("model {id:?} has an empty or repeated output name {name:?}")]
+    OutputName { id: String, name: String },
+    #[error("model {id:?} output {output:?} has an invalid calibration: {problem}")]
+    Calibration { id: String, output: String, problem: crate::CalibrationProblem },
 }
 
 #[derive(Debug, Error)]
@@ -95,7 +107,7 @@ pub enum PackError {
         #[source]
         source: toml::de::Error,
     },
-    #[error("manifest schema {found} is not supported; this build reads schema {supported}")]
+    #[error("manifest schema {found} is not supported; this build reads schemas up to {supported}")]
     UnsupportedSchema { found: u32, supported: u32 },
     #[error("invalid manifest: {0}")]
     Invalid(#[from] ManifestProblem),

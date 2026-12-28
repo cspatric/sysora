@@ -326,6 +326,42 @@ test('a model pack is staged in every platform package and its digests recorded'
   assert.equal(manifest.packages.at(-1).models, undefined);
 });
 
+test('the detached signature of a model pack is staged with it, byte for byte', (t) => {
+  const { root, artifacts, out } = workspace(t);
+  makeArtifacts(artifacts, VERSION);
+  const models = writePack(root);
+  const signature = `${'ab'.repeat(64)}\n`;
+  fs.writeFileSync(path.join(models, 'manifest.toml.sig'), signature);
+  const manifest = build({ version: VERSION, artifacts, out, models });
+  for (const key of Object.keys(PLATFORMS)) {
+    const directory = path.join(out, 'packages', `cli-${key}`);
+    const staged = path.join(directory, MODELS_PATH);
+    assert.deepEqual(fs.readdirSync(staged).sort(), [
+      'manifest.toml',
+      'manifest.toml.sig',
+      'nano-memory.safetensors',
+    ]);
+    assert.equal(fs.readFileSync(path.join(staged, 'manifest.toml.sig'), 'utf8'), signature);
+    const entry = manifest.packages.find((item) => item.directory.endsWith(`cli-${key}`));
+    const recorded = entry.models.find((model) => model.path.endsWith('manifest.toml.sig'));
+    assert.equal(recorded.sha256, sha256Of(path.join(staged, 'manifest.toml.sig')));
+  }
+});
+
+test('a signature that is a link or a directory is refused before anything is staged', (t) => {
+  const { root, artifacts, out } = workspace(t);
+  makeArtifacts(artifacts, VERSION);
+  const models = writePack(root);
+  const signature = path.join(models, 'manifest.toml.sig');
+  fs.mkdirSync(signature);
+  buildFails({ version: VERSION, artifacts, out, models }, /signature of the model pack is not a regular file/);
+  fs.rmdirSync(signature);
+  fs.writeFileSync(path.join(root, 'elsewhere'), 'ab'.repeat(64));
+  fs.symlinkSync(path.join(root, 'elsewhere'), signature);
+  buildFails({ version: VERSION, artifacts, out, models }, /signature of the model pack is not a regular file/);
+  assert.equal(fs.existsSync(out), false);
+});
+
 test('without a model pack the platform packages hold only the binary', (t) => {
   const { artifacts, out } = workspace(t);
   makeArtifacts(artifacts, VERSION);

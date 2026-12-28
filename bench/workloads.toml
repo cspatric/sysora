@@ -1,0 +1,110 @@
+schema = 1
+
+[[workload]]
+id = "cpu"
+split = "train"
+kind = "generator"
+name = "cpu"
+description = "Busy threads, in the runner's own binary"
+status = "runs-here"
+
+[[workload]]
+id = "memory"
+split = "train"
+kind = "generator"
+name = "memory"
+description = "A process that holds, grows or exceeds a memory size"
+status = "runs-here"
+
+[[workload]]
+id = "disk"
+split = "train"
+kind = "generator"
+name = "disk"
+description = "A writer that fills a directory at a chosen pattern"
+status = "runs-here"
+
+[[workload]]
+id = "inodes"
+split = "train"
+kind = "generator"
+name = "inodes"
+description = "A process that creates empty files"
+status = "runs-here"
+
+[[workload]]
+id = "io"
+split = "train"
+kind = "generator"
+name = "io"
+description = "Direct readers and a synchronous writer on one file"
+status = "runs-here"
+
+[[workload]]
+id = "descriptors"
+split = "train"
+kind = "generator"
+name = "descriptors"
+description = "A process that opens files up to its limit"
+status = "runs-here"
+
+[[workload]]
+id = "processes"
+split = "train"
+kind = "generator"
+name = "processes"
+description = "A process that starts threads until it is refused"
+status = "runs-here"
+
+[[workload]]
+id = "web"
+split = "train"
+kind = "generator"
+name = "web"
+description = "A request and response server on the loopback interface with a paced client that records latency"
+status = "runs-here"
+
+[[workload]]
+id = "static-web-server"
+split = "validation"
+kind = "program"
+name = "A static file web server"
+description = "A real web server program serving files under a paced load"
+status = "cannot-run-here"
+reason = "no web server program is installed on the laptop and the Lab does not download one"
+
+[[workload]]
+id = "key-value-store"
+split = "validation"
+kind = "program"
+name = "An in-memory key-value store"
+description = "A real key-value store under a mixed read and write load"
+status = "cannot-run-here"
+reason = "no key-value store is installed on the laptop and the Lab does not download one"
+
+[[workload]]
+id = "relational-database"
+split = "test"
+kind = "program"
+name = "A relational database"
+description = "A real database under a transaction load, held out as sealed"
+status = "cannot-run-here"
+reason = "no database server is installed on the laptop and the Lab does not download one"
+
+[[workload]]
+id = "message-broker"
+split = "test"
+kind = "program"
+name = "A message broker"
+description = "A real broker with producers and consumers, held out as sealed"
+status = "cannot-run-here"
+reason = "no broker is installed on the laptop and the Lab does not download one"
+
+[[workload]]
+id = "managed-runtime-service"
+split = "test"
+kind = "program"
+name = "A service on a managed runtime with garbage collection"
+description = "A real service whose memory follows a collector, held out as sealed"
+status = "cannot-run-here"
+reason = "no such service is built and its load is not defined yet"

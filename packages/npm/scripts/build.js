@@ -20,6 +20,7 @@ const USAGE =
 const MODELS_PATH = path.join('share', 'sysora', 'models');
 const PACK_MANIFEST = 'manifest.toml';
 const PACK_NOTICE = 'NOTICE';
+const PACK_SIGNATURE = 'manifest.toml.sig';
 const PACK_FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const ELF_MAGIC = Buffer.from([0x7f, 0x45, 0x4c, 0x46]);
 const ELF_HEADER_BYTES = 64;
@@ -236,9 +237,14 @@ function readPack(directory) {
     }
     files.push(entry.file);
   }
-  if (fs.existsSync(path.join(source, PACK_NOTICE))) {
-    regularFile(path.join(source, PACK_NOTICE), 'notice');
-    files.push(PACK_NOTICE);
+  for (const [name, label] of [
+    [PACK_NOTICE, 'notice'],
+    [PACK_SIGNATURE, 'signature'],
+  ]) {
+    if (fs.existsSync(path.join(source, name))) {
+      regularFile(path.join(source, name), label);
+      files.push(name);
+    }
   }
   return { source, files: [...new Set(files)] };
 }

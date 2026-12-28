@@ -17,6 +17,12 @@ impl Freshness {
     pub fn is_stale(&self, latest: Timestamp) -> bool {
         self.now.duration_since(latest) > self.max_age
     }
+
+    #[must_use]
+    pub fn allowing(self, period: Duration) -> Self {
+        let allowed = period + period / 2;
+        Self { now: self.now, max_age: self.max_age.max(allowed) }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -81,6 +87,23 @@ mod tests {
         let freshness = Freshness::new(at(100), Duration::from_secs(30));
         assert!(!freshness.is_stale(at(70)));
         assert!(freshness.is_stale(at(69)));
+    }
+
+    #[test]
+    fn a_period_widens_the_age_a_point_may_have_to_one_and_a_half_periods() {
+        let freshness =
+            Freshness::new(at(100), Duration::from_secs(15)).allowing(Duration::from_secs(60));
+        assert!(!freshness.is_stale(at(10)));
+        assert!(freshness.is_stale(at(9)));
+    }
+
+    #[test]
+    fn a_period_never_narrows_the_age_a_point_may_have() {
+        let freshness =
+            Freshness::new(at(100), Duration::from_secs(30)).allowing(Duration::from_secs(10));
+        assert_eq!(freshness.max_age, Duration::from_secs(30));
+        let unchanged = Freshness::new(at(100), Duration::from_secs(30)).allowing(Duration::ZERO);
+        assert_eq!(unchanged.max_age, Duration::from_secs(30));
     }
 
     #[test]

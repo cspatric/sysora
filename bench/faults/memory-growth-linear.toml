@@ -1,0 +1,17 @@
+schema = 1
+id = "memory-growth-linear"
+description = "A process grows its resident memory in equal steps up to a share of the host memory"
+mechanism = "memory_growth"
+domains = ["memory"]
+workloads = ["memory"]
+minimum_fault_seconds = 25
+
+[tolerance]
+before_seconds = 15
+after_seconds = 120
+
+[inject]
+kind = "memory-growth"
+pattern = "linear"
+percent_of_total = 12
+period_seconds = 30

@@ -1,0 +1,15 @@
+schema = 1
+id = "network-delay"
+description = "A fixed delay on the loopback interface of a private network namespace"
+mechanism = "network_delay"
+domains = ["network"]
+workloads = ["web"]
+minimum_fault_seconds = 25
+
+[tolerance]
+before_seconds = 15
+after_seconds = 90
+
+[inject]
+kind = "network-delay"
+milliseconds = 100

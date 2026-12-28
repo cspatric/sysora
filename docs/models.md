@@ -42,12 +42,24 @@ Weight size is parameters × bytes per parameter (4 for FP32, 1 for INT8). Runti
 
 | Tier | In v0.1 |
 |---|---|
-| 0 | Implemented as code in the agent: threshold, forecast, anomaly and shift detectors, all [observers](observers.md). The forecast detector extrapolates a least-squares trend, the anomaly detector uses the median and the MAD, and the shift detector is a CUSUM. EWMA is not implemented. |
-| 1 and 2 | The runtime is implemented. A pack of multilayer perceptrons that each return one score is verified, loaded within the budget and run as observers. The loader accepts only the `mlp` architecture, so GRU, TCN and autoencoder models are Conceptual. Three trained Nano models ship in [`sysora-trained`](../models/sysora-trained/README.md), with Lab evidence only, and no Predictor exists. An install from npm, a release tarball or the container image carries the pack from `0.1.0-alpha.3`, and a build from source has tier 0 only until a pack is installed. |
-| 3 | Conceptual. Embed and Verifier run on the Hub, which does not exist. |
+| 0 | Implemented as code in the agent: threshold, forecast, anomaly and shift detectors, all [observers](observers.md). The forecast detector extrapolates a least-squares trend by default and can fit a robust or a damped trend over the retention tiers, the anomaly detector uses the median and the MAD, and the shift detector is a CUSUM. The forecasting code is one core that [`sysora predict`](cli.md#predict) also runs over a recorded trace. EWMA is not implemented. |
+| 1 and 2 | The runtime is implemented. A pack of multilayer perceptrons that each return one score is verified, loaded within the budget and run as observers. The loader runs `mlp`, `gru`, `tcn` and `autoencoder` networks from schema 2 packs ([ADR 0038](adr/0038-inference-runtime-and-compact-architectures.md)), and a model can run in shadow mode, scored and recorded but unable to alert ([ADR 0037](adr/0037-feature-spec-pack-v2-and-shadow-mode.md)). The three shipped Nano models are perceptrons, and no GRU, TCN or autoencoder has been trained: the architectures are tested against numpy references on synthetic weights only. Three trained Nano models ship in [`sysora-trained`](../models/sysora-trained/README.md), with Lab evidence only, and no Predictor exists. An install from npm, a release tarball or the container image carries the pack from `0.1.0-alpha.3`, and a build from source has tier 0 only until a pack is installed. |
+| 3 | Conceptual. No Embed or Verifier model exists. The Hub exists behind a feature and runs no model. |
 | 4 | Conceptual. |
 
-The model observer, the pack and the `model.score` series are described in [observers.md](observers.md) and in [ADR 0007](adr/0007-models-and-detectors-as-observers.md).
+The model observer, the pack and the `model.score` series are described in [observers.md](observers.md) and in [ADR 0007](adr/0007-models-and-detectors-as-observers.md). The thresholds of a pack are fixed when it is made. An agent can optionally learn a limit per output on its own host and hold findings back until it has: [Calibrating a model per host](observers.md#calibrating-a-model-per-host). On the two recordings of real servers that were replayed it did not reduce the findings that matter, see [the replay study](evaluation.md#replaying-recordings-with-host-calibration), so the pack calibration stays the default.
+
+### Predictor
+
+The Predictor is the tier 2 model that would forecast a series, a failure or a time to an event. No Predictor exists. The first pack, `sysora-trained`, holds three Nano models that each return one score, and there is no trained Predictor to load.
+
+Three facts stand between the idea and a Predictor that ships:
+
+- **There is no place in the pack for how far ahead a score looks.** A schema 2 pack declares named outputs with thresholds and a calibration, and no horizon. A Predictor needs a field for it, or its output would be a score with no stated time, which cannot be shown as a time to a limit.
+- **The data do not support one yet.** The pilot in [the training plan](model-training-plan.md#why-a-plan-and-not-a-bigger-model) trained models of 6 KB to 3 MB on a 27.4 hour trace of one server, and the last value beat every one of them. That trace holds no exhaustion either.
+- **The statistical core is the bar.** What forecasts a series today is the core described in [observers.md](observers.md#the-forecasting-core), and the [forecast backtest](evaluation.md#forecast-backtest) measures where it works and where it fails: it beats the last value when there is a trend, and not when there is only a level. A Predictor has to beat the core and the last value on that backtest before it replaces either.
+
+`sysora predict` has no option for a model and shows nothing from a pack. `--method` chooses among the statistical trend models only.
 
 ### Host model budget: 100 MB
 
@@ -97,9 +109,9 @@ Everything except the Reasoner. You install once and get every small model. The 
 - **Tier 0** is code inside the agent binary.
 - **Tiers 1 and 2**, the Nano models and the Predictor, are Sysora's own weights: a few MB in total at the starting sizes (estimate). The first pack, `sysora-trained`, is 69 KiB. They are files in the host package, so the agent works offline on first start.
 - **Tier 3**, Embed and Verifier, ships with the Hub, so that monitored hosts do not carry it.
-- **Tier 4**, the Reasoner, is never bundled. You connect it, or pull it explicitly with `sysora models pull reasoner-4b` (see [distribution.md](distribution.md#connecting-the-reasoner)). Conceptual: that command does not exist. `sysora models` has `list`, `verify` and `install`, and `install` copies a pack from a directory that you provide.
+- **Tier 4**, the Reasoner, is never bundled. You connect it with a provider and a role binding (see [distribution.md](distribution.md#connecting-the-reasoner)). `sysora models pull reasoner-4b` is Conceptual: no registry holds a Reasoner, and it is not a pack. `sysora models` has `list`, `verify`, `install` and `pull`, `install` copies a pack from a directory that you provide, and [`pull`](cli.md#models-pull) fetches a pack in the Sysora format from a pinned source and verifies it before it installs it.
 - **Third-party models** are bundled only when their license allows redistribution, the Apache-2.0 §4 obligations are met in the package, and they have beaten a Sysora or statistical baseline in benchmarks. Otherwise they are pulled on demand.
-- Bundled weights are files inside the packages with a manifest of hashes, and `npm install` never runs a download. Anything that is pulled uses a **pinned revision and hash/signature verification**. See [distribution.md](distribution.md). The manifest of hashes is implemented: every model in a pack carries a SHA-256 digest that the agent checks before it reads a weight ([the model pack](observers.md#the-model-pack)). Pulling and signatures are Conceptual.
+- Bundled weights are files inside the packages with a manifest of hashes, and `npm install` never runs a download. Anything that is pulled uses a **pinned revision and hash/signature verification**. See [distribution.md](distribution.md). The manifest of hashes is implemented: every model in a pack carries a SHA-256 digest that the agent checks before it reads a weight ([the model pack](observers.md#the-model-pack)). Pulling a pack and the signature of its manifest are implemented on this branch, see [ADR 0043](adr/0043-distribution-trust.md), and have not been run against a real registry.
 - The only trained weights are the three Nano models of `sysora-trained`, which an install from npm, a release tarball or the container image carries from `0.1.0-alpha.3`. A build from source contains tier 0 only until a pack is installed.
 
 Why Sysora's own models for the host by default: no pretrained model exists for "predict memory exhaustion on this class of host", the models are tiny, they carry no third-party license obligations, and their parity with the training framework can be tested. The v0.1 packs test that parity with `safetensors` weights, not ONNX: a Python reference network and the Rust loader must agree within 1e-5 on a committed fixture pack (`crates/models/tests/python_contract.rs`).
@@ -165,7 +177,7 @@ These are not final architectures.
 
 - Export to **ONNX**; compare FP32 and INT8; verify parity with PyTorch.
 - Choose among Candle, tract and ONNX Runtime based on compatibility, footprint and benchmarks.
-- Decided for v0.1 packs: a dense network is exported as `safetensors` with `f32` tensors in the `torch.nn.Linear` layout, and the agent runs it with its own forward pass in Rust (`DenseNetwork`). This covers multilayer perceptrons only. ONNX, INT8 and other runtimes are Conceptual and need an ADR, decided by measurement.
+- Decided for v0.1 packs: a dense network is exported as `safetensors` with `f32` tensors in the `torch.nn.Linear` layout, and the agent runs it with its own forward pass in Rust (`DenseNetwork`). [ADR 0038](adr/0038-inference-runtime-and-compact-architectures.md) measured tract, Candle and ONNX Runtime against that forward pass on three small models and kept it, now with a GRU, a causal TCN and an autoencoder. `f16` weights are read and converted when loaded; ONNX files and INT8 are not built, and the ADR says why.
 - Adapt the local baseline with **robust statistics**. Do not indiscriminately train weights in production, and avoid learning failures as normal behavior.
 
 ## Model family
@@ -183,7 +195,7 @@ Techniques to explore **only when there is a measurable hypothesis**: continued 
 
 ## Training the Reasoner
 
-Conceptual. No code trains a language model and no dataset exists in the repository. `ml/` holds the Python tooling that builds and verifies model packs, defines the contract with the Rust loader and trains the small perceptrons of the observers ([ml/README.md](../ml/README.md), [training a model](training.md)). The Lab scripts inject a few faults on one host. Training the Reasoner builds on this in later milestones.
+Partly built, and no language model has been trained. The data and training pipelines exist and are tested on tiny synthetic data ([lm-training.md](lm-training.md), [datasets.md](datasets.md), [ADR 0039](adr/0039-dataset-cards-trajectories-and-training-pipelines.md)): trajectory files, redaction, gates, a split without leaks, entry points for SFT, QLoRA, distillation and preference optimization, evaluation by execution and a GGUF export plan. The torch code has never run, nothing ran on a GPU, and no trajectory dataset exists in the repository. The general model is the owner's own work. `ml/` holds the Python tooling that builds and verifies model packs, defines the contract with the Rust loader and trains the small perceptrons of the observers ([ml/README.md](../ml/README.md), [training a model](training.md)). The Lab scripts inject a few faults on one host. Training the Reasoner builds on this in later milestones.
 
 ### Base model candidates (license reviewed, see [third-party-models.md](third-party-models.md))
 
@@ -248,7 +260,7 @@ Utilization traces do not necessarily contain labeled failures. Generate your ow
 
 ## Sysora Lab
 
-Partly built. Two scripts, `scripts/lab-run.sh` and `scripts/lab-campaign.sh`, inject four faults on the machine they run on, `cpu-burn`, `memory-cgroup`, `memory-leak` and `io-saturation`, record the run and write its fault timeline ([making a run](evaluation.md#making-a-run)). The isolated environment below and the rest of its faults are Conceptual.
+Partly built. The runner `sysora-lab` injects the faults of a catalog of 22, 20 of which run on a laptop, on a host that an operator marked as disposable, records each run and writes its fault timeline ([the Bench](bench.md)). Two older scripts, `scripts/lab-run.sh` and `scripts/lab-campaign.sh`, inject four faults ([making a run](evaluation.md#making-a-run)). The isolated environments below are Conceptual.
 
 An isolated, reproducible environment that generates controlled load and faults: memory leak, disk/inodes exhaustion, degradation, deadlocks, crashes, regressions and latency.
 

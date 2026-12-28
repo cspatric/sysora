@@ -124,7 +124,7 @@ Their own dependencies were not reviewed.
 
 ### Pull on demand (the default)
 
-Conceptual: `sysora models pull` does not exist yet. `sysora models pull <name>` is to download the weights from the **original repository**, at a **pinned revision**, and verify their hash (see [distribution.md](distribution.md)). Sysora's own repository then contains only the model identifier, revision, expected hashes and license metadata, and never the weights.
+`sysora models pull hf:<owner>/<name> --revision <commit>` downloads a pack from a repository at a **pinned revision** and verifies its signature or the digest of its manifest and the hash of every file before it installs anything, see [`models pull`](cli.md#models-pull) and [ADR 0043](adr/0043-distribution-trust.md). It needs a build with the `registry-http` option, and it expects a pack in the Sysora format (`manifest.toml` and safetensors files), not an arbitrary repository of weights: a third-party model must first be converted and signed by someone who then publishes the key. It has never been run against Hugging Face. **Verify.** Sysora's own repository then contains only the model identifier, revision, expected hashes and license metadata, and never the weights.
 
 - Sysora does not redistribute the weights, so Apache-2.0 §4 obligations stay with whoever redistributes.
 - `sysora models list` should show each model's license and source so users know what they are running.

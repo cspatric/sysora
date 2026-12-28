@@ -1,0 +1,535 @@
+{
+  "chat": {
+    "exchanges": [
+      {
+        "expect": {
+          "method": "POST",
+          "path": "/api/chat",
+          "headers": {
+            "content-type": "application/json"
+          },
+          "headers_present": [
+            "authorization"
+          ],
+          "json": {
+            "model": "${MODEL}",
+            "stream": false,
+            "messages": [
+              {
+                "role": "system",
+                "content": "You observe hosts."
+              },
+              {
+                "role": "user",
+                "content": "How full is the disk?"
+              }
+            ]
+          }
+        },
+        "reply": {
+          "json": {
+            "model": "${MODEL}",
+            "created_at": "2025-01-01T12:00:00.000000Z",
+            "message": {
+              "role": "assistant",
+              "content": "The disk is 91% full."
+            },
+            "done_reason": "stop",
+            "done": true,
+            "total_duration": 1000000000,
+            "load_duration": 10000000,
+            "prompt_eval_count": 11,
+            "prompt_eval_duration": 100000000,
+            "eval_count": 7,
+            "eval_duration": 200000000
+          }
+        }
+      }
+    ]
+  },
+  "tool_call": {
+    "exchanges": [
+      {
+        "expect": {
+          "method": "POST",
+          "path": "/api/chat",
+          "headers": {
+            "content-type": "application/json"
+          },
+          "headers_present": [
+            "authorization"
+          ],
+          "json": {
+            "model": "${MODEL}",
+            "stream": false,
+            "messages": [
+              {
+                "role": "system",
+                "content": "You observe hosts."
+              },
+              {
+                "role": "user",
+                "content": "How full is the disk?"
+              }
+            ],
+            "tools": [
+              {
+                "type": "function",
+                "function": {
+                  "name": "lookup_usage",
+                  "description": "Return the disk usage of a path",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "path": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "path"
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "reply": {
+          "json": {
+            "model": "${MODEL}",
+            "created_at": "2025-01-01T12:00:00.000000Z",
+            "message": {
+              "role": "assistant",
+              "content": "",
+              "tool_calls": [
+                {
+                  "function": {
+                    "name": "lookup_usage",
+                    "arguments": {
+                      "path": "/var"
+                    }
+                  }
+                }
+              ]
+            },
+            "done_reason": "stop",
+            "done": true,
+            "total_duration": 1000000000,
+            "load_duration": 10000000,
+            "prompt_eval_count": 52,
+            "prompt_eval_duration": 100000000,
+            "eval_count": 14,
+            "eval_duration": 200000000
+          }
+        }
+      }
+    ]
+  },
+  "tool_result": {
+    "exchanges": [
+      {
+        "expect": {
+          "method": "POST",
+          "path": "/api/chat",
+          "headers": {
+            "content-type": "application/json"
+          },
+          "headers_present": [
+            "authorization"
+          ],
+          "json": {
+            "model": "${MODEL}",
+            "stream": false,
+            "messages": [
+              {
+                "role": "system",
+                "content": "You observe hosts."
+              },
+              {
+                "role": "user",
+                "content": "How full is the disk?"
+              },
+              {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                  {
+                    "function": {
+                      "name": "lookup_usage",
+                      "arguments": {
+                        "path": "/var"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "role": "tool",
+                "tool_name": "lookup_usage",
+                "content": "91% used"
+              }
+            ],
+            "tools": [
+              {
+                "type": "function",
+                "function": {
+                  "name": "lookup_usage",
+                  "description": "Return the disk usage of a path",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "path": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "path"
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "reply": {
+          "json": {
+            "model": "${MODEL}",
+            "created_at": "2025-01-01T12:00:00.000000Z",
+            "message": {
+              "role": "assistant",
+              "content": "The disk is 91% full."
+            },
+            "done_reason": "stop",
+            "done": true,
+            "total_duration": 1000000000,
+            "load_duration": 10000000,
+            "prompt_eval_count": 11,
+            "prompt_eval_duration": 100000000,
+            "eval_count": 7,
+            "eval_duration": 200000000
+          }
+        }
+      }
+    ]
+  },
+  "stream_text": {
+    "exchanges": [
+      {
+        "expect": {
+          "method": "POST",
+          "path": "/api/chat",
+          "headers": {
+            "content-type": "application/json"
+          },
+          "headers_present": [
+            "authorization"
+          ],
+          "json": {
+            "model": "${MODEL}",
+            "stream": true,
+            "messages": [
+              {
+                "role": "system",
+                "content": "You observe hosts."
+              },
+              {
+                "role": "user",
+                "content": "How full is the disk?"
+              }
+            ]
+          }
+        },
+        "reply": {
+          "ndjson": [
+            {
+              "model": "${MODEL}",
+              "created_at": "2025-01-01T12:00:00.000000Z",
+              "message": {
+                "role": "assistant",
+                "content": "The disk "
+              },
+              "done": false
+            },
+            {
+              "model": "${MODEL}",
+              "created_at": "2025-01-01T12:00:00.000000Z",
+              "message": {
+                "role": "assistant",
+                "content": "is 91% full."
+              },
+              "done": false
+            },
+            {
+              "model": "${MODEL}",
+              "created_at": "2025-01-01T12:00:00.000000Z",
+              "message": {
+                "role": "assistant",
+                "content": ""
+              },
+              "done_reason": "stop",
+              "done": true,
+              "total_duration": 1000000000,
+              "load_duration": 10000000,
+              "prompt_eval_count": 11,
+              "prompt_eval_duration": 100000000,
+              "eval_count": 7,
+              "eval_duration": 200000000
+            }
+          ],
+          "chunk_bytes": 20,
+          "pause_millis": 1
+        }
+      }
+    ]
+  },
+  "stream_tool_call": {
+    "exchanges": [
+      {
+        "expect": {
+          "method": "POST",
+          "path": "/api/chat",
+          "headers": {
+            "content-type": "application/json"
+          },
+          "headers_present": [
+            "authorization"
+          ],
+          "json": {
+            "model": "${MODEL}",
+            "stream": true,
+            "tools": [
+              {
+                "type": "function",
+                "function": {
+                  "name": "lookup_usage",
+                  "description": "Return the disk usage of a path",
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "path": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "path"
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "reply": {
+          "ndjson": [
+            {
+              "model": "${MODEL}",
+              "created_at": "2025-01-01T12:00:00.000000Z",
+              "message": {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                  {
+                    "function": {
+                      "name": "lookup_usage",
+                      "arguments": {
+                        "path": "/var"
+                      }
+                    }
+                  }
+                ]
+              },
+              "done": false
+            },
+            {
+              "model": "${MODEL}",
+              "created_at": "2025-01-01T12:00:00.000000Z",
+              "message": {
+                "role": "assistant",
+                "content": ""
+              },
+              "done_reason": "stop",
+              "done": true,
+              "total_duration": 1000000000,
+              "load_duration": 10000000,
+              "prompt_eval_count": 52,
+              "prompt_eval_duration": 100000000,
+              "eval_count": 14,
+              "eval_duration": 200000000
+            }
+          ],
+          "chunk_bytes": 30,
+          "pause_millis": 1
+        }
+      }
+    ]
+  },
+  "err_401": {
+    "exchanges": [
+      {
+        "expect": {
+          "method": "POST"
+        },
+        "reply": {
+          "status": 401,
+          "json": {
+            "error": "unauthorized"
+          }
+        }
+      }
+    ]
+  },
+  "err_404": {
+    "exchanges": [
+      {
+        "expect": {
+          "method": "POST"
+        },
+        "reply": {
+          "status": 404,
+          "json": {
+            "error": "model \"contract-model\" not found, try pulling it first"
+          }
+        }
+      }
+    ]
+  },
+  "err_429": {
+    "exchanges": [
+      {
+        "expect": {
+          "method": "POST"
+        },
+        "reply": {
+          "status": 429,
+          "headers": {
+            "retry-after": "2"
+          },
+          "json": {
+            "error": "too many requests"
+          }
+        }
+      }
+    ]
+  },
+  "err_400_context": {
+    "exchanges": [
+      {
+        "expect": {
+          "method": "POST"
+        },
+        "reply": {
+          "status": 400,
+          "json": {
+            "error": "context length exceeded: the prompt has 9000 tokens and the limit is 8192 tokens"
+          }
+        }
+      }
+    ]
+  },
+  "err_500": {
+    "exchanges": [
+      {
+        "expect": {
+          "method": "POST"
+        },
+        "reply": {
+          "status": 500,
+          "json": {
+            "error": "llama runner process has terminated: exit status 2"
+          }
+        }
+      }
+    ]
+  },
+  "err_400_echo": {
+    "exchanges": [
+      {
+        "expect": {
+          "method": "POST"
+        },
+        "reply": {
+          "status": 400,
+          "json": {
+            "error": "invalid authorization header: ${KEY}"
+          }
+        }
+      }
+    ]
+  },
+  "health": {
+    "exchanges": [
+      {
+        "expect": {
+          "method": "GET",
+          "path": "/api/tags",
+          "headers_present": [
+            "authorization"
+          ]
+        },
+        "reply": {
+          "json": {
+            "models": [
+              {
+                "name": "${MODEL}:latest",
+                "model": "${MODEL}:latest",
+                "modified_at": "2025-01-01T12:00:00Z",
+                "size": 2019393189,
+                "digest": "a80c4f17acd55265feec403c7aef86be0c25983ab279d83f3bcd3abbcb5b8b72",
+                "details": {
+                  "parent_model": "",
+                  "format": "gguf",
+                  "family": "llama",
+                  "families": [
+                    "llama"
+                  ],
+                  "parameter_size": "3.2B",
+                  "quantization_level": "Q4_K_M"
+                }
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "discovery": {
+    "exchanges": [
+      {
+        "expect": {
+          "method": "POST",
+          "path": "/api/show",
+          "headers": {
+            "content-type": "application/json"
+          },
+          "headers_present": [
+            "authorization"
+          ],
+          "json": {
+            "model": "${MODEL}"
+          }
+        },
+        "reply": {
+          "json": {
+            "modelfile": "FROM contract-model",
+            "parameters": "num_ctx 8192\nstop \"<|eot_id|>\"",
+            "template": "{{ .Prompt }}",
+            "details": {
+              "format": "gguf",
+              "family": "llama",
+              "parameter_size": "3.2B",
+              "quantization_level": "Q4_K_M"
+            },
+            "model_info": {
+              "general.architecture": "llama",
+              "llama.context_length": 131072
+            },
+            "capabilities": [
+              "completion",
+              "tools"
+            ]
+          }
+        }
+      }
+    ]
+  }
+}

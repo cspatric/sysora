@@ -147,6 +147,14 @@ The command adds a warning in these cases:
 - the validation or the test split has fewer than five events, so the detection rate rests on very few cases;
 - the model does not beat the better baseline on the test split by 0.01 of AUC.
 
+## What the pipeline does not train
+
+`sysora-ml train` trains perceptrons on windows of one length. The agent can now run a GRU, a causal TCN and an autoencoder ([ADR 0038](adr/0038-inference-runtime-and-compact-architectures.md)) and read features beyond a window ([features.md](features.md)), and `sysora-ml` holds numpy reference forward passes and a writer of schema 2 packs for them, with calibration (`Calibration`, `fit_percentile`) that turns raw outputs into scores from the distribution of a host. Nothing trains those architectures yet, and no trained model of them exists:
+
+- The behavioral encoder, per-host adaptation (statistical calibration against fine-tuning a head, the experiment E7 of the [research plan](research-plan.md)) and `sysora-ml export` with a model card made from a run are not built.
+- The percentile calibration is a function and a table in a pack. No run fitted one on a host, so whether it cuts false alarms is not measured, and the acceptance rule of E7 has not been applied to anything.
+- The datasets that such training needs would carry a [card](datasets.md), and none was written for the Lab traces.
+
 ## What the pipeline does not show
 
 - **A different pace is refused, not adapted.** A model trained at one second sees a different signal at ten. The pack records `interval_ms` and the agent rejects the model when `agent.interval` is another number of milliseconds, so a pack trained on one second lab traces does not load on an agent that samples every ten seconds. Nothing resamples the data: to use a model at another interval, record traces at that interval and train again. An agent built before the key existed ignores it and loads the model.

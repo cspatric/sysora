@@ -1,8 +1,9 @@
 use std::mem::size_of;
 
-use safetensors::{Dtype, SafeTensors};
+use safetensors::SafeTensors;
 
-use crate::weights::{decode_f32, expect_shape};
+use crate::arch::{Precision, decode_tensor};
+use crate::weights::expect_shape;
 use crate::{Activation, LayerProblem, Model, ModelError, WeightsError};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -95,6 +96,17 @@ impl DenseNetwork {
             return Err(WeightsError::NoActivations);
         }
         let tensors = SafeTensors::deserialize(bytes)?;
+        Self::from_tensors(&tensors, activations, Precision::F32)
+    }
+
+    pub fn from_tensors(
+        tensors: &SafeTensors<'_>,
+        activations: &[Activation],
+        precision: Precision,
+    ) -> Result<Self, WeightsError> {
+        if activations.is_empty() {
+            return Err(WeightsError::NoActivations);
+        }
         let mut layers = Vec::with_capacity(activations.len());
         for (index, activation) in activations.iter().enumerate() {
             let weight_name = format!("layers.{index}.weight");
@@ -105,14 +117,6 @@ impl DenseNetwork {
             let bias = tensors
                 .tensor(&bias_name)
                 .map_err(|_| WeightsError::MissingTensor { name: bias_name.clone() })?;
-            for (name, view) in [(&weight_name, &weight), (&bias_name, &bias)] {
-                if view.dtype() != Dtype::F32 {
-                    return Err(WeightsError::Dtype {
-                        name: name.clone(),
-                        found: format!("{:?}", view.dtype()),
-                    });
-                }
-            }
             let &[outputs, inputs] = weight.shape() else {
                 return Err(WeightsError::NotMatrix {
                     name: weight_name,
@@ -122,8 +126,8 @@ impl DenseNetwork {
             expect_shape(&bias_name, bias.shape(), &[outputs])?;
             let layer = DenseLayer::new(
                 inputs,
-                decode_f32(weight.data()),
-                decode_f32(bias.data()),
+                decode_tensor(&weight_name, &weight, precision)?,
+                decode_tensor(&bias_name, &bias, precision)?,
                 *activation,
             )
             .map_err(|problem| ModelError::Layer { layer: index, problem })?;

@@ -1,0 +1,16 @@
+schema = 1
+id = "cpu-runaway"
+description = "A group of busy threads fills every core in one user-level cgroup scope"
+mechanism = "cpu_saturation"
+domains = ["cpu"]
+workloads = ["cpu"]
+minimum_fault_seconds = 20
+
+[tolerance]
+before_seconds = 15
+after_seconds = 60
+
+[inject]
+kind = "cpu-burn"
+threads_per_cpu = 2
+nice = 10

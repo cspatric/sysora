@@ -1,0 +1,28 @@
+[package]
+name = "sysora-audit"
+description = "A tamper-evident audit trail: a hash-chained, keyed log in verifiable segments"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish.workspace = true
+readme = "README.md"
+
+[dependencies]
+hmac.workspace = true
+rustix = { workspace = true, features = ["process", "rand"] }
+serde.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
+sha2.workspace = true
+sysora-telemetry.workspace = true
+thiserror.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

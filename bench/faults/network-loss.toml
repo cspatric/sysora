@@ -1,0 +1,15 @@
+schema = 1
+id = "network-loss"
+description = "Random packet loss on the loopback interface of a private network namespace"
+mechanism = "network_loss"
+domains = ["network"]
+workloads = ["web"]
+minimum_fault_seconds = 25
+
+[tolerance]
+before_seconds = 15
+after_seconds = 90
+
+[inject]
+kind = "network-loss"
+percent = 10.0

@@ -25,7 +25,7 @@ fn a_custom_observer_runs_beside_the_built_in_ones() {
         .iter()
         .find_map(|record| match record {
             Record::Finding { finding, .. } => Some(finding),
-            Record::Incident { .. } => None,
+            Record::Incident { .. } | Record::Shadow { .. } => None,
         })
         .unwrap();
     assert_eq!(finding.observer, "canary");
@@ -51,7 +51,7 @@ fn findings_of_a_custom_observer_open_incidents_like_any_other() {
     agent.tick(at(0));
     let opened = sink.records().into_iter().find_map(|record| match record {
         Record::Incident { event, .. } => Some(event),
-        Record::Finding { .. } => None,
+        Record::Finding { .. } | Record::Shadow { .. } => None,
     });
     let event = opened.unwrap();
     assert_eq!(event.change, IncidentChange::Opened);

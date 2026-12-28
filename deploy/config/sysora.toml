@@ -15,6 +15,10 @@ path = "/var/log/sysora/records.jsonl"
 max_bytes = 33554432
 keep = 5
 
+[store.baselines]
+enabled = true
+path = "/var/lib/sysora/baselines.bin"
+
 [status]
 enabled = true
 path = "/run/sysora/status.json"

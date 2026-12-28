@@ -1,0 +1,72 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: sysora-hub
+  namespace: sysora-hub
+  labels:
+    app.kubernetes.io/name: sysora-hub
+    app.kubernetes.io/component: hub
+    app.kubernetes.io/part-of: sysora
+spec:
+  replicas: 1
+  serviceName: sysora-hub
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: sysora-hub
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: sysora-hub
+        app.kubernetes.io/component: hub
+        app.kubernetes.io/part-of: sysora
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: hub
+          image: ghcr.io/cspatric/sysora-hub:0.1.0-alpha.3
+          args: ["hub", "start", "--hub-config", "/etc/sysora-hub/hub.toml"]
+          ports:
+            - name: agents
+              containerPort: 7443
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 1Gi
+          volumeMounts:
+            - name: config
+              mountPath: /etc/sysora-hub
+              readOnly: true
+            - name: data
+              mountPath: /var/lib/sysora-hub
+            - name: run
+              mountPath: /run/sysora-hub
+      volumes:
+        - name: config
+          configMap:
+            name: sysora-hub-config
+        - name: run
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 10Gi

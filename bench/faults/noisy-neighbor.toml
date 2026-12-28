@@ -1,0 +1,16 @@
+schema = 1
+id = "noisy-neighbor"
+description = "A CPU hog pinned to the same core as a latency-sensitive scope"
+mechanism = "noisy_neighbor"
+domains = ["cpu", "container"]
+workloads = ["cpu"]
+minimum_fault_seconds = 20
+
+[tolerance]
+before_seconds = 15
+after_seconds = 60
+
+[inject]
+kind = "noisy-neighbor"
+victim_threads = 2
+hog_threads = 4

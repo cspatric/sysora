@@ -8,6 +8,8 @@ macro_rules! define_metrics {
     };
 }
 
+pub(crate) use define_metrics;
+
 define_metrics! {
     MEM_TOTAL_BYTES = gauge("mem.total_bytes", Bytes);
     MEM_AVAILABLE_BYTES = gauge("mem.available_bytes", Bytes);
@@ -98,6 +100,26 @@ define_metrics! {
     CGROUP_PIDS_USED_PERCENT = gauge("cgroup.pids_used_percent", Percent);
     CGROUP_PRESSURE_SOME_AVG10 = gauge("cgroup.pressure_some_avg10", Percent);
     CGROUP_PRESSURE_FULL_AVG10 = gauge("cgroup.pressure_full_avg10", Percent);
+    CGROUP_PRESSURE_SOME_STALL_PERCENT = gauge("cgroup.pressure_some_stall_percent", Percent);
+    CGROUP_PRESSURE_FULL_STALL_PERCENT = gauge("cgroup.pressure_full_stall_percent", Percent);
+    CGROUP_MEMORY_HIGH_EVENTS_TOTAL = counter("cgroup.memory_high_events_total", Count);
+    CGROUP_PIDS_LIMIT_HITS_TOTAL = counter("cgroup.pids_limit_hits_total", Count);
+    CGROUP_IO_READ_BYTES_PER_SECOND = gauge("cgroup.io_read_bytes_per_second", BytesPerSecond);
+    CGROUP_IO_WRITE_BYTES_PER_SECOND = gauge("cgroup.io_write_bytes_per_second", BytesPerSecond);
+
+    PROCESS_CPU_CORES = gauge("process.cpu_cores", Cores);
+    PROCESS_MEMORY_RSS_BYTES = gauge("process.memory_rss_bytes", Bytes);
+    PROCESS_MEMORY_PSS_BYTES = gauge("process.memory_pss_bytes", Bytes);
+    PROCESS_MEMORY_GROWTH_BYTES_PER_SECOND =
+        gauge("process.memory_growth_bytes_per_second", BytesPerSecond);
+    PROCESS_IO_READ_BYTES_PER_SECOND = gauge("process.io_read_bytes_per_second", BytesPerSecond);
+    PROCESS_IO_WRITE_BYTES_PER_SECOND = gauge("process.io_write_bytes_per_second", BytesPerSecond);
+    PROCESS_OPEN_FILES = gauge("process.open_files", Count);
+    PROCESS_THREADS = gauge("process.threads", Count);
+    PROCESS_COUNT = gauge("process.count", Count);
+    PROCESS_SCAN_COVERAGE_PERCENT = gauge("process.scan_coverage_percent", Percent);
+    PROCESS_SCAN_DURATION_SECONDS = gauge("process.scan_duration_seconds", Seconds);
+    PROCESS_SCAN_READS = gauge("process.scan_reads", Count);
 
     AGENT_MEMORY_RSS_BYTES = gauge("agent.memory_rss_bytes", Bytes);
     AGENT_CPU_PERCENT = gauge("agent.cpu_percent", Percent);
@@ -111,70 +133,12 @@ pub fn catalog() -> &'static [Metric] {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
-
-    use sysora_telemetry::{Metric, MetricKind, Unit};
-
     use super::catalog;
-
-    fn is_first_segment(segment: &str) -> bool {
-        let mut characters = segment.chars();
-        characters.next().is_some_and(|first| first.is_ascii_lowercase())
-            && characters.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
-    }
-
-    fn is_later_segment(segment: &str) -> bool {
-        !segment.is_empty()
-            && segment.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
-    }
+    use crate::testing::assert_catalog_conventions;
 
     #[test]
-    fn names_are_unique() {
-        let names: BTreeSet<&str> = catalog().iter().map(Metric::name).collect();
-        assert_eq!(names.len(), catalog().len());
-    }
-
-    #[test]
-    fn names_are_dotted_lower_snake_case() {
-        for metric in catalog() {
-            let mut segments = metric.name().split('.');
-            let first = segments.next().unwrap();
-            let rest: Vec<&str> = segments.collect();
-            assert!(is_first_segment(first), "{}", metric.name());
-            assert!(!rest.is_empty(), "{}", metric.name());
-            assert!(rest.iter().all(|segment| is_later_segment(segment)), "{}", metric.name());
-        }
-    }
-
-    #[test]
-    fn units_follow_the_name_suffix() {
-        for metric in catalog() {
-            let name = metric.name();
-            let expected = if name.ends_with("_bytes_per_second") {
-                Some(Unit::BytesPerSecond)
-            } else if name.ends_with("_per_second") {
-                Some(Unit::CountPerSecond)
-            } else if name.ends_with("_bytes") {
-                Some(Unit::Bytes)
-            } else if name.ends_with("_percent") {
-                Some(Unit::Percent)
-            } else if name.ends_with("_seconds") {
-                Some(Unit::Seconds)
-            } else {
-                None
-            };
-            if let Some(unit) = expected {
-                assert_eq!(metric.unit(), unit, "{name}");
-            }
-        }
-    }
-
-    #[test]
-    fn only_counters_end_in_total() {
-        for metric in catalog() {
-            let is_total = metric.name().ends_with("_total");
-            assert_eq!(metric.kind() == MetricKind::Counter, is_total, "{}", metric.name());
-        }
+    fn the_catalog_follows_the_naming_conventions() {
+        assert_catalog_conventions(catalog());
     }
 
     #[test]

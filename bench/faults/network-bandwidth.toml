@@ -1,0 +1,15 @@
+schema = 1
+id = "network-bandwidth"
+description = "A bandwidth cap on the loopback interface of a private network namespace"
+mechanism = "network_bandwidth_cap"
+domains = ["network"]
+workloads = ["web"]
+minimum_fault_seconds = 25
+
+[tolerance]
+before_seconds = 15
+after_seconds = 90
+
+[inject]
+kind = "network-bandwidth"
+kilobits_per_second = 64

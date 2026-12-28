@@ -1,0 +1,94 @@
+version = 1
+
+[roles.diagnoser]
+ceiling = "read"
+autonomy = "observe"
+max_sensitivity = "identifying"
+
+[roles.planner]
+ceiling = "simulate"
+autonomy = "propose"
+max_sensitivity = "identifying"
+
+[roles.operator]
+ceiling = "write-host"
+autonomy = "approve"
+max_sensitivity = "restricted"
+
+[roles.steward]
+ceiling = "write-host"
+autonomy = "autonomous-within-policy"
+max_sensitivity = "identifying"
+
+[roles.dormant]
+ceiling = "read"
+autonomy = "off"
+
+[[deny]]
+id = "no-system-secrets"
+tool = "*"
+arguments.path = { path_prefix = ["/etc/shadow", "/root"] }
+note = "keys and password hashes stay out of reach of every role"
+
+[[deny]]
+id = "no-terminate-at-noon"
+roles = ["steward"]
+tool = "action.terminate_process"
+windows = [{ days = ["mon", "tue", "wed", "thu", "fri"], from = "12:00", to = "13:00" }]
+
+[[allow]]
+id = "read-series"
+roles = ["diagnoser", "planner", "operator", "steward"]
+tool = "evidence.series"
+expires = 2027-06-30T00:00:00Z
+arguments.series = { one_of = ["mem.used_percent", "cpu.usage_percent"] }
+arguments.seconds = { min = 1, max = 3600 }
+rate = { calls = 5, per = "1m" }
+
+[[allow]]
+id = "read-incidents"
+roles = ["diagnoser", "operator"]
+tool = "incidents.*"
+expires = 2027-06-30T00:00:00Z
+unlisted_arguments = "allow"
+
+[[allow]]
+id = "read-files"
+roles = ["diagnoser"]
+tool = "files.read"
+expires = 2027-06-30T00:00:00Z
+arguments.path = { path_prefix = ["/var/lib/sysora", "/var/log"] }
+
+[[allow]]
+id = "auto-memory-high"
+roles = ["steward"]
+tool = "action.memory_high"
+expires = 2027-06-30T00:00:00Z
+approval = "never"
+windows = [{ days = ["sat", "sun"], from = "02:00", to = "05:00" }]
+arguments.bytes = { min = 1048576, max = 17179869184 }
+arguments.cgroup = { path_prefix = ["/sys/fs/cgroup/system.slice"] }
+
+[[allow]]
+id = "approved-memory-high"
+roles = ["steward", "operator"]
+tool = "action.memory_high"
+expires = 2027-06-30T00:00:00Z
+arguments.bytes = { min = 1048576, max = 17179869184 }
+arguments.cgroup = { path_prefix = ["/sys/fs/cgroup/system.slice"] }
+
+[[allow]]
+id = "dry-run-actions"
+roles = ["planner", "operator", "steward"]
+tool = "plan.*"
+expires = 2027-06-30T00:00:00Z
+unlisted_arguments = "allow"
+
+[[allow]]
+id = "terminate-with-approval"
+roles = ["operator"]
+tool = "action.terminate_process"
+expires = 2027-06-30T00:00:00Z
+approval = "always"
+unlisted_arguments = "allow"
+note = "a person approves every termination"

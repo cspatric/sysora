@@ -1,0 +1,16 @@
+schema = 1
+id = "oom-kill"
+description = "A process allocates past the memory limit of its cgroup scope and the kernel kills it"
+mechanism = "oom_kill"
+domains = ["memory", "container"]
+workloads = ["memory"]
+minimum_fault_seconds = 15
+
+[tolerance]
+before_seconds = 15
+after_seconds = 90
+
+[inject]
+kind = "oom-kill"
+limit_mib = 128
+allocate_mib = 512

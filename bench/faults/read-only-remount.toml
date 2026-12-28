@@ -1,0 +1,15 @@
+schema = 1
+id = "read-only-remount"
+description = "A writer's tmpfs is remounted read-only, so its writes fail"
+mechanism = "read_only_remount"
+domains = ["storage"]
+workloads = ["disk"]
+minimum_fault_seconds = 20
+
+[tolerance]
+before_seconds = 15
+after_seconds = 90
+
+[inject]
+kind = "read-only-remount"
+size_mib = 64

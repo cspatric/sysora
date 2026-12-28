@@ -1,0 +1,37 @@
+abi <abi/3.0>,
+
+#include <tunables/global>
+
+profile sysora /usr/bin/sysora flags=(attach_disconnected) {
+  #include <abstractions/base>
+
+  deny capability,
+  deny network inet,
+  deny network inet6,
+  deny network raw,
+  deny network packet,
+  deny ptrace,
+  deny mount,
+  deny umount,
+  deny pivot_root,
+  deny /proc/sys/** w,
+  deny /sys/** w,
+  deny /proc/*/mem rw,
+
+  network unix stream,
+
+  /usr/bin/sysora mr,
+  /etc/sysora/** r,
+  /usr/share/sysora/models/** r,
+
+  /proc/ r,
+  /proc/** r,
+  /sys/** r,
+  /host/proc/** r,
+  /host/sys/** r,
+
+  owner /var/lib/sysora/** rwk,
+  owner /var/log/sysora/** rwk,
+  owner /run/sysora/** rwk,
+  owner /run/sysora/ rw,
+}

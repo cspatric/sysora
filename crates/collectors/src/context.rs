@@ -1,13 +1,14 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::mem;
 use std::time::Duration;
 
+use sysora_graph::Scan;
 use sysora_host::HostPaths;
 use sysora_telemetry::{
     CapabilityState, GapReason, Labels, Metric, Reason, Sample, SeriesKey, Timestamp,
 };
 
-use crate::{CollectError, Step};
+use crate::{CollectError, HostEvent, Step};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Note {
@@ -19,6 +20,7 @@ pub enum Note {
 #[derive(Debug, Default)]
 pub struct Notes {
     entries: RefCell<Vec<Note>>,
+    capped: Cell<usize>,
 }
 
 impl Notes {
@@ -40,6 +42,14 @@ impl Notes {
         self.entries.borrow_mut().push(Note::Degrade(reason));
     }
 
+    pub fn capped(&self, not_measured: usize) {
+        self.capped.set(self.capped.get().saturating_add(not_measured));
+    }
+
+    pub fn take_capped(&self) -> usize {
+        self.capped.replace(0)
+    }
+
     pub fn is_empty(&self) -> bool {
         self.entries.borrow().is_empty()
     }
@@ -47,6 +57,15 @@ impl Notes {
     pub fn take(&self) -> Vec<Note> {
         mem::take(&mut *self.entries.borrow_mut())
     }
+
+    pub(crate) fn push(&self, note: Note) {
+        self.entries.borrow_mut().push(note);
+    }
+}
+
+#[derive(Debug, Default)]
+struct Observations {
+    scans: RefCell<Vec<Scan>>,
 }
 
 #[derive(Debug)]
@@ -55,11 +74,18 @@ pub struct CollectContext<'a> {
     pub at: Timestamp,
     pub elapsed: Duration,
     notes: Notes,
+    observations: Observations,
 }
 
 impl<'a> CollectContext<'a> {
     pub fn new(paths: &'a HostPaths, at: Timestamp) -> Self {
-        Self { paths, at, elapsed: Duration::ZERO, notes: Notes::new() }
+        Self {
+            paths,
+            at,
+            elapsed: Duration::ZERO,
+            notes: Notes::new(),
+            observations: Observations::default(),
+        }
     }
 
     #[must_use]
@@ -70,6 +96,14 @@ impl<'a> CollectContext<'a> {
 
     pub fn notes(&self) -> &Notes {
         &self.notes
+    }
+
+    pub fn observe(&self, scan: Scan) {
+        self.observations.scans.borrow_mut().push(scan);
+    }
+
+    pub fn take_scans(&self) -> Vec<Scan> {
+        mem::take(&mut *self.observations.scans.borrow_mut())
     }
 
     pub fn settle<T>(&self, metric: &Metric, labels: &Labels, step: Step<T>) -> Option<T> {
@@ -84,6 +118,10 @@ pub trait Collector: Send {
     fn name(&self) -> &'static str;
 
     fn collect(&mut self, context: &CollectContext<'_>) -> Result<Vec<Sample>, CollectError>;
+
+    fn take_events(&mut self) -> Vec<HostEvent> {
+        Vec::new()
+    }
 }
 
 #[cfg(test)]
@@ -121,6 +159,44 @@ mod tests {
         );
         assert!(notes.is_empty());
         assert_eq!(notes.take(), []);
+    }
+
+    #[test]
+    fn items_left_out_by_a_cap_are_counted_apart_from_the_notes_and_taken_once() {
+        let notes = Notes::new();
+        assert_eq!(notes.take_capped(), 0);
+        notes.capped(3);
+        notes.capped(2);
+        assert!(notes.is_empty());
+        assert_eq!(notes.take_capped(), 5);
+        assert_eq!(notes.take_capped(), 0);
+    }
+
+    #[test]
+    fn observed_scans_are_taken_once_in_the_order_they_were_made() {
+        use sysora_graph::{CgroupScan, Completeness, Scan};
+        let paths = HostPaths::system();
+        let context = CollectContext::new(&paths, Timestamp::EPOCH);
+        assert_eq!(context.take_scans().len(), 0);
+        for second in [1, 2] {
+            context.observe(Scan::Cgroups(CgroupScan {
+                at: Timestamp::from_unix_millis(second * 1_000),
+                completeness: Completeness::Complete,
+                records: Vec::new(),
+            }));
+        }
+        let taken = context.take_scans();
+        assert_eq!(taken.len(), 2);
+        assert_eq!(taken[0].at(), Timestamp::from_unix_millis(1_000));
+        assert_eq!(taken[1].at(), Timestamp::from_unix_millis(2_000));
+        assert_eq!(context.take_scans().len(), 0);
+    }
+
+    #[test]
+    fn a_pushed_note_is_taken_like_any_other() {
+        let notes = Notes::new();
+        notes.push(Note::Degrade(Reason::new(ReasonCode::Limited, "capped")));
+        assert_eq!(notes.take(), [Note::Degrade(Reason::new(ReasonCode::Limited, "capped"))]);
     }
 
     #[test]

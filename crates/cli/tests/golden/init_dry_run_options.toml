@@ -1,0 +1,18 @@
+# Sysora configuration, written by `sysora init`.
+# Only the settings that differ from the defaults are listed.
+# `sysora config show` prints all of them.
+
+[agent]
+interval = "30s"
+
+[[sinks]]
+kind = "stdout"
+
+[[sinks]]
+keep = 3
+kind = "file"
+max_bytes = 67108864
+path = "/var/lib/sysora/records.jsonl"
+
+[status]
+enabled = false

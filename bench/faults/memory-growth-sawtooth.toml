@@ -1,0 +1,17 @@
+schema = 1
+id = "memory-growth-sawtooth"
+description = "A process grows its resident memory and releases it all at the peak, again and again"
+mechanism = "memory_growth"
+domains = ["memory"]
+workloads = ["memory"]
+minimum_fault_seconds = 25
+
+[tolerance]
+before_seconds = 15
+after_seconds = 120
+
+[inject]
+kind = "memory-growth"
+pattern = "sawtooth"
+percent_of_total = 6
+period_seconds = 10

@@ -2,7 +2,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::process::CommandExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -13,12 +13,12 @@ use sysora_telemetry::Timestamp;
 use super::ControlError;
 use super::lookup::{Lookup, lookup};
 use crate::locations::Locations;
+use crate::logrotate::{LOG_KEEP, LOG_LIMIT, LOG_PATH_VARIABLE, make_room, numbered};
 use crate::process::Proc;
 use crate::{CliError, ConfigSource, Context, Outcome};
 
 const READY_TIMEOUT: Duration = Duration::from_secs(10);
 const POLL: Duration = Duration::from_millis(100);
-const LOG_LIMIT: u64 = 16 * 1024 * 1024;
 const TAIL_BYTES: u64 = 4096;
 const TAIL_LINES: usize = 8;
 const LOG_MODE: u32 = 0o600;
@@ -49,7 +49,7 @@ pub(crate) fn start(
     ensure_status_writable(&file)?;
     let log = locations.agent_log();
     let (handle, offset) = open_log(&log)?;
-    let mut child = spawn(context, handle)?;
+    let mut child = spawn(context, handle, &log)?;
     let readiness = wait_until_ready(&mut child, &file).map_err(ControlError::Spawn)?;
     let pid = child.id();
     match readiness {
@@ -74,7 +74,7 @@ pub(crate) fn start(
     }
 }
 
-fn ensure_status_writable(file: &StatusFile) -> Result<(), ControlError> {
+pub(crate) fn ensure_status_writable(file: &StatusFile) -> Result<(), ControlError> {
     let path = file.path();
     let refuse = |error: io::Error| ControlError::StatusNotWritable {
         path: path.to_path_buf(),
@@ -114,9 +114,8 @@ fn open_log(path: &Path) -> Result<(File, u64), ControlError> {
 fn rotate_when_large(path: &Path, limit: u64) -> io::Result<()> {
     match fs::metadata(path) {
         Ok(metadata) if metadata.len() > limit => {
-            let mut previous = path.as_os_str().to_owned();
-            previous.push(".1");
-            fs::rename(path, PathBuf::from(previous))
+            make_room(path, LOG_KEEP)?;
+            fs::rename(path, numbered(path, 1))
         }
         Ok(_) => Ok(()),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
@@ -124,7 +123,7 @@ fn rotate_when_large(path: &Path, limit: u64) -> io::Result<()> {
     }
 }
 
-fn spawn(context: &Context, log: File) -> Result<Child, ControlError> {
+fn spawn(context: &Context, log: File, path: &Path) -> Result<Child, ControlError> {
     let executable = std::env::current_exe().map_err(ControlError::Spawn)?;
     let mut command = Command::new(executable);
     if let ConfigSource::File(path) = &context.source {
@@ -132,6 +131,7 @@ fn spawn(context: &Context, log: File) -> Result<Child, ControlError> {
     }
     command
         .arg("run")
+        .env(LOG_PATH_VARIABLE, path)
         .stdin(Stdio::null())
         .stdout(Stdio::from(log.try_clone().map_err(ControlError::Spawn)?))
         .stderr(Stdio::from(log))
@@ -260,6 +260,10 @@ mod tests {
         assert!(!path.exists());
         assert_eq!(fs::read(dir.path().join("agent.log.1")).unwrap().len(), 100);
         rotate_when_large(&path, 99).unwrap();
+        fs::write(&path, vec![b'y'; 100]).unwrap();
+        rotate_when_large(&path, 99).unwrap();
+        assert_eq!(fs::read(dir.path().join("agent.log.1")).unwrap(), vec![b'y'; 100]);
+        assert_eq!(fs::read(dir.path().join("agent.log.2")).unwrap(), vec![b'x'; 100]);
     }
 
     #[test]

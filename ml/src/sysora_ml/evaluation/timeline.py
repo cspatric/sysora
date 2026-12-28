@@ -66,11 +66,13 @@ class Condition:
     metrics: frozenset[str]
     start: int | None
     end: int | None
+    labels: tuple[tuple[str, str], ...] = ()
 
     def matches(self, alert: Alert) -> bool:
         return (
             (not self.domains or alert.domain in self.domains)
             and (not self.metrics or alert.metric in self.metrics)
+            and all(pair in alert.labels for pair in self.labels)
             and (self.start is None or alert.at >= self.start)
             and (self.end is None or alert.at <= self.end)
         )
@@ -139,7 +141,12 @@ def _condition(raw: Mapping[str, Any]) -> Condition:
     end = _millis(raw["end"], f"{name} end") if "end" in raw else None
     if start is not None and end is not None and end < start:
         raise TimelineError(f"{name} ends before it starts")
-    return Condition(identifier, domains, metrics, start, end)
+    labels = raw.get("labels", {})
+    if not isinstance(labels, dict) or not all(
+        isinstance(key, str) and isinstance(value, str) for key, value in labels.items()
+    ):
+        raise TimelineError(f"{name} labels must be a table of strings")
+    return Condition(identifier, domains, metrics, start, end, tuple(sorted(labels.items())))
 
 
 def parse_timeline(text: str) -> Timeline:

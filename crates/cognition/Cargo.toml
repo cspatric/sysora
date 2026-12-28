@@ -1,0 +1,31 @@
+[package]
+name = "sysora-cognition"
+description = "Bounded investigation of a host fault: a blackboard of hypotheses, information-gain selection of read-only probes, budgets and a versioned case file"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish.workspace = true
+readme = "README.md"
+
+[features]
+schema = ["dep:schemars", "sysora-telemetry/schema"]
+
+[dependencies]
+rustix = { workspace = true, features = ["time"] }
+schemars = { workspace = true, optional = true }
+serde.workspace = true
+serde_json.workspace = true
+sysora-graph.workspace = true
+sysora-probes.workspace = true
+sysora-telemetry.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+sysora-fixtures.workspace = true
+
+[lints]
+workspace = true

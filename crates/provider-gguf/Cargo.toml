@@ -1,0 +1,28 @@
+[package]
+name = "sysora-provider-gguf"
+description = "Provider adapter that runs a local GGUF model through a supervised llama-server child process on loopback"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish.workspace = true
+readme = "README.md"
+
+[dependencies]
+rustix = { workspace = true, features = ["process"] }
+sha2.workspace = true
+sysora-provider.workspace = true
+sysora-provider-openai.workspace = true
+sysora-secret.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+signal-hook.workspace = true
+sysora-provider-contract.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

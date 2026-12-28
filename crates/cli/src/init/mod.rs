@@ -13,6 +13,8 @@ use sysora_prompt::{PromptError, Prompter};
 use crate::args::InitArgs;
 use crate::{CliError, Outcome};
 
+#[cfg(feature = "intelligence")]
+pub(crate) use files::write as write_atomically;
 pub(crate) use flow::{TAGLINE, configure, settle};
 pub(crate) use session::{Session, open_terminal};
 pub use setup::SetupError;
@@ -31,7 +33,39 @@ pub(crate) fn execute(
             PromptError::NotInteractive => CliError::NeedsTerminal,
             other => CliError::from(other),
         })?;
-    flow::run(&mut Prompter::new(terminal), &session)
+    let mut prompter = Prompter::new(terminal);
+    let outcome = flow::run(&mut prompter, &session)?;
+    offer_providers(&mut prompter, &session, outcome, out)
+}
+
+#[cfg(feature = "intelligence")]
+fn offer_providers(
+    prompter: &mut Prompter<sysora_prompt::SystemTerminal>,
+    session: &Session,
+    outcome: Outcome,
+    out: &mut dyn Write,
+) -> Result<Outcome, CliError> {
+    if outcome != Outcome::Success || session.dry_run {
+        return Ok(outcome);
+    }
+    let env = crate::providers::env(None, session.now);
+    let offered = crate::providers::offer(prompter, &env, out);
+    settle(prompter, offered, ()).map(|()| outcome)
+}
+
+#[cfg(not(feature = "intelligence"))]
+fn offer_providers(
+    prompter: &mut Prompter<sysora_prompt::SystemTerminal>,
+    _session: &Session,
+    outcome: Outcome,
+    _out: &mut dyn Write,
+) -> Result<Outcome, CliError> {
+    if outcome == Outcome::Success {
+        prompter.info(
+            "This build has no model providers. Build with the intelligence feature to configure them.",
+        )?;
+    }
+    Ok(outcome)
 }
 
 fn answer_from_options(

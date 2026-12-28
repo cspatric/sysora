@@ -1,0 +1,16 @@
+schema = 1
+id = "io-limit"
+description = "A cgroup I/O bandwidth limit that throttles a reader; it needs the io controller"
+mechanism = "io_limit"
+domains = ["storage", "container"]
+workloads = ["io"]
+minimum_fault_seconds = 20
+
+[tolerance]
+before_seconds = 15
+after_seconds = 90
+
+[inject]
+kind = "io-limit"
+read_mib = 512
+bytes_per_second = 4194304

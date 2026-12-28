@@ -1,6 +1,6 @@
 # 0018. The operator's authority is written in a policy file that the agent cannot write
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-14
 - **Deciders:** Project owner
 
@@ -37,4 +37,15 @@ We will keep authority in a separate file, `policy.toml`, that only the policy e
 - **Positive:** the file that grants authority is small, read by few programs, writable by root only and refused when its permissions are wrong. An operator sees all the authority of a host in one place and removes it by deleting the file.
 - **Negative:** one more file to deploy, with a second owner. A container or a Kubernetes pod needs it mounted read-only from a source that root owns, which a ConfigMap does not give by itself. An operator who wants one switch for everything does not get it.
 - **Risks:** a wrong entry is a vulnerability, which is why a policy can be simulated first. Expiry dates add operating work and can leave a host without a grant at a bad moment, and the failure is always to deny.
-- **Follow-ups:** the ADR for the policy language and the one for where the policy engine runs, both named in ADR 0014. The permission rules for a container, where the owner of a file is not always root. The catalog format of the executor. Nothing here is implemented: there is no policy engine, no executor and no `sysora policy` command.
+- **Follow-ups:** the ADR for where the policy engine runs, named in ADR 0014. The permission rules for a container, where the owner of a file is not always root.
+
+## Implementation (2026-12-18)
+
+Built at the request of the project owner as the crate `sysora-policy`, with the language in [ADR 0035](0035-policy-language-tool-schemas-and-provenance.md). The commands `sysora policy check`, `simulate` and `show` exist behind the cargo feature `harness`.
+
+- The reader opens the file with `O_NOFOLLOW`, checks the owner and the mode on the open file and on every directory above it, and bounds the size at 256 KiB. A user level installation passes `--allow-user-owned`.
+- **A missing file denies everything on a reload**: deleting the file removes the authority. **A file that is invalid or fails the permission checks keeps the previous policy** and says so. A first load that fails denies everything.
+- Allow rules need an expiry, and a rule with approval `never` needs one exact tool, a change window and roles that are all autonomous.
+- **Kubernetes:** a ConfigMap mounted as files uses symbolic links, which the reader refuses. Mount the policy from a source that root owns without links, or copy it at start.
+- The owner check for `root` is tested only as "refused when the user is not root": the tests run unprivileged and cannot create a file that root owns.
+- Authority keys are still refused in `sysora.toml`. There is no `[harness]` section.

@@ -1,0 +1,15 @@
+schema = 1
+id = "process-exhaustion"
+description = "A cgroup scope with a task limit is filled with threads until new ones are refused"
+mechanism = "process_exhaustion"
+domains = ["kernel", "container"]
+workloads = ["processes"]
+minimum_fault_seconds = 20
+
+[tolerance]
+before_seconds = 15
+after_seconds = 60
+
+[inject]
+kind = "process-exhaustion"
+tasks_max = 128

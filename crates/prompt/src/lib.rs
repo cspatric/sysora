@@ -24,4 +24,5 @@ pub use system::SystemTerminal;
 pub use terminal::{Size, Terminal};
 pub use text::{char_width, pad, strip_ansi, truncate, visible_width, wrap};
 pub use theme::{Symbols, Theme};
-pub use widgets::{Choice, Confirm, Input, MultiSelect, Select, Validator};
+pub use widgets::{Choice, Confirm, HIDDEN_LIMIT, Hidden, Input, MultiSelect, Select, Validator};
+pub use zeroize::Zeroizing;

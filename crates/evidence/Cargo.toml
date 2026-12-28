@@ -1,0 +1,28 @@
+[package]
+name = "sysora-evidence"
+description = "Read-only evidence tools for agents: series from a trace, the status file and the open incidents"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish.workspace = true
+readme = "README.md"
+
+[dependencies]
+serde_json.workspace = true
+sysora-agent.workspace = true
+sysora-observers.workspace = true
+sysora-telemetry.workspace = true
+sysora-tool.workspace = true
+
+[dev-dependencies]
+sysora-cloud.workspace = true
+sysora-models.workspace = true
+sysora-redact.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

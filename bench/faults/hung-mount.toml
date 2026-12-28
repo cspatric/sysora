@@ -1,0 +1,14 @@
+schema = 1
+id = "hung-mount"
+description = "A mount whose server stops answering; the runner does not build the FUSE server it needs"
+mechanism = "hung_mount"
+domains = ["storage"]
+workloads = ["disk"]
+minimum_fault_seconds = 25
+
+[tolerance]
+before_seconds = 15
+after_seconds = 120
+
+[inject]
+kind = "hung-mount"

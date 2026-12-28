@@ -14,7 +14,7 @@ use crate::metric::{
 use crate::parse::{owned, read_text};
 use crate::{CollectContext, CollectError, Collector, Step};
 
-const SECTOR_BYTES: u64 = 512;
+pub(crate) const SECTOR_BYTES: u64 = 512;
 const MIN_FIELDS: usize = 14;
 const TIME_WRAP: u64 = 1 << 32;
 const TIME_HALF: u64 = TIME_WRAP / 2;
@@ -30,6 +30,7 @@ const SERIES: [&Metric; 8] = [
     &DISK_WRITE_LATENCY_SECONDS,
 ];
 
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct DiskSettings {
@@ -91,7 +92,7 @@ struct DiskRates {
     write_latency: Option<f64>,
 }
 
-fn time_advance(earlier: u64, now: u64) -> Option<u64> {
+pub(crate) fn time_advance(earlier: u64, now: u64) -> Option<u64> {
     if now >= earlier {
         Some(now - earlier)
     } else if (TIME_HALF..TIME_WRAP).contains(&earlier) && now < TIME_HALF {
@@ -137,22 +138,42 @@ impl DiskCollector {
         Self { settings, previous: HashMap::new() }
     }
 
-    fn select(&self, paths: &HostPaths, text: &str) -> Vec<(String, DiskCounters)> {
-        let block = paths.sys_path("block");
-        let partitions_visible = self.settings.include_partitions || !block.is_dir();
-        text.lines()
-            .filter_map(parse_line)
-            .filter(|(name, _)| {
-                !self
-                    .settings
-                    .exclude_prefixes
-                    .iter()
-                    .any(|prefix| name.starts_with(prefix.as_str()))
-            })
-            .filter(|(name, _)| partitions_visible || block.join(name.replace('/', "!")).exists())
+    fn select(&self, paths: &HostPaths, text: &str) -> (Vec<(String, DiskCounters)>, usize) {
+        let lines = matching_lines(&self.settings, paths, text);
+        let not_measured = lines.len().saturating_sub(self.settings.max_devices);
+        let devices = lines
+            .into_iter()
             .take(self.settings.max_devices)
-            .collect()
+            .filter_map(|(_, line)| parse_line(line))
+            .collect();
+        (devices, not_measured)
     }
+}
+
+pub(crate) fn selected_lines<'a>(
+    settings: &DiskSettings,
+    paths: &HostPaths,
+    text: &'a str,
+) -> Vec<(String, &'a str)> {
+    let mut lines = matching_lines(settings, paths, text);
+    lines.truncate(settings.max_devices);
+    lines
+}
+
+fn matching_lines<'a>(
+    settings: &DiskSettings,
+    paths: &HostPaths,
+    text: &'a str,
+) -> Vec<(String, &'a str)> {
+    let block = paths.sys_path("block");
+    let partitions_visible = settings.include_partitions || !block.is_dir();
+    text.lines()
+        .filter_map(|line| parse_line(line).map(|(name, _)| (name, line)))
+        .filter(|(name, _)| {
+            !settings.exclude_prefixes.iter().any(|prefix| name.starts_with(prefix.as_str()))
+        })
+        .filter(|(name, _)| partitions_visible || block.join(name.replace('/', "!")).exists())
+        .collect()
 }
 
 fn emit(buffer: &mut SampleBuffer, device: &str, rates: &DiskRates) {
@@ -185,7 +206,8 @@ impl Collector for DiskCollector {
 
     fn collect(&mut self, context: &CollectContext<'_>) -> Result<Vec<Sample>, CollectError> {
         let path = context.paths.proc_path("diskstats");
-        let devices = self.select(context.paths, &read_text(&path)?);
+        let (devices, not_measured) = self.select(context.paths, &read_text(&path)?);
+        context.notes().capped(not_measured);
         let mut current = HashMap::with_capacity(devices.len());
         let mut buffer = SampleBuffer::new(context.at);
         for (name, counters) in devices {
@@ -461,6 +483,19 @@ mod tests {
         let samples = collector.collect(&host.context(10)).unwrap();
         assert_eq!(count(&samples, "disk.busy_percent"), 1);
         assert_close(value_where(&samples, "disk.busy_percent", "device", "nvme0n1"), 0.0);
+    }
+
+    #[test]
+    fn the_devices_the_cap_leaves_out_are_counted_and_nothing_is_counted_below_the_cap() {
+        let host = host_with(&[line("nvme0n1", [0; 8]), line("sda", [0; 8])].concat());
+        let settings = DiskSettings { max_devices: 1, ..DiskSettings::default() };
+        let mut collector = DiskCollector::new(settings);
+        let context = host.context(0);
+        collector.collect(&context).unwrap();
+        assert_eq!(context.notes().take_capped(), 1);
+        let roomy = host.context(10);
+        DiskCollector::default().collect(&roomy).unwrap();
+        assert_eq!(roomy.notes().take_capped(), 0);
     }
 
     #[test]
