@@ -2,11 +2,11 @@
 
 The `sysora` binary comes from the `sysora-cli` crate. It is a thin shell over the `sysora-agent` library: most commands load the configuration, call the library, and print the result. This page is the command reference. The configuration keys are in [configuration.md](configuration.md).
 
-The version is `0.1.0-alpha.3`, a pre-release. Install it with `npm install -g sysora@next`, or download a static binary from the [release](https://github.com/cspatric/sysora/releases/tag/v0.1.0-alpha.3), or build one from source with `cargo build --release -p sysora-cli`, or run it with `cargo run -p sysora-cli -- <command>`. [Deployment](deployment.md) covers the other ways to install it.
+The version is `0.1.0-alpha.4`, a pre-release. Install it with `npm install -g sysora@next` once the three packages carry it, or download a static binary from the [release](https://github.com/cspatric/sysora/releases/tag/v0.1.0-alpha.4), or build one from source with `cargo build --release -p sysora-cli`, or run it with `cargo run -p sysora-cli -- <command>`. [Deployment](deployment.md) covers the other ways to install it.
 
 This page describes the repository. These came in `0.1.0-alpha.2`, and the `0.1.0-alpha.1` binaries do not have them: the commands `init`, `agent start`, `agent stop`, `stop`, `incidents`, `diagnose`, `models install` and `completions`, the first-run menu, the user configuration file, exit code 130, the `pid` field of the status file, and the `[info]` line that `doctor` prints when no configuration file exists.
 
-The commands `predict` and `service`, exit code 3, and the rotation of the agent log while the agent runs are newer than `0.1.0-alpha.3`, and the binaries of that release do not have them.
+The commands `predict` and `service`, exit code 3, and the rotation of the agent log while the agent runs came in `0.1.0-alpha.4`, and the binaries of the earlier releases do not have them.
 
 ## Conventions
 
@@ -352,7 +352,7 @@ There is no pid file. The agent records its process id in the status file, in `p
 ```console
 $ sysora status --format json --config /home/me/sysora.toml | head -8
 {
-  "version": "0.1.0-alpha.3",
+  "version": "0.1.0-alpha.4",
   "running": true,
   "pid": 1550857,
   "started_at": 1797285069164,
@@ -1720,7 +1720,7 @@ An unknown or missing `SHELL` is a usage error and exits 2, with the list of she
 
 ```console
 $ sysora version
-sysora 0.1.0-alpha.3 (x86_64-linux)
+sysora 0.1.0-alpha.4 (x86_64-linux)
 ```
 
 Prints the version and the build target. `sysora --version` prints the version only. `version` does not read the configuration.
