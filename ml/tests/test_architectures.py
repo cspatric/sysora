@@ -6,6 +6,7 @@ from pathlib import Path
 
 import numpy as np
 
+from closeness import difference
 from sysora_ml.architectures import (
     autoencoder_error,
     build,
@@ -94,9 +95,8 @@ class FixtureTests(unittest.TestCase):
         files, expected = build()
         for name, blob in files.items():
             self.assertEqual((FIXTURES / name).read_bytes(), blob, name)
-        self.assertEqual(
-            (FIXTURES / "expected.json").read_text(encoding="utf-8"), render_expected(expected)
-        )
+        committed = json.loads((FIXTURES / "expected.json").read_text(encoding="utf-8"))
+        self.assertIsNone(difference(committed, json.loads(render_expected(expected))))
 
     def test_writing_twice_gives_identical_files(self) -> None:
         with tempfile.TemporaryDirectory() as first, tempfile.TemporaryDirectory() as second:
