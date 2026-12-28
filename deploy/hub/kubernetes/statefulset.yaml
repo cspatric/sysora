@@ -30,7 +30,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: hub
-          image: ghcr.io/cspatric/sysora-hub:0.1.0-alpha.3
+          image: ghcr.io/cspatric/sysora-hub:0.1.0-alpha.4
           args: ["hub", "start", "--hub-config", "/etc/sysora-hub/hub.toml"]
           ports:
             - name: agents
