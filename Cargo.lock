@@ -1252,7 +1252,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-agent"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "rustix",
  "safetensors",
@@ -1281,7 +1281,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-audit"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "hmac",
  "rustix",
@@ -1296,7 +1296,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-cli"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "clap",
  "clap_complete",
@@ -1349,7 +1349,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-cloud"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "serde",
  "serde_json",
@@ -1360,7 +1360,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-code"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "flate2",
  "regex",
@@ -1386,7 +1386,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-coder"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "flate2",
  "regex",
@@ -1410,7 +1410,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-cognition"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "rustix",
  "schemars",
@@ -1425,7 +1425,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-collectors"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "rustix",
  "schemars",
@@ -1445,7 +1445,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-console"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "rustix",
  "serde_json",
@@ -1467,7 +1467,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-dbus"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "rustix",
  "sysora-dbus",
@@ -1478,7 +1478,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-event-engine"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "serde",
  "serde_json",
@@ -1488,7 +1488,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-evidence"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "serde_json",
  "sysora-agent",
@@ -1503,7 +1503,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-executor"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "rustix",
  "serde",
@@ -1518,7 +1518,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-fixtures"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "sysora-host",
  "tempfile",
@@ -1526,7 +1526,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-graph"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "schemars",
  "serde",
@@ -1540,7 +1540,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-harness"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "serde",
  "serde_json",
@@ -1554,7 +1554,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-host"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "schemars",
  "serde",
@@ -1563,7 +1563,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-hub"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "pem",
  "rcgen",
@@ -1592,7 +1592,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-intelligence"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "serde",
  "serde_json",
@@ -1610,7 +1610,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-lab"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "clap",
  "rustix",
@@ -1629,7 +1629,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-mcp"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "serde",
  "serde_json",
@@ -1643,7 +1643,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-models"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "safetensors",
  "serde",
@@ -1656,7 +1656,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-notify"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "serde",
  "serde_json",
@@ -1673,7 +1673,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-observers"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "schemars",
  "serde",
@@ -1687,7 +1687,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-otel"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "serde",
  "serde_json",
@@ -1703,7 +1703,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-policy"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "rustix",
  "serde",
@@ -1718,7 +1718,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-probes"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "rustix",
  "serde",
@@ -1732,7 +1732,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-prompt"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "rustix",
  "thiserror",
@@ -1741,7 +1741,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-protocol"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "prost",
  "thiserror",
@@ -1749,7 +1749,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-provider"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "serde",
  "serde_json",
@@ -1761,7 +1761,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-provider-anthropic"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "serde",
  "serde_json",
@@ -1773,7 +1773,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-provider-bedrock"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "hmac",
  "serde",
@@ -1788,7 +1788,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-provider-contract"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "serde",
  "serde_json",
@@ -1799,7 +1799,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-provider-gguf"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "rustix",
  "serde_json",
@@ -1814,7 +1814,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-provider-http"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "rustls",
  "serde",
@@ -1828,7 +1828,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-provider-ollama"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "serde",
  "serde_json",
@@ -1840,7 +1840,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-provider-openai"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "serde",
  "serde_json",
@@ -1852,7 +1852,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-reasoner"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "serde",
  "serde_json",
@@ -1875,7 +1875,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-redact"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "schemars",
  "serde",
@@ -1888,7 +1888,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-registry"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "flate2",
  "sha2",
@@ -1902,7 +1902,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-sandbox"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "landlock",
  "libc",
@@ -1917,7 +1917,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-schema"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "schemars",
  "serde_json",
@@ -1929,7 +1929,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-sdk"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "rustix",
  "serde",
@@ -1949,7 +1949,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-secret"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "rustix",
  "serde",
@@ -1963,7 +1963,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-spool"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "rustix",
  "tempfile",
@@ -1972,7 +1972,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-telemetry"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "serde",
  "serde_json",
@@ -1980,7 +1980,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-tool"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "serde",
  "serde_json",
@@ -1991,7 +1991,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-transport"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "pem",
  "rcgen",
@@ -2008,7 +2008,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-trust"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "ed25519-compact",
  "schemars",
@@ -2022,7 +2022,7 @@ dependencies = [
 
 [[package]]
 name = "sysora-uplink"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "serde",
  "serde_json",
