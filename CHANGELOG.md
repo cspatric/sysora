@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.1.0-alpha.4] - 2026-12-28
+
 ### Added
 
 - A governor with the levels Normal, Conserve, Minimal and Safe, cost classes C0 to C3 and a schedule for each source (`[budget]`, `[schedule]`). A bounded queue and a worker thread for each sink (`[flow]`) with a counted drop policy. Series about the agent itself, per-owner series quotas, 1 minute and 10 minute history tiers and checksummed baselines.
@@ -218,7 +220,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The npm launcher installed its signal handlers after it started the binary, so a signal that arrived first ended the launcher and left the binary running. It installs them first, and a binary that ends with SIGUSR1 gives the status 138 and no longer starts the Node inspector in the launcher.
 - `scripts/lab-run.sh` read `SYSORA_LAB_CONDITIONS` only when it wrote the timeline, after the whole run, so an unreadable file lost the run. It now refuses that value with exit code 2 before it starts anything.
 
-[Unreleased]: https://github.com/cspatric/sysora/compare/v0.1.0-alpha.3...HEAD
+[Unreleased]: https://github.com/cspatric/sysora/compare/v0.1.0-alpha.4...HEAD
+[0.1.0-alpha.4]: https://github.com/cspatric/sysora/compare/v0.1.0-alpha.3...v0.1.0-alpha.4
 [0.1.0-alpha.3]: https://github.com/cspatric/sysora/compare/v0.1.0-alpha.2...v0.1.0-alpha.3
 [0.1.0-alpha.2]: https://github.com/cspatric/sysora/compare/v0.1.0-alpha.1...v0.1.0-alpha.2
 [0.1.0-alpha.1]: https://github.com/cspatric/sysora/releases/tag/v0.1.0-alpha.1
