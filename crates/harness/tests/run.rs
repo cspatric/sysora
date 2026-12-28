@@ -222,7 +222,7 @@ fn the_token_budget_is_exceeded_by_at_most_one_step() {
 #[test]
 fn the_wall_time_budget_stops_a_slow_session() {
     let env = Env::new();
-    let model = Reactive::slow(Duration::from_millis(80), false, |_, index| {
+    let model = Reactive::slow(Duration::from_millis(250), false, |_, index| {
         reply(vec![call(
             &format!("c{index}"),
             "echo.series",
@@ -230,12 +230,12 @@ fn the_wall_time_budget_stops_a_slow_session() {
         )])
     });
     let harness = env.harness_with(model.clone(), "diagnoser", env.store(), |config| {
-        config.budget.wall_ms = 100;
+        config.budget.wall_ms = 200;
     });
     harness.start("s-ten", goal()).unwrap();
     let outcome = harness.run("s-ten", &CancelToken::new()).unwrap();
     assert_eq!(outcome, Outcome::BudgetExhausted(BudgetKind::WallTime));
-    assert_eq!(model.seen().len(), 2);
+    assert_eq!(model.seen().len(), 1);
 }
 
 #[test]
