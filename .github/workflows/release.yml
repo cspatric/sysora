@@ -169,7 +169,7 @@ jobs:
           for file in *.tar.gz; do
             cosign sign-blob --yes --bundle "${file}.sigstore.json" "${file}"
           done
-      - uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610
+      - uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56
         with:
           path: .
           format: spdx-json
@@ -201,7 +201,7 @@ jobs:
           pattern: sysora-*
           path: dist
           merge-multiple: true
-      - uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5
+      - uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           files: dist/*
