@@ -74,7 +74,7 @@ ring = "0.17"
 rusqlite = { version = "0.44", features = ["bundled"] }
 landlock = "0.4"
 libc = "0.2"
-nix = { version = "0.31", default-features = false, features = ["resource", "sched"] }
+nix = { version = "0.32", default-features = false, features = ["resource", "sched"] }
 regex = { version = "1", default-features = false, features = ["std", "perf", "unicode"] }
 rustix = { version = "1.1", default-features = false, features = ["fs", "param", "std"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
